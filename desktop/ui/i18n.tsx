@@ -1,0 +1,52 @@
+import {createContext, useContext, type ReactNode} from 'react';
+import en from '../locales/en.json';
+import zh from '../locales/zh-CN.json';
+import type {Image, Job, Source, Template} from './types';
+
+export type MessageKey = keyof typeof en;
+export type Values = Record<string, string | number>;
+export type Translator = (key: MessageKey, values?: Values) => string;
+export type Message = {key: string; values?: Values};
+export type Issue = Message & {detail?: string};
+export type Locale = 'en' | 'zh-CN';
+export type Theme = 'system' | 'light' | 'dark';
+export type Preferences = {locale: Locale; theme: Theme};
+
+const catalogs: Record<Locale, typeof en> = {en, 'zh-CN': zh};
+const makeTranslator = (locale: Locale): Translator => (key, values) => catalogs[locale][key]
+  .replace(/\{(\w+)\}/g, (_, name: string) => String(values?.[name] ?? `{${name}}`));
+const translators = {en: makeTranslator('en'), 'zh-CN': makeTranslator('zh-CN')};
+const I18n = createContext({locale: 'en' as Locale, t: translators.en});
+
+export function Language({locale, children}: {locale: Locale; children: ReactNode}) {
+  return <I18n.Provider value={{locale, t: translators[locale]}}>{children}</I18n.Provider>;
+}
+
+export const useI18n = () => useContext(I18n);
+export const knownMessage = (key: string): key is MessageKey => Object.hasOwn(en, key);
+export const translate = (t: Translator, message: Message) =>
+  t(knownMessage(message.key) ? message.key : 'error.operation', message.values);
+
+export function templateTitle(t: Translator, template: Template, builtIn: boolean) {
+  const key = `template.${template.id}`;
+  return builtIn && knownMessage(key) ? t(key) : template.title;
+}
+
+export function jobTitle(t: Translator, job: Job) {
+  if (job.kind === 'h3' && job.action && job.direction) return `${t(`motion.${job.action}`)} · ${job.direction}`;
+  if (job.kind === 'image') return job.direction ? t('masters.candidate', {direction: job.direction}) : t('design.conceptCandidate');
+  return job.label;
+}
+
+export function imageTitle(t: Translator, image: Image) {
+  const {provider, direction, job} = image.provenance;
+  if (provider === 'approved-master' && direction) return t('masters.approved', {direction});
+  if (provider === 'codex-cli-imagegen' && job) return direction ? t('masters.candidate', {direction}) : t('design.conceptCandidate');
+  return image.label;
+}
+
+export function clipTitle(t: Translator, label: string, source?: Source) {
+  if(source?.provenance.sample) return `Copper Courier · ${t('job.sampleWalk')}`;
+  if(source?.provenance.action) return `${t(`motion.${source.provenance.action}`)} · ${source.direction}`;
+  return label;
+}

@@ -1,9 +1,10 @@
-const { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const { createWriteStream, existsSync, mkdirSync } = require('node:fs');
 const path = require('node:path');
 const readline = require('node:readline');
 const { pathToFileURL } = require('node:url');
+const { preferences } = require('./preferences.cjs');
 
 const ops = new Set([
   'state', 'project.open', 'project.new', 'project.sample', 'project.template', 'project.edit', 'project.saveTemplate',
@@ -14,9 +15,17 @@ const ops = new Set([
 
 protocol.registerSchemesAsPrivileged([{scheme: 'studio-asset', privileges: {standard: true, secure: true}}]);
 app.setName('H3 Character Studio');
-let win, worker, quitting = false, readyToQuit = false;
+let win, worker, prefs, exitFlow;
+let readyToQuit = false;
 let next = 0;
 const pending = new Map();
+
+class StudioError extends Error {
+  constructor(key, detail, values) {
+    super(detail ?? key);
+    this.issue = {key, detail, values};
+  }
+}
 
 function launchWorker() {
   const repo = path.resolve(__dirname, '..');
@@ -26,7 +35,7 @@ function launchWorker() {
     process.env.H3_STUDIO_PYTHON || path.join(repo, '.venv', windows ? 'Scripts/python.exe' : 'bin/python');
   const home = path.join(app.getPath('userData'), 'workshop');
   mkdirSync(home, {recursive: true});
-  const args = ['-s', '-B', '-u', '-m', 'h3_character_studio.studio.worker', '--home', home,
+  const args = ['-s', '-B', '-u', '-m', 'h3_character_studio.studio.worker', '--owned-process-tree', '--home', home,
     '--sample', app.isPackaged ? path.join(bundle, 'sample') : path.join(repo, 'examples', 'desktop')];
   const codex = path.join(bundle, 'codex', windows ? 'codex.exe' : 'codex');
   if (app.isPackaged && existsSync(codex)) args.push('--codex', codex);
@@ -35,13 +44,18 @@ function launchWorker() {
   const env = {...process.env, PYTHONPATH: app.isPackaged ? path.join(bundle, 'source') : path.join(repo, 'src'),
     PYTHONUTF8: '1', PYTHONNOUSERSITE: '1', PYTHONIOENCODING: 'utf-8'};
   for (const key of ['PYTHONHOME', 'PYTHONSTARTUP', 'VIRTUAL_ENV', 'CONDA_PREFIX']) delete env[key];
-  worker = spawn(executable, args, {cwd: home, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true});
+  worker = spawn(executable, args, {cwd: home, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: !windows});
   const log = createWriteStream(path.join(home, 'worker.log'), {flags: 'a'});
   worker.stderr.pipe(log);
   log.on('error', () => {});
   worker.stdin.on('error', offline);
   worker.on('error', offline);
-  worker.on('exit', offline);
+  worker.on('exit', () => {
+    // On Linux a fault can kill the worker before its own cleanup. Group
+    // membership is established at spawn, not reconstructed from a PID file.
+    if (process.platform !== 'win32') forceTree();
+    offline();
+  });
   readline.createInterface({input: worker.stdout}).on('line', line => {
     try {
       const msg = JSON.parse(line);
@@ -49,7 +63,7 @@ function launchWorker() {
       if (!waiter) return;
       pending.delete(msg.id);
       clearTimeout(waiter.timer);
-      if ('error' in msg) waiter.reject(new Error(msg.error));
+      if ('error' in msg) waiter.reject(new StudioError(msg.notice?.key ?? 'error.operation', msg.error, msg.notice?.values));
       else waiter.resolve(msg.result);
     } catch (error) {
       log.write(`Invalid worker response: ${error.name}\n`);
@@ -60,25 +74,101 @@ function launchWorker() {
 function offline() {
   for (const waiter of pending.values()) {
     clearTimeout(waiter.timer);
-    waiter.reject(new Error('Studio worker stopped. Reopen Studio and check the local worker log.'));
+    waiter.reject(new StudioError('error.offline'));
   }
   pending.clear();
 }
 
-function call(method, params) {
+function alive() {
+  return worker?.pid && worker.exitCode === null && worker.signalCode === null;
+}
+
+function call(method, params, controlTimeout = 0) {
   const id = ++next;
-  if (!worker || worker.exitCode !== null || !worker.stdin.writable || quitting) {
-    return Promise.reject(new Error('Studio worker is not available'));
+  if (!alive() || !worker.stdin.writable) return Promise.reject(new StudioError('error.offline'));
+  if (exitFlow && !controlTimeout) {
+    return Promise.reject(new StudioError('exit.wait'));
   }
-  const timeout = /^(models\.|pack\.)/.test(method) ? 12 * 60 * 60 * 1000 : 1000 * 150;
+  const timeout = controlTimeout || (/^(models\.|pack\.)/.test(method) ? 12 * 60 * 60 * 1000 : 1000 * 150);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
-      reject(new Error('Studio request timed out. Check the task or setup status before retrying.'));
+      reject(new StudioError('error.timeout'));
     }, timeout);
     pending.set(id, {resolve, reject, timer});
     worker.stdin.write(JSON.stringify({id, method, params}) + '\n');
   });
+}
+
+function forceTree() {
+  if (!worker?.pid) return;
+  try {
+    if (process.platform === 'win32') {
+      if (alive()) worker.kill();
+    } else {
+      process.kill(-worker.pid, 'SIGKILL');
+    }
+  } catch (error) {
+    if (error.code !== 'ESRCH') console.error('Studio process group cleanup failed:', error.code);
+  }
+}
+
+function waitForWorker(milliseconds) {
+  if (!alive()) return Promise.resolve(true);
+  return new Promise(resolve => {
+    const exited = () => {clearTimeout(timer); resolve(true);};
+    const timer = setTimeout(() => {worker.off('exit', exited); resolve(!alive());}, milliseconds);
+    worker.once('exit', exited);
+  });
+}
+
+async function stopWorker(unresponsive, confirmed) {
+  if (win && !win.isDestroyed()) win.webContents.send('studio:closing');
+  if (alive()) {
+    if (unresponsive) {
+      forceTree();
+      await waitForWorker(4_000);
+    } else {
+      const exited = waitForWorker(10_000);
+      if (worker.stdin.writable) worker.stdin.end(JSON.stringify({method:'shutdown.commit',confirmed})+'\n');
+      if (!await exited) {
+        forceTree();
+        await waitForWorker(4_000);
+      }
+    }
+  }
+  readyToQuit = true;
+  app.quit();
+}
+
+function requestExit() {
+  if (exitFlow) return;
+  exitFlow = (async () => {
+    const activity = await call('shutdown.prepare', {}, 1900).catch(() => ({busy: Boolean(alive()), unresponsive:true}));
+    let confirmed = false;
+    if (activity.busy && win && !win.isDestroyed()) {
+      const lease = setInterval(() => {void call('shutdown.renew', {}, 1500).catch(() => {});}, 2000);
+      let response;
+      try {
+        ({response} = await dialog.showMessageBox(win, {
+          type: 'warning', title: 'H3 Character Studio', message: prefs.text('exit.title'),
+          detail: prefs.text('exit.detail'), buttons: [prefs.text('exit.keep'), prefs.text('exit.stop')],
+          defaultId: 0, cancelId: 0, noLink: true,
+        }));
+      } finally {
+        clearInterval(lease);
+      }
+      if (response !== 1) {
+        await call('shutdown.abort', {}, 1800).catch(() => {});
+        return;
+      }
+      confirmed = true;
+    }
+    await stopWorker(activity.unresponsive,confirmed);
+  })().catch(async error => {
+    console.error('Studio exit failed:', error.name);
+    await call('shutdown.abort', {}, 1800).catch(() => {});
+  }).finally(() => {exitFlow = undefined;});
 }
 
 function checkSender(event) {
@@ -87,7 +177,10 @@ function checkSender(event) {
   }
 }
 
-app.whenReady().then(() => {
+function startApp() {
+  prefs = preferences(path.join(app.getPath('userData'), 'studio-preferences.json'),
+    app.getPreferredSystemLanguages()[0] ?? app.getLocale());
+  nativeTheme.themeSource = prefs.get().theme;
   launchWorker();
   protocol.handle('studio-asset', async request => {
     try {
@@ -102,53 +195,68 @@ app.whenReady().then(() => {
   ipcMain.handle('studio:read', async (event, method, args) => {
     checkSender(event);
     if (!ops.has(method) || !args || typeof args !== 'object') throw new Error('Invalid Studio request');
-    const result = await call(method, args);
-    if (method === 'native.open' || method === 'codex.login') {
-      const url = new URL(result);
-      const permitted = method === 'native.open' ? url.protocol === 'http:' && url.hostname === '127.0.0.1' && !!url.port :
-        url.protocol === 'https:' && ['auth.openai.com', 'chatgpt.com', 'auth0.openai.com'].includes(url.hostname);
-      if (!permitted || url.username || url.password) throw new Error('Unexpected external URL');
-      await shell.openExternal(url.href);
-      return true;
+    try {
+      const result = await call(method, args);
+      if (method === 'native.open' || method === 'codex.login') {
+        const url = new URL(result);
+        const permitted = method === 'native.open' ? url.protocol === 'http:' && url.hostname === '127.0.0.1' && !!url.port :
+          url.protocol === 'https:' && ['auth.openai.com', 'chatgpt.com', 'auth0.openai.com'].includes(url.hostname);
+        if (!permitted || url.username || url.password) throw new Error('Unexpected external URL');
+        if (!exitFlow) await shell.openExternal(url.href);
+        return {ok: true, result: !exitFlow};
+      }
+      return {ok: true, result};
+    } catch (error) {
+      return {ok: false, issue: error.issue ?? {key: 'error.operation', detail: error.message}};
     }
-    return result;
+  });
+  ipcMain.handle('studio:preferences', (event, change) => {
+    checkSender(event);
+    if (!change) return prefs.get();
+    const current = prefs.set(change);
+    nativeTheme.themeSource = current.theme;
+    win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#09090b' : '#fafafa');
+    return current;
   });
   ipcMain.handle('studio:choose', async (event, kind) => {
     checkSender(event);
+    if (exitFlow) return [];
     const options = {
       folder: {properties: ['openDirectory', 'createDirectory']},
-      png: {properties: ['openFile'], filters: [{name: 'PNG images', extensions: ['png']}]},
-      frames: {properties: ['openFile', 'multiSelections'], filters: [{name: 'PNG sequence', extensions: ['png']}]},
-      graph: {properties: ['openFile'], filters: [{name: 'ComfyUI workflow', extensions: ['json']}]},
-      runtime: {properties: ['openFile'], filters: [{name: 'H3 runtime manifest', extensions: ['json']}]},
+      png: {properties: ['openFile'], filters: [{name: prefs.text('picker.png'), extensions: ['png']}]},
+      frames: {properties: ['openFile', 'multiSelections'], filters: [{name: prefs.text('picker.frames'), extensions: ['png']}]},
+      graph: {properties: ['openFile'], filters: [{name: prefs.text('picker.graph'), extensions: ['json']}]},
+      runtime: {properties: ['openFile'], filters: [{name: prefs.text('picker.runtime'), extensions: ['json']}]},
     }[kind];
     if (!options || !Object.hasOwn(options, 'properties')) throw new Error('Unknown picker');
     const picked = await dialog.showOpenDialog(win, options);
     return picked.canceled ? [] : picked.filePaths;
   });
   win = new BrowserWindow({width: 1470, height: 960, minWidth: 1040, minHeight: 720,
-    backgroundColor: '#151916', title: 'H3 Character Studio', autoHideMenuBar: true,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#09090b' : '#fafafa', show: false,
+    icon: path.join(__dirname, 'branding', 'icons', '256x256.png'), title: 'H3 Character Studio', autoHideMenuBar: true,
     webPreferences: {preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true,
       nodeIntegration: false, webSecurity: true}});
   win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
   win.webContents.on('will-navigate', event => event.preventDefault());
+  win.on('close', event => {
+    if (readyToQuit) return;
+    event.preventDefault();
+    requestExit();
+  });
+  win.on('closed', () => {win = undefined;});
+  win.once('ready-to-show', () => win?.show());
   win.loadFile(path.join(__dirname, 'dist', 'index.html'));
-});
-
-app.on('window-all-closed', () => app.quit());
-app.on('before-quit', event => {
-  if (readyToQuit || !worker || worker.exitCode !== null) return;
-  event.preventDefault();
-  if (quitting) return;
-  quitting = true;
-  worker.stdin.end('{"method":"shutdown"}\n');
-  const finish = () => {
-    readyToQuit = true;
-    app.quit();
-  };
-  const timeout = setTimeout(() => {worker.kill(); finish();}, 60_000);
-  worker.once('exit', () => {clearTimeout(timeout); finish();});
-});
+}
 
 if (!app.requestSingleInstanceLock()) app.quit();
-else app.on('second-instance', () => {if (win) {win.restore(); win.focus();}});
+else {
+  app.whenReady().then(startApp).catch(error => {console.error(error); app.quit();});
+  app.on('window-all-closed', () => app.quit());
+  app.on('before-quit', event => {
+    if (readyToQuit || !worker) return;
+    event.preventDefault();
+    requestExit();
+  });
+  app.on('second-instance', () => {if (win) {win.restore(); win.focus();}});
+}

@@ -1,0 +1,92 @@
+name: Windows desktop release verification
+
+on:
+  push:
+    branches: [verify/desktop-refresh]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUNTIME_TAG: v0.2.0-rc.1
+  RUNTIME_PREFIX: h3-runtime-v0.2.0-rc.1-windows-x64-cu130
+  RUNTIME_SHA256: c2739fc13dba4dbb780b80e1f95efa7335f784fbc03aea38e7e98b219dc4fb71
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Run Python unit tests on Windows
+        run: |
+          python -m pip install uv==0.9.28 .
+          python -m unittest discover -s tests -q
+      - name: Download the pinned Windows runtime from the existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/h3-runtime"
+          mkdir "$dest"
+          gh release download "$RUNTIME_TAG" --pattern "$RUNTIME_PREFIX.json" --dir "$dest"
+          (cd "$dest" && printf '%s *%s.json\n' "$RUNTIME_SHA256" "$RUNTIME_PREFIX" | sha256sum -c -)
+          gh release download "$RUNTIME_TAG" --pattern "$RUNTIME_PREFIX.tar.gz.part*" --dir "$dest"
+      - name: Build renderer and stage relocatable desktop resources
+        run: |
+          npm --prefix desktop ci
+          npm --prefix desktop run build
+          python desktop/package.py desktop --output desktop/resources --cache "$RUNNER_TEMP/studio-build" --runtime-manifest "$RUNNER_TEMP/h3-runtime/$RUNTIME_PREFIX.json"
+      - name: Verify offline runtime import and start real ComfyUI on CPU
+        run: |
+          export PYTHONPATH="$PWD/desktop/resources/source"
+          desktop/resources/python/python.exe -B desktop/verify_runtime.py "$RUNNER_TEMP/h3-runtime/$RUNTIME_PREFIX.json"
+      - name: Build the release-format NSIS installer
+        run: npm --prefix desktop run pack
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Install and exercise the actual Windows binary
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installers = @(Get-ChildItem desktop/release -Filter 'H3-Character-Studio-*-win-x64.exe' -File)
+          if ($installers.Count -ne 1) { throw 'Expected exactly one Windows NSIS installer' }
+          $installDir = Join-Path $env:RUNNER_TEMP 'H3StudioInstall'
+          $process = Start-Process -FilePath $installers[0].FullName -ArgumentList @('/S', ('/D=' + $installDir)) -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw ('NSIS installation failed: ' + $process.ExitCode) }
+          $env:H3_TEST_EXECUTABLE = Join-Path $installDir 'H3 Character Studio.exe'
+          if (-not (Test-Path $env:H3_TEST_EXECUTABLE)) { throw 'Installed executable not found' }
+          npm --prefix desktop test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Stage the tested installer with its checksum
+        run: |
+          set -euo pipefail
+          cd desktop/release
+          sha256sum H3-Character-Studio-*-win-x64.exe > SHA256SUMS-windows.txt
+          sha256sum -c SHA256SUMS-windows.txt
+          echo 'Windows unit tests, pinned offline CPU runtime, and installed NSIS passed. No model downloads or GPU inference. No GitHub Release changed.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-x64-tested-installer
+          path: |
+            desktop/release/H3-Character-Studio-*-win-x64.exe
+            desktop/release/SHA256SUMS-windows.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

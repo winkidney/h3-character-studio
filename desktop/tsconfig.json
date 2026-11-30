@@ -4,6 +4,8 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "paths": {"@/*": ["./ui/*"]},
+    "resolveJsonModule": true,
     "jsx": "react-jsx",
     "esModuleInterop": true,
     "strict": true,

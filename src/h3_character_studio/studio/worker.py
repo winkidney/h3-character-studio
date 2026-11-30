@@ -1,6 +1,7 @@
 """Stdio JSON-RPC worker for the packaged desktop app and integration tests."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
@@ -14,6 +15,11 @@ import traceback
 from .. import core, generation, workflow
 from . import install, pixels, project, runtime
 from .codex import Codex
+from .messages import Notice, Progress
+from .process_tree import OwnedTree
+
+
+BACKGROUND_READS = {"state", "asset.path", "project.position"}
 
 
 class Studio:
@@ -28,9 +34,14 @@ class Studio:
         self.lock = threading.RLock()
         self.gpu = threading.RLock()
         self.setup_lock = threading.Lock()
-        self.setup_progress = ""
+        self.setup_progress = None
+        self.job_progress = None
         self.stop = threading.Event()
         self.wake = threading.Event()
+        self.admission = threading.Condition()
+        self.preparing_exit = False
+        self.active_requests = 0
+        self.running_job = False
         self.opened = {}
         self.active = None
         self.recent_file = self.home / "recent.json"
@@ -44,12 +55,12 @@ class Studio:
         self.scheduler = threading.Thread(target=self.schedule, name="studio-queue", daemon=True)
         self.scheduler.start()
 
-    def open(self, root, create=False, name="Untitled character"):
+    def open(self, root, create=False, name="Untitled character", locale="en"):
         candidate = Path(root).resolve(strict=True)
         with self.lock:
             project_store = self.opened.get(str(candidate))
             if create or project_store is None:
-                project_store = project.Project(candidate, create=create, name=name)
+                project_store = project.Project(candidate, create=create, name=name, locale=locale)
                 project_store.recover()
                 self.opened[str(candidate)] = project_store
             self.active = project_store
@@ -94,12 +105,19 @@ class Studio:
         return ids[0]
 
     def current(self):
-        return dict(project=self.active.snapshot() if self.active else None, recent=self.recent,
+        snapshot = self.active.snapshot() if self.active else None
+        progress = self.job_progress
+        if snapshot and progress:
+            job = next((row for row in snapshot["jobs"] if row["id"] == progress[0] and row["state"] == "running"), None)
+            if job:
+                job["progress"] = progress[1].message()
+        return dict(project=snapshot, recent=self.recent,
                     templates=project.TEMPLATES, directions=runtime.DIRECTIONS,
                     actions={k: v[0] for k, v in runtime.ACTIONS.items()},
                     pack={"ready": bool(self.runtime.development or self.pack.ready()), "platform": install.platform_id()},
                     models=self.models.inspect(), setup_progress=self.setup_progress,
-                    codex_version="0.170.0", native_active=self.runtime.native_active())
+                    codex_version="0.170.0", native_active=self.runtime.native_active(),
+                    legacy_shutdown_failed=self.runtime.legacy_shutdown_failed())
 
     def attach_reference(self, p, asset):
         with p.lock:
@@ -125,14 +143,14 @@ class Studio:
             raise ValueError("Wait for the current Studio GPU task before opening the native workspace")
         try:
             if not job_id:
-                return self.runtime.native()
+                return self.runtime.native(cancelled=self.stop.is_set)
             job = p.job(job_id)
             if job["kind"] != "h3":
                 raise ValueError("Choose a generated H3 action to open its native workflow")
             attempt = p.owned("runs", job["id"])
             existing = core.contained(attempt, "workflow.api.json")
             graph = install.read_json(existing)
-            state = self.runtime.ensure()
+            state = self.runtime.ensure(cancelled=self.stop.is_set)
             native_id = "native-" + project.uid()
             image = generation.upload(state["url"], core.contained(attempt, "master.png"), native_id + ".png")
             graph["1"]["inputs"]["image"] = image
@@ -141,7 +159,7 @@ class Studio:
             target = attempt / native_id / "workflow.json"
             core.write_json(target, workflow.api_to_ui(graph, info))
             core.write_json(target.with_name("workflow.api.json"), graph)
-            return self.runtime.native(target)
+            return self.runtime.native(target, cancelled=self.stop.is_set)
         finally:
             self.gpu.release()
 
@@ -152,7 +170,9 @@ class Studio:
             if method == "project.sample":
                 self.open_sample()
             else:
-                self.open(args["path"], create=method == "project.new", name=args.get("name", "Untitled character"))
+                locale = args.get("locale", "en")
+                self.open(args["path"], create=method == "project.new", locale=locale,
+                          name=args.get("name", "未命名角色" if locale == "zh-CN" else "Untitled character"))
             return self.current()
         if method == "asset.path":
             with self.lock:
@@ -166,16 +186,16 @@ class Studio:
             return self.codex.login()
         if method in ("models.register", "models.download", "pack.install"):
             if not self.setup_lock.acquire(blocking=False):
-                raise ValueError("A setup operation is already running")
+                raise Notice("error.setupBusy", "A setup operation is already running")
             try:
-                self.setup_progress = "Verifying local files"
+                self.setup_progress = {"key": "progress.verify"}
                 if method == "models.register":
-                    return self.models.register(args.get("path") or self.models.inspect()["root"])
+                    return self.models.register(args.get("path") or self.models.inspect()["root"], cancelled=self.stop.is_set)
                 if method == "models.download":
-                    return self.models.obtain(self.update_setup)
-                return self.pack.install(args.get("path"), self.update_setup)
+                    return self.models.obtain(self.update_setup, cancelled=self.stop.is_set)
+                return self.pack.install(args.get("path"), self.update_setup, cancelled=self.stop.is_set)
             finally:
-                self.setup_progress = ""
+                self.setup_progress = None
                 self.setup_lock.release()
         p = self.active
         if method == "native.resume":
@@ -184,9 +204,9 @@ class Studio:
             self.wake.set()
             return self.current()
         if not p or p.get("id") != args.get("project"):
-            raise ValueError("Open a Studio project first, or refresh the active project")
+            raise Notice("error.projectRequired", "Open a Studio project first, or refresh the active project")
         if method == "project.template":
-            choices = [*project.TEMPLATES, *p.get("saved_templates")]
+            choices = [*project.built_in_templates(args.get("locale")), *p.get("saved_templates")]
             template = next((t for t in choices if t["id"] == args["id"]), None)
             if template is None:
                 raise ValueError("Unknown character template")
@@ -264,7 +284,7 @@ class Studio:
             if not letters or len(letters) > 8 or len(letters) != len(set(letters)):
                 raise ValueError("Choose distinct image directions")
             if not self.codex.status()["signed_in"]:
-                raise ValueError("Sign in to Codex in Setup first")
+                raise Notice("error.codexSignIn", "Sign in to Codex in Settings first")
             jobs = []
             for letter in letters:
                 asked, refs = self.image_prompt(p, kind, letter)
@@ -290,7 +310,7 @@ class Studio:
                 action, direction = row.get("action"), row.get("direction")
                 key = (action, direction)
                 if action not in runtime.ACTIONS or direction not in masters or key in seen:
-                    raise ValueError("Each distinct action requires an approved direction master")
+                    raise Notice("error.masterRequired", "Each distinct action requires an approved direction master")
                 seen.add(key)
                 specs.append(("h3", dict(label=runtime.ACTIONS[action][0] + " · " + direction, action=action,
                     direction=direction, prompt=str(row.get("prompt", ""))[:4000], seed=seed, settings=settings,
@@ -393,7 +413,8 @@ class Studio:
                     if time.monotonic() > end:
                         raise TimeoutError("ToonOut exceeded its runtime limit")
                     count = len(list((target / "rgba-hard").glob("*.png")))
-                    progress(f"ToonOut {count}/{len(source['frames'])}")
+                    total = len(source["frames"])
+                    progress(Progress("progress.toonout", f"ToonOut {count}/{total}", {"count": count, "total": total}))
                     time.sleep(.6)
             finally:
                 if proc.poll() is None:
@@ -417,9 +438,13 @@ class Studio:
         attempt.mkdir(parents=True, exist_ok=True)
         core.write_json(attempt / "frozen-request.json", spec)
         cancelled = lambda: self.stop.is_set() or p.job(id)["state"] == "cancelling"
-        progress = lambda message: p.progress(id, message)
+        send_gate = lambda: self.submission_gate(cancelled)
+        def progress(update):
+            self.job_progress = (id, update)
+            p.progress(id, update.detail)
         if kind == "image":
-            receipt = self.codex.generate(spec["prompt"], pixels.verified(p.root, spec["refs"]), attempt, cancelled=cancelled)
+            receipt = self.codex.generate(spec["prompt"], pixels.verified(p.root, spec["refs"]), attempt,
+                                          cancelled=cancelled, send_gate=send_gate)
             result = []
             for row in receipt["images"]:
                 result.append(p.import_png(attempt / row["path"], name=spec["label"],
@@ -428,7 +453,8 @@ class Studio:
             return {"images": [item["id"] for item in result]}
         if kind == "h3":
             with self.gpu:
-                source = runtime.h3(self.runtime, p.root, attempt, spec, cancelled=cancelled, progress=progress)
+                source = runtime.h3(self.runtime, p.root, attempt, spec, cancelled=cancelled, progress=progress,
+                                    closing=self.stop.is_set, send_gate=send_gate)
             p.complete_h3(id, source, spec.get("auto_pixels"))
             return None
         if kind == "pixels":
@@ -445,10 +471,17 @@ class Studio:
     def schedule(self):
         while not self.stop.is_set():
             with self.gpu:
-                p = self.active
-                task = p.next_job() if p and not self.runtime.native_active() else None
+                with self.admission:
+                    p = self.active
+                    task = (p.next_job() if p and not self.stop.is_set() and not self.preparing_exit
+                            and not self.runtime.native_active() else None)
+                    self.running_job = bool(task)
                 if task:
-                    self.finish(p, task)
+                    try:
+                        self.finish(p, task)
+                    finally:
+                        with self.admission:
+                            self.running_job = False
             if not task:
                 self.wake.wait(.5)
                 self.wake.clear()
@@ -467,13 +500,59 @@ class Studio:
         except Exception as error:
             p.update(id, "failed", str(error))
             traceback.print_exc(file=sys.stderr)
+        finally:
+            self.job_progress = None
 
-    def close(self):
-        self.stop.set()
+    def admit(self, method):
+        with self.admission:
+            if self.preparing_exit or self.stop.is_set():
+                return False
+            if method not in BACKGROUND_READS:
+                self.active_requests += 1
+            return True
+
+    def request_finished(self, method):
+        if method not in BACKGROUND_READS:
+            with self.admission:
+                self.active_requests -= 1
+
+    def prepare_exit(self):
+        with self.admission:
+            self.preparing_exit = True
+            busy = self.running_job or self.active_requests > 0
+        native_busy = self.runtime.exit_admission(True)
+        return {"busy": busy or native_busy}
+
+    @contextmanager
+    def submission_gate(self, cancelled=lambda: False):
+        with self.admission:
+            self.admission.wait_for(lambda: not self.preparing_exit or self.stop.is_set())
+            if self.stop.is_set() or cancelled():
+                raise InterruptedError("Stopped before provider submission")
+            yield
+
+    def abort_exit(self):
+        try:
+            self.runtime.exit_admission(False)
+        finally:
+            with self.admission:
+                self.preparing_exit = False
+                self.admission.notify_all()
+            self.wake.set()
+
+    def close(self, *, legacy_confirmed=False):
+        with self.admission:
+            self.stop.set()
+            self.admission.notify_all()
         self.wake.set()
-        self.scheduler.join(timeout=30)
-        self.codex.close()
-        self.runtime.close()
+        self.scheduler.join(timeout=1)
+        for cleanup in (self.codex.shutdown, lambda: self.runtime.close(studio_exit=True, legacy_confirmed=legacy_confirmed)):
+            try:
+                if cleanup() is False:
+                    print("A legacy ComfyUI instance did not accept shutdown", file=sys.stderr)
+            except Exception:
+                traceback.print_exc(file=sys.stderr)
+        self.scheduler.join(timeout=1)
 
 
 def main():
@@ -483,7 +562,9 @@ def main():
     parser.add_argument("--codex")
     parser.add_argument("--runtime-pin", type=Path)
     parser.add_argument("--dev-runtime", type=Path)
+    parser.add_argument("--owned-process-tree", action="store_true")
     args = parser.parse_args()
+    tree = OwnedTree() if args.owned_process_tree else None
     dev = None
     if args.dev_runtime:
         info = install.read_json(args.dev_runtime)
@@ -492,25 +573,55 @@ def main():
     app = Studio(args.home, args.sample, args.codex, dev, pin)
     writing = threading.Lock()
 
-    def respond(message):
-        try:
-            reply = {"id": message["id"], "result": app.dispatch(message["method"], message.get("params", {}))}
-        except Exception as error:
-            reply = {"id": message.get("id"), "error": str(error)[:650]}
+    def reply(message, **body):
         with writing:
-            print(json.dumps(reply, ensure_ascii=True, separators=(",", ":")), flush=True)
+            print(json.dumps({"id": message.get("id"), **body}, ensure_ascii=True, separators=(",", ":")), flush=True)
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    def respond(message, method):
         try:
-            for line in sys.stdin:
-                if len(line) > 4 * 1024**2:
-                    raise ValueError("Studio request is too large")
-                message = json.loads(line)
-                if message.get("method") == "shutdown":
-                    break
-                pool.submit(respond, message)
+            reply(message, result=app.dispatch(method, message.get("params", {})))
+        except BrokenPipeError:
+            pass  # Electron is already gone. Stdin EOF owns cleanup.
+        except Notice as error:
+            reply(message, error=str(error)[:650], notice={"key": error.key})
+        except Exception as error:
+            reply(message, error=str(error)[:650])
         finally:
-            app.close()
+            app.request_finished(method)
+
+    pool = ThreadPoolExecutor(max_workers=4)
+    legacy_confirmed = False
+    try:
+        for line in sys.stdin:
+            if len(line) > 4 * 1024**2:
+                raise ValueError("Studio request is too large")
+            message = json.loads(line)
+            method = message["method"]
+            if method == "shutdown.commit":
+                legacy_confirmed = message.get("confirmed") is True
+                break
+            if method == "shutdown.prepare":
+                reply(message, result=app.prepare_exit())
+            elif method == "shutdown.renew":
+                if app.preparing_exit:
+                    app.runtime.exit_admission(True)
+                reply(message, result=None)
+            elif method == "shutdown.abort":
+                app.abort_exit()
+                reply(message, result=None)
+            elif app.admit(method):
+                pool.submit(respond, message, method)
+            else:
+                reply(message, error="Studio is preparing to exit")
+    finally:
+        if tree:
+            tree.arm_deadline()
+        try:
+            app.close(legacy_confirmed=legacy_confirmed)
+            pool.shutdown(cancel_futures=True)
+        finally:
+            if tree:
+                tree.reap()
 
 
 if __name__ == "__main__":

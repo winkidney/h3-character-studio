@@ -15,6 +15,7 @@ import yaml
 
 from .. import core, generation, setup, workflow
 from .install import interpreter, read_json
+from .messages import Notice, Progress
 from .pixels import read_png, relative, ingest
 from .aw import chroma
 
@@ -75,12 +76,24 @@ def identify(state):
     return identity(state) is not None
 
 
+def confirmed_stopped(state):
+    try:
+        live = generation.request(state["url"], "/h3-studio/identity", timeout=.4)
+        return isinstance(live, dict) and bool(live.get("instance")) and live["instance"] != state["instance"]
+    except urllib.error.URLError as error:
+        return isinstance(error.reason, ConnectionRefusedError)
+    except (OSError, ValueError) as error:
+        return isinstance(error, ConnectionRefusedError)
+
+
 class Runtime:
     def __init__(self, home, source, models, pack, *, development=None):
         self.home, self.source = Path(home), Path(source)
         self.models, self.pack = models, pack
         self.development = development
         self.process = None
+        self.instance = None
+        self.exit_revision = 0
         self.state_file = self.home / "comfy-active.json"
         state = self.state()
         if state and self.owns(state):
@@ -90,7 +103,7 @@ class Runtime:
         if self.development:
             return self.development
         if not self.pack.ready():
-            raise ValueError("Install or import the CUDA runtime pack in Setup")
+            raise Notice("error.runtimeRequired", "Install or import the CUDA runtime pack in Settings")
         return Layout.packed(self.pack.root)
 
     def state(self):
@@ -104,6 +117,10 @@ class Runtime:
 
     def native_active(self):
         state = self.state()
+        if (state and state.get("instance") == self.instance and self.process is not None
+                and self.process.poll() is not None):
+            self.clear_native(state)
+            return False
         return bool(state and state.get("native_open"))
 
     def reconcile_mode(self, state):
@@ -113,14 +130,24 @@ class Runtime:
             if state.get("native_open") != active:
                 state["native_open"] = active
                 core.write_json(self.state_file, state)
+        elif not live and state.get("native_open"):
+            self.clear_native(state)
         return live
+
+    def clear_native(self, state, *, verified_stopped=False):
+        current = self.state()
+        if (current and current.get("instance") == state.get("instance") and
+                (current.get("native_open") or (verified_stopped and current.get("legacy_shutdown_failed")))):
+            current["native_open"] = False
+            if verified_stopped:
+                current["legacy_shutdown_failed"] = False
+            core.write_json(self.state_file, current)
 
     def switch(self, desired, state=None):
         state = state or self.state()
         if not state or not self.owns(state) or not identify(state):
             if state and self.owns(state):
-                state["native_open"] = False
-                core.write_json(self.state_file, state)
+                self.clear_native(state)
             return
         try:
             result = generation.request(state["url"], "/h3-studio/mode", {"key": state["key"], "mode": desired})
@@ -132,11 +159,13 @@ class Runtime:
         core.write_json(self.state_file, state)
 
     def ensure(self, *, cancelled=lambda: False, cpu=False):
+        if cancelled():
+            raise InterruptedError("Runtime start cancelled")
         layout = self.layout()
         refs = {} if cpu else self.models.paths()
         state = self.state()
         if state and self.owns(state) and self.reconcile_mode(state):
-            if state["refs"] != refs or state["cpu"] != cpu:
+            if state["instance"] != self.instance or state["refs"] != refs or state["cpu"] != cpu:
                 if not self.close():
                     raise ValueError("Wait for the existing native queue before changing model registration")
             else:
@@ -169,10 +198,13 @@ class Runtime:
                      "--whitelist-custom-nodes", "H3CharacterStudio", "--preview-method", "none"]
         arguments.extend(["--cpu"] if cpu else ["--lowvram", "--reserve-vram", "1", "--fast-disk",
                                                "--disable-pinned-memory", "--cache-none"])
+        if cancelled():
+            raise InterruptedError("Runtime start cancelled")
         with (base / "comfy.log").open("ab") as log:
             self.process = subprocess.Popen(arguments, cwd=base, env=dict(env_for(self.home, self.source),
                                             H3_RUNTIME_INSTANCE=instance, H3_RUNTIME_KEY=key), stdin=subprocess.DEVNULL, stdout=log,
                                             stderr=subprocess.STDOUT, creationflags=FLAGS)
+        self.instance = instance
         state = dict(instance=instance, url=f"http://127.0.0.1:{port}", base=str(base), refs=refs, cpu=cpu, key=key,
                      native_open=False)
         core.write_json(self.state_file, state)
@@ -187,8 +219,8 @@ class Runtime:
         self.close(startup=True)
         raise ValueError("ComfyUI did not start. Check the NVIDIA driver and the runtime diagnostic log.")
 
-    def native(self, graph_path=None):
-        state = self.ensure()
+    def native(self, graph_path=None, *, cancelled=lambda: False):
+        state = self.ensure(cancelled=cancelled)
         if graph_path:
             path = Path(graph_path)
             dest = Path(state["base"]) / "user/default/workflows" / f"studio-{path.parent.name}.json"
@@ -196,31 +228,125 @@ class Runtime:
         self.switch("native", state)
         return state["url"]
 
-    def close(self, *, startup=False):
+    def exit_admission(self, pending):
+        state = self.state()
+        if not state or not self.owns(state) or not isinstance(state.get("key"), str):
+            return False
+        current = state["instance"] == self.instance
+        live = current and self.process is not None and self.process.poll() is None
+        if not live and (current or not identify(state)):
+            return False
+        try:
+            self.exit_revision += 1
+            result = generation.request(state["url"], "/h3-studio/exit-admission",
+                                        {"key": state["key"], "pending": pending, "revision": self.exit_revision}, timeout=.7)
+            return result.get("busy") is not False
+        except urllib.error.HTTPError as error:
+            # An older Studio instance has no barrier protocol. Never adopt
+            # that process into the new session or signal it using a saved PID.
+            if error.code == 404 and pending:
+                try:
+                    queue = generation.request(state["url"], "/queue", timeout=.4)
+                    return bool(queue.get("queue_running") or queue.get("queue_pending"))
+                except (OSError, ValueError):
+                    pass
+            return pending
+        except (OSError, ValueError):
+            return pending
+
+    def stop_legacy_jobs(self, state):
+        """A 409 from the old authenticated shutdown handler proves ownership.
+
+        Use the pinned ComfyUI queue endpoints only in that instance. Never
+        recover a process handle from an old PID, port or executable name.
+        """
+        deadline = time.monotonic() + 2.5
+        while time.monotonic() < deadline:
+            if not identify(state):
+                return False
+            try:
+                generation.request(state["url"], "/queue", {"clear": True}, timeout=.4, allow_empty=True)
+                generation.request(state["url"], "/interrupt", {}, timeout=.4, allow_empty=True)
+                generation.request(state["url"], "/h3-studio/shutdown", {"key": state["key"]}, timeout=.4)
+                return True
+            except urllib.error.HTTPError as error:
+                if error.code != 409:
+                    return False
+            except (OSError, ValueError):
+                return False
+            time.sleep(.15)
+        return False
+
+    def record_legacy_shutdown(self, state, failed):
+        current = self.state()
+        if current and current.get("instance") == state.get("instance"):
+            current["legacy_shutdown_failed"] = failed
+            core.write_json(self.state_file, current)
+
+    def legacy_shutdown_failed(self):
+        state = self.state()
+        return bool(state and state.get("legacy_shutdown_failed"))
+
+    def close(self, *, startup=False, studio_exit=False, legacy_confirmed=False):
         proc = self.process
         state = self.state()
-        if not startup and state and self.owns(state) and "key" in state and identify(state):
+        owned = state and self.owns(state) and "key" in state
+        current = owned and state["instance"] == self.instance
+        stopped_legacy = False
+        if not startup and owned and (current if studio_exit and proc else identify(state)):
             try:
-                generation.request(state["url"], "/h3-studio/shutdown", {"key": state["key"]}, timeout=2)
+                generation.request(state["url"], "/h3-studio/shutdown",
+                                   {"key": state["key"], "studio_exit": studio_exit and bool(current)},
+                                   timeout=.7 if studio_exit else 2)
             except urllib.error.HTTPError as error:
                 if error.code == 409:
-                    return False  # Let an advanced native task finish without dropping its frames.
-                raise
-            deadline = time.monotonic() + 7
-            while time.monotonic() < deadline and identify(state):
-                time.sleep(.2)
-            if identify(state) and proc is None:
-                return False
-        elif not startup and not proc:
-            return not (state and identify(state))
+                    if studio_exit and not proc and legacy_confirmed:
+                        if not self.stop_legacy_jobs(state):
+                            self.record_legacy_shutdown(state, True)
+                            return False
+                    elif not (studio_exit and current and proc):
+                        if studio_exit and not proc:
+                            self.record_legacy_shutdown(state, True)
+                        return False
+                elif not (studio_exit and current and proc):
+                    if studio_exit and not proc:
+                        self.record_legacy_shutdown(state, True)
+                        return False
+                    raise
+            except (OSError, ValueError):
+                if not (studio_exit and current and proc):
+                    if studio_exit and not proc:
+                        self.record_legacy_shutdown(state, True)
+                        return False
+                    raise
+            if proc and proc.poll() is None:
+                try:
+                    proc.wait(timeout=.75 if studio_exit else 7)
+                except subprocess.TimeoutExpired:
+                    pass
+            elif not proc:
+                deadline = time.monotonic() + (1.5 if studio_exit else 7)
+                while time.monotonic() < deadline:
+                    if confirmed_stopped(state):
+                        stopped_legacy = True
+                        break
+                    time.sleep(.15)
+                if not stopped_legacy:
+                    if studio_exit:
+                        self.record_legacy_shutdown(state, True)
+                    return False
+        elif not startup and not proc and owned and identify(state):
+            return False
         if proc and proc.poll() is None:
             proc.terminate()
             try:
-                proc.wait(timeout=12)
+                proc.wait(timeout=1.5 if studio_exit else 12)
             except subprocess.TimeoutExpired:
                 proc.kill()
-                proc.wait()
+                proc.wait(timeout=2)
         self.process = None
+        if owned:
+            self.clear_native(state, verified_stopped=bool(current or stopped_legacy))
         return True
 
 
@@ -283,7 +409,7 @@ def cancel_prompt(service, state, raw):
     raise PendingSubmission("ComfyUI has not confirmed cancellation of the original task")
 
 
-def h3(runtime, root, attempt, spec, *, cancelled, progress):
+def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: False, send_gate=None):
     job = attempt / "job.json"
     state = read_json(job) if job.exists() else None
     if state and state.get("submission_attempts"):
@@ -324,7 +450,7 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress):
         core.write_json(job, state)
         if cancelled():
             raise InterruptedError("H3 generation cancelled before submission")
-        state = generation.submit(attempt, headers={"X-H3-Studio-Key": service["key"]})
+        state = generation.submit(attempt, headers={"X-H3-Studio-Key": service["key"]}, send_gate=send_gate)
     raw_dir = Path(service["base"]) / "output/h3-character" / state["run_id"]
     # Keep the original provider UUID and job graph across network or process loss.
     deadline = time.monotonic() + 90 * 60
@@ -335,11 +461,15 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress):
             raise ValueError("H3 failed in ComfyUI. See the saved provider history and runtime log.")
         if time.monotonic() > deadline:
             raise PendingSubmission("Original H3 task exceeded the wait limit. Check its native history before retrying.")
+        if closing():
+            raise PendingSubmission("Studio exited while H3 was active. Check the original task before retrying.")
         if cancelled():
             if cancel_prompt(service, state, raw_dir / "raw.json"):
                 raise InterruptedError("H3 generation cancelled")
             break
-        progress("H3 rendering · " + state.get("prompt_id", "finding original submission")[:13])
+        pid = state.get("prompt_id")
+        progress(Progress("progress.h3" if pid else "progress.h3Reconcile", "H3 rendering · " + (pid or "checking")[:13],
+                          {"id": pid[:13]} if pid else {}))
         try:
             state = generation.follow(attempt, seconds=2)
         except (OSError, ValueError) as error:
@@ -366,6 +496,6 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress):
         source = ingest(root, target, [core.contained(raw_dir, row["path"]) for row in manifest["frames"]],
                         label=spec["label"], direction=spec["direction"], mode="toonout", fps=str(manifest["fps"]),
                         expected=[row["sha256"] for row in manifest["frames"]], provenance=dict(provider="minimax-h3",
-                        master=spec["master"], background=state["background"], prompt_id=state.get("prompt_id"),
+                        master=spec["master"], background=state["background"], prompt_id=state.get("prompt_id"), action=spec["action"],
                         workflow=relative(root, attempt / "workflow.json"), api_graph_sha256=state["graph_sha256"]))
     return source

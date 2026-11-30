@@ -1,5 +1,6 @@
 """Pinned Codex app-server adapter. Trust only completed images from our turn."""
 import base64
+from contextlib import nullcontext
 import io
 import json
 import os
@@ -14,6 +15,7 @@ from urllib.parse import urlsplit
 from PIL import Image
 
 from ..core import digest, replace_bytes, write_json
+from .messages import Notice
 
 VERSION = "0.170.0"
 MAX_EVENT = 64 * 1024 * 1024
@@ -58,10 +60,11 @@ class Codex:
         self.next_id = 0
         self.generation = threading.Lock()
         self.start_lock = threading.Lock()
+        self.stopping = threading.Event()
 
     def version(self):
         if not self.executable:
-            raise ValueError("Codex CLI not found. Open Setup for the supported version.")
+            raise ValueError("Codex CLI not found. Open Settings for the supported version.")
         actual = subprocess.check_output([self.executable, "--version"], text=True, timeout=12,
                                          stderr=subprocess.DEVNULL).strip()
         if actual != "codex-cli " + VERSION:
@@ -70,9 +73,13 @@ class Codex:
 
     def start(self):
         with self.start_lock:
+            if self.stopping.is_set():
+                raise InterruptedError("Studio is exiting")
             if self.proc and self.proc.poll() is None:
                 return
             self.version()
+            if self.stopping.is_set():
+                raise InterruptedError("Studio is exiting")
             scratch = self.scratch
             scratch.mkdir(parents=True, exist_ok=True)
             env = dict(os.environ, CODEX_HOME=str(self.home))
@@ -94,10 +101,14 @@ class Codex:
                 self.close()
                 raise
 
-    def _send(self, value):
-        with self.lock:
-            self.proc.stdin.write(json.dumps(value, ensure_ascii=False).encode() + b"\n")
-            self.proc.stdin.flush()
+    def _send(self, value, send_gate=None):
+        line = json.dumps(value, ensure_ascii=False).encode() + b"\n"
+        with (send_gate or nullcontext)():
+            with self.lock:
+                if not self.proc or self.proc.poll() is not None:
+                    raise ConnectionError("Codex app-server disconnected")
+                self.proc.stdin.write(line)
+                self.proc.stdin.flush()
 
     def _read(self, proc, events):
         try:
@@ -127,14 +138,14 @@ class Codex:
                         target.put({"error": {"message": "Codex app-server disconnected"}})
             events.put({"method": "disconnected"})
 
-    def call(self, method, params, timeout=30):
+    def call(self, method, params, timeout=30, *, send_gate=None):
         target = queue.Queue()
         with self.lock:
             self.next_id += 1
             key = self.next_id
             self.requests[key] = target
         try:
-            self._send({"id": key, "method": method, "params": params})
+            self._send({"id": key, "method": method, "params": params}, send_gate=send_gate)
             try:
                 msg = target.get(timeout=timeout)
             except queue.Empty:
@@ -160,10 +171,10 @@ class Codex:
             raise ValueError("Codex returned an unexpected login URL")
         return url
 
-    def generate(self, prompt, references, output, *, cancelled=lambda: False, seconds=600):
+    def generate(self, prompt, references, output, *, cancelled=lambda: False, seconds=600, send_gate=None):
         with self.generation:
             if not self.status()["signed_in"]:
-                raise ValueError("Sign in to ChatGPT in Setup before running ImageGen")
+                raise Notice("error.codexSignIn", "Sign in to ChatGPT in Settings before running ImageGen")
             output = Path(output).resolve()
             output.mkdir(parents=True, exist_ok=True)
             working = self.scratch
@@ -174,10 +185,12 @@ class Codex:
             instruction = ("You are the H3 Character Studio image provider. Call the built-in image_gen tool exactly "
                            "once for the artwork below. Do not run commands, browse, write code, or substitute a "
                            "description for an image. When a reference is attached it is a design reference.\n\n")
+            if cancelled():
+                raise InterruptedError("ImageGen cancelled before submission")
             turn = self.call("turn/start", {"threadId": thread, "input": [
                 {"type": "text", "text": instruction + prompt},
                 *({"type": "localImage", "path": str(Path(path).resolve(strict=True))} for path in references),
-            ]})["turn"]["id"]
+            ]}, send_gate=send_gate)["turn"]["id"]
             write_json(output / "intent.json", {"thread": thread, "turn": turn, "prompt": prompt, "cli": VERSION})
             deadline = time.monotonic() + seconds
             results = []
@@ -210,13 +223,17 @@ class Codex:
                     write_json(output / "images.json", receipt)
                     return receipt
 
-    def close(self):
+    def close(self, *, timeout=5):
         with self.lock:
             proc, self.proc = self.proc, None
         if proc and proc.poll() is None:
             proc.terminate()
             try:
-                proc.wait(timeout=5)
+                proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
                 proc.kill()
-                proc.wait()
+                proc.wait(timeout=2)
+
+    def shutdown(self):
+        self.stopping.set()
+        self.close(timeout=1)

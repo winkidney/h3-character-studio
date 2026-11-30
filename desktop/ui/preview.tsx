@@ -1,7 +1,13 @@
 import {useEffect, useMemo, useState} from 'react';
-import {asset, names, seconds, type Project} from './types';
+import {Button} from '@/components/ui/button';
+import {Checkbox} from '@/components/ui/checkbox';
+import {Label} from '@/components/ui/label';
+import {NativeSelect} from '@/components/ui/native-select';
+import {clipTitle, knownMessage, useI18n} from './i18n';
+import {asset, seconds, type Project} from './types';
 
 export function Preview({project, picked, onPick}: {project:Project; picked:string; onPick:(v:string)=>void}) {
+  const {t} = useI18n();
   const render = project.renders.find(r => r.id === picked) ?? project.renders.at(-1);
   const source = project.sources.find(s => s.id === render?.source);
   const [size,setSize] = useState(128);
@@ -41,42 +47,43 @@ export function Preview({project, picked, onPick}: {project:Project; picked:stri
   const peer = peers.find(r=>r.id===comparison);
   const previous = chosen && peer?.variants.find(v=>v.size===size)?.frames.find(f=>f.source_index===chosen.source_index);
   const previews = render && chosen && variant;
-  return <section className="preview" aria-label="Animation preview">
+  const approval = `preview.${render?.visual_approval}`;
+  return <section className="preview" aria-label={t('preview.title')}>
     <div className="preview-top">
-      <div><div className="eyebrow">PLAYBACK BENCH</div><strong>Animation preview</strong></div>
+      <div><div className="eyebrow">{t('preview.eyebrow')}</div><strong>{t('preview.title')}</strong></div>
       {previews && <>
-        <select aria-label="Preview version" value={render.id} onChange={e=>onPick(e.target.value)}>
-          {project.renders.map((r,i)=><option key={r.id} value={r.id}>{r.label} · {names[r.direction]} · v{i+1}</option>)}
-        </select>
-        <select aria-label="Sprite size" value={size} onChange={e=>setSize(Number(e.target.value))}><option value={128}>128 px</option><option value={256}>256 px</option></select>
-        <select aria-label="Preview magnification" value={scale} onChange={e=>setScale(Number(e.target.value))}><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option></select>
-        <label className="toggle"><input type="checkbox" checked={compare} onChange={e=>setCompare(e.target.checked)}/> Source</label>
-        <label className="toggle"><input type="checkbox" checked={anchor} onChange={e=>setAnchor(e.target.checked)}/> Pivot</label>
-        {peers.length>0&&<select aria-label="Compare processing version" value={peer?.id||''} onChange={e=>setComparison(e.target.value)}>
-          <option value="">Compare another version</option>{peers.map(r=><option key={r.id} value={r.id}>v{project.renders.indexOf(r)+1} · {r.frame_count} frames</option>)}
-        </select>}
+        <NativeSelect size="sm" aria-label={t('preview.version')} value={render.id} onChange={e=>onPick(e.target.value)}>
+          {project.renders.map((r,i)=><option key={r.id} value={r.id}>{clipTitle(t,r.label,project.sources.find(s=>s.id===r.source))} · {t(`direction.${r.direction}`)} · v{i+1}</option>)}
+        </NativeSelect>
+        <NativeSelect size="sm" aria-label={t('preview.size')} value={size} onChange={e=>setSize(Number(e.target.value))}>{[128,256].map(n=><option key={n} value={n}>{t('unit.px',{size:n})}</option>)}</NativeSelect>
+        <NativeSelect size="sm" aria-label={t('preview.magnification')} value={scale} onChange={e=>setScale(Number(e.target.value))}><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option></NativeSelect>
+        <Label className="toggle"><Checkbox checked={compare} onCheckedChange={value=>setCompare(value===true)}/> {t('preview.source')}</Label>
+        <Label className="toggle"><Checkbox checked={anchor} onCheckedChange={value=>setAnchor(value===true)}/> {t('preview.pivot')}</Label>
+        {peers.length>0&&<NativeSelect size="sm" aria-label={t('preview.compare')} value={peer?.id||''} onChange={e=>setComparison(e.target.value)}>
+          <option value="">{t('preview.another')}</option>{peers.map(r=><option key={r.id} value={r.id}>v{project.renders.indexOf(r)+1} · {t('unit.frames',{count:r.frame_count})}</option>)}
+        </NativeSelect>}
       </>}
     </div>
     {previews ? <>
       <div className="preview-scroll">
         {compare && original && <figure><div className="checker pixel-screen" style={{width:size*scale,height:size*scale}}>
-          <img alt="Original source frame" src={asset(project.id,original.path)}/>
-        </div><figcaption>Source · frame {(chosen.source_index ?? frame)+1}</figcaption></figure>}
+          <img alt={t('preview.sourceFrame')} src={asset(project.id,original.path)}/>
+        </div><figcaption>{t('preview.sourceCaption',{frame:(chosen.source_index ?? frame)+1})}</figcaption></figure>}
         <figure><div className="checker pixel-screen" style={{width:size*scale,height:size*scale}}>
-          <img alt="Rendered sprite frame" src={asset(project.id,chosen.path)}/>
-          {anchor && <i className="pivot" title="Foot pivot" style={{left:variant.pivot[0]*scale,top:variant.pivot[1]*scale}}/>}
-        </div><figcaption>Sprite · {size} px · {render.visual_approval==='pending'?'unreviewed':render.visual_approval}</figcaption></figure>
+          <img alt={t('preview.spriteFrame')} src={asset(project.id,chosen.path)}/>
+          {anchor && <i className="pivot" title={t('preview.footPivot')} style={{left:variant.pivot[0]*scale,top:variant.pivot[1]*scale}}/>}
+        </div><figcaption>{t('preview.spriteCaption',{size:t('unit.px',{size}),approval:t(knownMessage(approval)?approval:'preview.unreviewed')})}</figcaption></figure>
         {peer&&<figure><div className="checker pixel-screen" style={{width:size*scale,height:size*scale}}>
-          {previous?<img alt="Matched comparison frame" src={asset(project.id,previous.path)}/>:<small>No matching source frame</small>}
-        </div><figcaption>Compare · v{project.renders.indexOf(peer)+1}</figcaption></figure>}
+          {previous?<img alt={t('preview.matched')} src={asset(project.id,previous.path)}/>:<small>{t('preview.unmatched')}</small>}
+        </div><figcaption>{t('preview.compareCaption',{version:project.renders.indexOf(peer)+1})}</figcaption></figure>}
       </div>
       <div className="transport">
-        <button aria-label={play?'Pause animation':'Play animation'} onClick={()=>setPlay(!play)}>{play?'Ⅱ':'▶'}</button>
-        <button aria-label="Previous frame" onClick={()=>{setPlay(false);setFrame(Math.max(0,frame-1));}}>‹</button>
-        <button aria-label="Next frame" onClick={()=>{setPlay(false);setFrame(Math.min(times.length-1,frame+1));}}>›</button>
-        <input aria-label="Animation frame" type="range" min={0} max={times.length-1} value={frame} onChange={e=>{setPlay(false);setFrame(Number(e.target.value));}}/>
-        <output>Frame {frame+1}/{times.length} · {(seconds(chosen.pts)*1000).toFixed(0)} ms</output>
+        <Button size="icon-sm" variant="outline" aria-label={t(play?'preview.pause':'preview.play')} onClick={()=>setPlay(!play)}>{play?'Ⅱ':'▶'}</Button>
+        <Button size="icon-sm" variant="ghost" aria-label={t('preview.back')} onClick={()=>{setPlay(false);setFrame(Math.max(0,frame-1));}}>‹</Button>
+        <Button size="icon-sm" variant="ghost" aria-label={t('preview.next')} onClick={()=>{setPlay(false);setFrame(Math.min(times.length-1,frame+1));}}>›</Button>
+        <input aria-label={t('preview.frame')} type="range" min={0} max={times.length-1} value={frame} onChange={e=>{setPlay(false);setFrame(Number(e.target.value));}}/>
+        <output>{t('preview.timestamp',{frame:frame+1,total:times.length,ms:(seconds(chosen.pts)*1000).toFixed(0)})}</output>
       </div>
-    </> : <p className="empty-preview">Run a pixel export or open the sample to scrub an animation here.</p>}
+    </> : <p className="empty-preview">{t('preview.empty')}</p>}
   </section>;
 }

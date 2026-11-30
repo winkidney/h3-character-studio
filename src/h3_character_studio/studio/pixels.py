@@ -10,6 +10,7 @@ from PIL import Image
 from ..core import contained, digest, write_json
 from .aw import chroma, direct, motion_constraints
 from .aw.core import export_frames
+from .messages import Progress
 
 SIZES = (128, 256)
 MAX_FRAMES = 260
@@ -156,7 +157,7 @@ def process(root, target, source, options, *, recovered=None, cancelled=lambda: 
             frame = direct.resize_frame(image, crop, size)
             direct.check_silhouette(frame)
             by_size[size].append(frame)
-        progress(f"Resizing {i + 1}/{len(chosen)}")
+        progress(Progress("progress.resize", f"Resizing {i + 1}/{len(chosen)}", {"count":i + 1, "total":len(chosen)}))
     boundaries = [0]
     pts = Fraction(0)
     times = []

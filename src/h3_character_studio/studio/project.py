@@ -14,11 +14,17 @@ from PIL import Image
 
 from .. import core, reference, workflow
 from .install import read_json
+from .messages import Notice
 from .pixels import read_png, relative
 
 TEMPLATES = read_json(workflow.DATA / "desktop-templates.json")
+TEMPLATES_ZH = read_json(workflow.DATA / "desktop-templates.zh-CN.json")
 EDITABLE = {"title", "style", "role", "silhouette", "outfit", "colors", "notes"}
 DRAFT_FIELDS = EDITABLE - {"title"}
+
+
+def built_in_templates(locale):
+    return TEMPLATES_ZH if locale == "zh-CN" else TEMPLATES
 
 
 def uid():
@@ -32,15 +38,15 @@ def assert_id(value):
 
 
 class Project:
-    def __init__(self, root, *, create=False, name="Untitled character"):
+    def __init__(self, root, *, create=False, name="Untitled character", locale="en"):
         self.root = Path(root).resolve(strict=True)
         self.file = self.root / "studio.sqlite"
         if self.file.is_symlink():
             raise ValueError("Studio project database must belong to its project folder")
         if create and (self.file.exists() or any(self.root.iterdir())):
-            raise ValueError("Choose an empty folder for a new Studio project")
+            raise Notice("error.emptyFolder", "Choose an empty folder for a new Studio project")
         if not create and not self.file.is_file():
-            raise ValueError("This folder does not contain a Studio project")
+            raise Notice("error.notProject", "This folder does not contain a Studio project")
         self.lock = threading.RLock()
         self.db = sqlite3.connect(self.file, timeout=10, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
@@ -53,7 +59,7 @@ class Project:
                         state TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', result TEXT, retry_of TEXT);
                     PRAGMA user_version=1;
                 ''')
-                for key, data in {"id": uid(), "name": name.strip() or "Untitled character", "draft": TEMPLATES[0],
+                for key, data in {"id": uid(), "name": name.strip() or "Untitled character", "draft": built_in_templates(locale)[0],
                                   "paused": False, "positions": {}, "selected": None, "masters": {},
                                   "references": [], "saved_templates": []}.items():
                     db.execute("INSERT INTO project VALUES (?,?)", (key, json.dumps(data)))
@@ -238,7 +244,13 @@ class Project:
             jobs = [self.decode_job(row) for row in self.db.execute("SELECT * FROM job ORDER BY created DESC LIMIT 200")]
             # Job receipts are kept in SQLite and on disk, not pushed through the renderer on every poll.
             for row in jobs:
-                row["label"] = row.pop("spec").get("label", row["kind"])
+                spec = row.pop("spec")
+                row["label"] = spec.get("label", row["kind"])
+                for key in ("action", "direction"):
+                    if key in spec:
+                        row[key] = spec[key]
+                if row["kind"] == "pixels" and "source" in spec:
+                    row["source"] = spec["source"].get("id")
                 row.pop("result", None)
         return {**profile, "root": str(self.root), "images": self.items("image"), "sources": self.items("source"),
                 "renders": self.items("render"), "jobs": jobs}

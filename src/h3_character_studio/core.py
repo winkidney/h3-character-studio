@@ -44,10 +44,12 @@ def replace_bytes(path, value):
         temporary.unlink(missing_ok=True)
 
 
-def digest(path):
+def digest(path, *, cancelled=lambda: False):
     h = hashlib.sha256()
     with Path(path).open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            if cancelled():
+                raise InterruptedError("File verification interrupted")
             h.update(chunk)
     return h.hexdigest()
 

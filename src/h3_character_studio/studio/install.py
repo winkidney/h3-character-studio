@@ -11,6 +11,7 @@ import urllib.request
 
 from .. import core, setup
 from ..workflow import COMFY_REVISION, NODE_REVISION
+from .messages import Notice
 
 RELEASE = "v0.2.0-rc.1"
 RELEASE_ASSETS = f"https://github.com/winkidney/h3-character-studio/releases/download/{RELEASE}/"
@@ -40,10 +41,16 @@ def fingerprint(path):
     return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
 
 
-def download(url, path, size, sha, progress=lambda _: None):
+def check_stop(cancelled):
+    if cancelled():
+        raise InterruptedError("Installation stopped")
+
+
+def download(url, path, size, sha, progress=lambda _: None, *, cancelled=lambda: False):
     """Resume only the caller's .part file. A bad download cannot replace a good file."""
+    check_stop(cancelled)
     if path.exists():
-        if path.stat().st_size == size and core.digest(path) == sha:
+        if path.stat().st_size == size and core.digest(path, cancelled=cancelled) == sha:
             return
         raise ValueError(f"Existing file does not match the pinned manifest: {path.name}")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -64,15 +71,17 @@ def download(url, path, size, sha, progress=lambda _: None):
                 raise ValueError("Download source did not honor the resume range. Keep the partial or move it to start again.")
             with part.open("ab") as stream:
                 while block := response.read(4 * 1024**2):
+                    check_stop(cancelled)
                     if offset + len(block) > size:
                         raise ValueError("Download exceeded its declared size")
                     stream.write(block)
                     offset += len(block)
-                    progress(f"{path.name} {offset * 100 // size}%")
-    if part.stat().st_size != size or core.digest(part) != sha:
+                    progress({"key": "progress.download", "values": {"file": path.name, "percent": offset * 100 // size}})
+    if part.stat().st_size != size or core.digest(part, cancelled=cancelled) != sha:
         raise ValueError(f"Download failed its SHA-256 check. Partial kept: {part.name}")
     if path.exists():
         raise FileExistsError(f"Destination appeared during download: {path.name}")
+    check_stop(cancelled)
     part.replace(path)
 
 
@@ -102,7 +111,8 @@ class Models:
             rows.append(dict(id=model["id"], path=str(path), size=model["size"], status=status))
         return dict(root=str(root), files=rows, ready=all(row["status"] == "verified" for row in rows))
 
-    def register(self, root):
+    def register(self, root, *, cancelled=lambda: False):
+        check_stop(cancelled)
         summary = self.inspect(root)
         old = self.stored()["files"]
         files = {}
@@ -113,19 +123,20 @@ class Models:
                 path = Path(item["path"])
                 before = fingerprint(path)
                 resolved = path.resolve(strict=True)
-                sha = core.digest(path)
+                sha = core.digest(path, cancelled=cancelled)
                 if sha != model["sha256"] or fingerprint(path) != before or path.resolve() != resolved:
                     raise ValueError(f"Model changed or failed SHA-256: {path.name}")
                 files[item["id"]] = dict(path=str(path), resolved=str(resolved), sha256=sha, identity=before)
+        check_stop(cancelled)
         core.write_json(self.path, dict(root=summary["root"], files=files))
         return self.inspect()
 
-    def obtain(self, progress):
+    def obtain(self, progress, *, cancelled=lambda: False):
         summary = self.inspect()
         root = Path(summary["root"])
         by_id = {m["id"]: m for m in setup.models()}
         # Verify present files before fetching any bytes. Never replace invalid files.
-        self.register(root)
+        self.register(root, cancelled=cancelled)
         missing = self.inspect()["files"]
         if any(item["status"] not in ("missing", "verified") for item in missing):
             raise ValueError("Fix the mismatched local model before downloading missing weights")
@@ -133,12 +144,12 @@ class Models:
             if row["status"] == "missing":
                 item = by_id[row["id"]]
                 url = f'https://huggingface.co/{item["repo"]}/resolve/{item["revision"]}/{item["file"]}'
-                download(url, setup.model_path(root, item), item["size"], item["sha256"], progress)
-        return self.register(root)
+                download(url, setup.model_path(root, item), item["size"], item["sha256"], progress, cancelled=cancelled)
+        return self.register(root, cancelled=cancelled)
 
     def paths(self):
         if not self.inspect()["ready"]:
-            raise ValueError("Import and verify the four pinned weights in Setup")
+            raise Notice("error.modelsRequired", "Import and verify the four pinned weights in Settings")
         return self.stored()["files"]
 
 
@@ -175,7 +186,8 @@ class RuntimePack:
         except (OSError, ValueError, AttributeError):
             return False
 
-    def install(self, manifest_path=None, progress=lambda _: None):
+    def install(self, manifest_path=None, progress=lambda _: None, *, cancelled=lambda: False):
+        check_stop(cancelled)
         if not self.manifest_sha256:
             raise ValueError("This build does not pin an official runtime release manifest")
         if self.ready():
@@ -208,11 +220,12 @@ class RuntimePack:
                 for row in parts:
                     part = cache / row["name"]
                     if manifest_path is None:
-                        download(RELEASE_ASSETS + row["name"], part, row["size"], row["sha256"], progress)
+                        download(RELEASE_ASSETS + row["name"], part, row["size"], row["sha256"], progress, cancelled=cancelled)
                     with part.open("rb") as stream:
                         hasher = hashlib.sha256()
                         size = 0
                         while block := stream.read(4 * 1024**2):
+                            check_stop(cancelled)
                             size += len(block)
                             if size > row["size"]:
                                 raise ValueError("Runtime part exceeded the expected size")
@@ -220,10 +233,11 @@ class RuntimePack:
                             assembled.write(block)
                         if size != row["size"] or hasher.hexdigest() != row["sha256"]:
                             raise ValueError(f"Invalid or incomplete runtime part: {part.name}")
-            progress("Extracting verified runtime")
+            progress({"key": "progress.extract"})
             with tarfile.open(archive, "r:gz") as tar:
                 total, count = 0, 0
                 for member in tar:
+                    check_stop(cancelled)
                     total, count = total + member.size, count + 1
                     if total > 24 * 1024**3 or count > 200_000:
                         raise ValueError("Runtime archive exceeds the extraction limit")
@@ -232,5 +246,6 @@ class RuntimePack:
                     and (target / "sources/birefnet/birefnet/models/birefnet.py").is_file()):
                 raise ValueError("Runtime pack is incomplete")
             core.write_json(target / "installed.json", {"manifest_sha256": self.manifest_sha256, "manifest": manifest})
+            check_stop(cancelled)
             target.replace(self.root)
         return {"ready": self.ready()}
