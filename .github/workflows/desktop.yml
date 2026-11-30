@@ -47,15 +47,17 @@ jobs:
         run: |
           python -m pip install uv==0.9.28 .
           python -m unittest discover -s tests -q
+      - name: Build native runtime pack
+        run: |
+          mkdir -p desktop/release
+          python desktop/package.py runtime --output desktop/release --cache "$RUNNER_TEMP/studio-build"
       - name: Build locked renderer and stage standalone resources
         run: |
           npm --prefix desktop ci
           npm --prefix desktop run build
-          python desktop/package.py desktop --output desktop/resources --cache "$RUNNER_TEMP/studio-build"
-      - name: Build native runtime pack and verify offline import
+          python desktop/package.py desktop --output desktop/resources --cache "$RUNNER_TEMP/studio-build" --runtime-manifest desktop/release/h3-runtime-"$RELEASE_TAG"-${{ matrix.os }}-x64-cu130.json
+      - name: Verify actual offline runtime import
         run: |
-          mkdir -p desktop/release
-          python desktop/package.py runtime --output desktop/release --cache "$RUNNER_TEMP/studio-build"
           worker=desktop/resources/python/bin/python3
           if [ '${{ matrix.os }}' = windows ]; then worker=desktop/resources/python/python.exe; fi
           export PYTHONPATH="$PWD/desktop/resources/source"

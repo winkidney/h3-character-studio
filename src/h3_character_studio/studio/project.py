@@ -25,10 +25,18 @@ def uid():
     return "r-" + uuid.uuid4().hex
 
 
+def assert_id(value):
+    if not isinstance(value, str) or not re.fullmatch(r"r-[0-9a-f]{32}", value):
+        raise ValueError("Invalid Studio identifier")
+    return value
+
+
 class Project:
     def __init__(self, root, *, create=False, name="Untitled character"):
         self.root = Path(root).resolve(strict=True)
         self.file = self.root / "studio.sqlite"
+        if self.file.is_symlink():
+            raise ValueError("Studio project database must belong to its project folder")
         if create and (self.file.exists() or any(self.root.iterdir())):
             raise ValueError("Choose an empty folder for a new Studio project")
         if not create and not self.file.is_file():
@@ -52,6 +60,17 @@ class Project:
         if self.db.execute("PRAGMA user_version").fetchone()[0] != 1:
             self.db.close()
             raise ValueError("Unsupported Studio project version")
+        with self.transaction() as db:
+            db.executemany("INSERT OR IGNORE INTO project VALUES (?,?)", (("branches", "[]"), ("masters_by_design", "{}")))
+
+    def owned(self, group, id):
+        assert_id(id)
+        if group not in ("assets", "runs"):
+            raise ValueError("Invalid managed directory")
+        path = self.root / group / id
+        if path.resolve() != path:
+            raise ValueError("Managed project paths cannot be symlinked")
+        return path
 
     @contextmanager
     def transaction(self):
@@ -90,7 +109,7 @@ class Project:
     def import_png(self, path, *, name=None, provenance=None):
         source = Path(path).resolve(strict=True)
         image_id = uid()
-        directory = self.root / "assets" / image_id
+        directory = self.owned("assets", image_id)
         directory.mkdir(parents=True, exist_ok=False)
         path = directory / "original.png"
         shutil.copyfile(source, path)
@@ -100,6 +119,13 @@ class Project:
 
     def accept_master(self, artifact_id, direction):
         asset = self.artifact(artifact_id, "image")
+        scope = self.get("selected")
+        if asset["provenance"].get("direction") and (asset["provenance"].get("design") != scope
+                or asset["provenance"]["direction"] != direction):
+            raise ValueError("Approve a candidate for this design version and direction")
+        for letter, master in self.get("masters").items():
+            if letter != direction and self.artifact(master, "image")["provenance"].get("source_sha256") == asset["sha256"]:
+                raise ValueError("Use a different source image for each direction")
         original = core.contained(self.root, asset["path"])
         if core.digest(original) != asset["sha256"]:
             raise ValueError("Direction master input no longer matches its recorded PNG")
@@ -114,18 +140,32 @@ class Project:
         padded = Image.new("RGBA", (clipped.width + 4, clipped.height + 4))
         padded.paste(clipped, (2, 2))
         entry = uid()
-        destination = self.root / "assets" / entry
+        destination = self.owned("assets", entry)
         destination.mkdir(parents=True)
         padded.save(destination / "prepared-input.png")
         output = destination / "master.png"
         reference.normalize(destination / "prepared-input.png", output, root_x=padded.width // 2, height=600, ground=720)
         record = self.put("image", dict(path=relative(self.root, output), sha256=core.digest(output), label=direction + " master",
-                         provenance={"provider": "approved-master", "source": asset["id"], "direction": direction}), entry)
+                         provenance={"provider": "approved-master", "source": asset["id"], "direction": direction,
+                                     "design": scope, "source_sha256": asset["sha256"]}), entry)
         with self.lock:
+            if self.get("selected") != scope:
+                raise ValueError("Selected design changed while preparing the master")
             masters = self.get("masters")
             masters[direction] = record["id"]
             self.set("masters", masters)
         return record
+
+    def select_design(self, id):
+        self.artifact(id, "image")
+        with self.transaction() as db:
+            prior = self.get("selected")
+            if prior == id:
+                return
+            scopes = self.get("masters_by_design")
+            scopes[prior or "manual"] = self.get("masters")
+            values = {"masters_by_design": scopes, "masters": scopes.get(id, {}), "selected": id}
+            db.executemany("UPDATE project SET data=? WHERE key=?", ((json.dumps(v), k) for k, v in values.items()))
 
     def enqueue(self, rows):
         result = []
@@ -172,6 +212,17 @@ class Project:
             db.execute("UPDATE job SET state=?,detail=?,result=? WHERE id=?",
                        (state, detail[:700], json.dumps(result) if result is not None else None, id))
 
+    def complete_h3(self, id, source, auto_pixels):
+        source = {**source, "id": assert_id(id)}
+        with self.transaction() as db:
+            db.execute("INSERT OR IGNORE INTO artifact VALUES (?,?,?,?)", (id, "source", time.time(), json.dumps(source)))
+            exists = db.execute("SELECT 1 FROM job WHERE kind='pixels' AND retry_of=?", (id,)).fetchone()
+            if auto_pixels and not exists:
+                spec = dict(label=source["label"], source=source, options={})
+                db.execute("INSERT INTO job(id,kind,created,spec,state,retry_of) VALUES (?,?,?,?,?,?)",
+                           (uid(), "pixels", time.time(), json.dumps(spec), "queued", id))
+            db.execute("UPDATE job SET state='done', detail='', result=? WHERE id=?", (json.dumps({"source": id}), id))
+
     def progress(self, id, detail):
         with self.transaction() as db:
             db.execute("UPDATE job SET detail=? WHERE id=? AND state='running' AND detail<>?", (detail, id, detail))
@@ -211,17 +262,21 @@ class Project:
         try:
             clips = []
             for id in dict.fromkeys(ids):
+                assert_id(id)
                 render = self.artifact(id, "render")
                 clip = {k: render[k] for k in ("id", "label", "direction", "visual_approval")}
                 clip["variants"] = []
                 for variant in render["variants"]:
+                    if type(variant["size"]) is not int or variant["size"] not in (128, 256):
+                        raise ValueError("Unknown export size")
                     path = core.contained(self.root, variant["manifest"])
                     if core.digest(path) != variant["sha256"]:
                         raise ValueError("Export manifest was modified")
                     manifest = read_json(path)
                     destination = stage / id / str(variant["size"])
                     destination.mkdir(parents=True)
-                    for row in [*manifest["frames"], {"path": manifest["atlas"], "sha256": manifest["atlas_sha256"]}]:
+                    for row in [*manifest["frames"], {"path": manifest["atlas"], "sha256": manifest["atlas_sha256"]},
+                                {"path": "preview.webp", "sha256": manifest["preview_sha256"]}]:
                         entry = core.contained(path.parent, row["path"])
                         output = destination / row["path"]
                         if not output.resolve().is_relative_to(destination):
@@ -231,7 +286,8 @@ class Project:
                         if core.digest(output) != row["sha256"]:
                             raise ValueError("Export frame or atlas failed its digest check")
                     shutil.copyfile(path, destination / "animation.json")
-                    shutil.copyfile(path.parent / "preview.webp", destination / "preview.webp")
+                    if core.digest(destination / "animation.json") != variant["sha256"]:
+                        raise ValueError("Export manifest changed during copy")
                     clip["variants"].append(dict(size=variant["size"], pivot=manifest["pivot"], loop=manifest["loop"],
                         manifest=relative(stage, destination / "animation.json"), atlas=relative(stage, destination / manifest["atlas"]),
                         frames=[{**frame, "path": relative(stage, destination / frame["path"])} for frame in manifest["frames"]]))

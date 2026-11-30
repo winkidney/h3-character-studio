@@ -9,7 +9,7 @@ Windows x64 下载 NSIS 的 `.exe`。Linux x64 下载 AppImage，赋予执行权
 3. 要从 prompt 生图，打开 **Setup → Sign in with ChatGPT**，完成官方浏览器登录。Studio 使用自己的 Codex 设置目录和随包 CLI，不覆盖现有 `~/.codex`。返回后点 **Check sign-in**。生图需要联网和该账号的 ImageGen 能力。
 4. 在 **Direction masters** 确认八个独立透明视角。原图保留，首次确认时规范画布和足底；生成帧不会分别重新对心。**H3 motion** 可以提交单项，也可一次提交八向行走、两种待机和短舞步。后续加工应优先复用生成原帧或已验证的 ToonOut 前景。
 5. **Pixel finishing** 接受已抠图的 RGBA 序列，或用现有方向母版保护前景色、对 RGB 序列执行 ToonOut。导入按文件名自然排序，至少两帧，FPS 可替换为逐帧有理数秒。只在需要时显式选连续区间、设每帧时长或输入保留运动的区域。改设置会创建新版本。
-6. 高级用户可从 **H3 motion → Advanced** 打开本机原生 ComfyUI，并从 Workflows 选 Studio 导出的副本。未知自订节点在自有 ComfyUI 环境安装。把自订图和无损 PNG 带回 **Pixel finishing**，Studio 不会执行导入的图或替换默认流程。
+6. 高级用户可从 **H3 motion → Advanced** 打开本机原生 ComfyUI，并从 Workflows 选 Studio 导出的副本。原生会话暂停 Studio 派发，原生队列清空后点 **Return to Studio dispatch**。未知自订节点在自有 ComfyUI 环境安装。把自订图和无损 PNG 带回 **Pixel finishing**，Studio 不会执行导入的图或替换默认流程。
 
 ## CUDA 与模型
 
@@ -21,6 +21,6 @@ Windows x64 下载 NSIS 的 `.exe`。Linux x64 下载 AppImage，赋予执行权
 
 开发需要 Python 3.12、Node 24、uv 0.9.28。在项目目录 `make install`，再 `npm --prefix desktop ci`、`npm --prefix desktop run build`、`npm --prefix desktop start`。Python 验证用 `make test`，桌面验证用 `npm --prefix desktop test`，Linux 无显示环境可加 `xvfb-run -a`。
 
-在目标平台执行 `python desktop/package.py desktop --output desktop/resources --cache BUILD_CACHE`，再 `npm --prefix desktop run pack`。用 `python desktop/package.py runtime --output desktop/release --cache BUILD_CACHE` 构建独立 GPU pack。运行包构建复用检查过的依赖锁和固定 ComfyUI/BiRefNet 源码。Windows CI 的运行包验证使用 CPU 启动并检查真实节点，不是 CUDA 推理。
+在目标平台先执行 `python desktop/package.py runtime --output desktop/release --cache BUILD_CACHE`，再执行 `python desktop/package.py desktop --output desktop/resources --cache BUILD_CACHE --runtime-manifest MANIFEST` 和 `npm --prefix desktop run pack`。`MANIFEST` 指前一步生成的平台 JSON，安装包内固定其 SHA-256。运行包构建复用检查过的依赖锁和固定 ComfyUI/BiRefNet 源码。Windows CI 的运行包验证使用 CPU 启动并检查真实节点，不是 CUDA 推理。
 
 发布前核对 [ADR 的验证门槛](adr/0001-desktop-studio.md)、各平台 Release `SHA256SUMS` 及真实样品。样例的设计与 H3 来源见 `examples/desktop/PROVENANCE.json`。输出报告不代表视觉批准，不覆盖其他工程的正式美术资源。

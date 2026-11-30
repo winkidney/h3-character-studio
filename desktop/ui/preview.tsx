@@ -10,6 +10,7 @@ export function Preview({project, picked, onPick}: {project:Project; picked:stri
   const [play,setPlay] = useState(false);
   const [compare,setCompare] = useState(true);
   const [anchor,setAnchor] = useState(false);
+  const [comparison,setComparison] = useState('');
   const variant = render?.variants.find(v=>v.size===size);
   const timingKey = variant?.frames.map(f=>f.duration).join(',') || '';
   const times = useMemo(() => timingKey ? timingKey.split(',').map(seconds) : [], [timingKey]);
@@ -36,6 +37,9 @@ export function Preview({project, picked, onPick}: {project:Project; picked:stri
   },[play,times,render?.options.loop]);
   const chosen=variant?.frames[Math.min(frame,variant.frames.length-1)];
   const original = chosen && source?.frames[chosen.source_index ?? frame];
+  const peers = project.renders.filter(r=>r.id!==render?.id && r.source===render?.source);
+  const peer = peers.find(r=>r.id===comparison);
+  const previous = chosen && peer?.variants.find(v=>v.size===size)?.frames.find(f=>f.source_index===chosen.source_index);
   const previews = render && chosen && variant;
   return <section className="preview" aria-label="Animation preview">
     <div className="preview-top">
@@ -48,6 +52,9 @@ export function Preview({project, picked, onPick}: {project:Project; picked:stri
         <select aria-label="Preview magnification" value={scale} onChange={e=>setScale(Number(e.target.value))}><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option></select>
         <label className="toggle"><input type="checkbox" checked={compare} onChange={e=>setCompare(e.target.checked)}/> Source</label>
         <label className="toggle"><input type="checkbox" checked={anchor} onChange={e=>setAnchor(e.target.checked)}/> Pivot</label>
+        {peers.length>0&&<select aria-label="Compare processing version" value={peer?.id||''} onChange={e=>setComparison(e.target.value)}>
+          <option value="">Compare another version</option>{peers.map(r=><option key={r.id} value={r.id}>v{project.renders.indexOf(r)+1} · {r.frame_count} frames</option>)}
+        </select>}
       </>}
     </div>
     {previews ? <>
@@ -59,6 +66,9 @@ export function Preview({project, picked, onPick}: {project:Project; picked:stri
           <img alt="Rendered sprite frame" src={asset(project.id,chosen.path)}/>
           {anchor && <i className="pivot" title="Foot pivot" style={{left:variant.pivot[0]*scale,top:variant.pivot[1]*scale}}/>}
         </div><figcaption>Sprite · {size} px · {render.visual_approval==='pending'?'unreviewed':render.visual_approval}</figcaption></figure>
+        {peer&&<figure><div className="checker pixel-screen" style={{width:size*scale,height:size*scale}}>
+          {previous?<img alt="Matched comparison frame" src={asset(project.id,previous.path)}/>:<small>No matching source frame</small>}
+        </div><figcaption>Compare · v{project.renders.indexOf(peer)+1}</figcaption></figure>}
       </div>
       <div className="transport">
         <button aria-label={play?'Pause animation':'Play animation'} onClick={()=>setPlay(!play)}>{play?'Ⅱ':'▶'}</button>

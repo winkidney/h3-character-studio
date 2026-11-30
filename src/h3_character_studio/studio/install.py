@@ -93,11 +93,11 @@ class Models:
             path = setup.model_path(root, model)
             status = "missing"
             if path.is_file():
-                path = path.resolve()
+                resolved = path.resolve()
                 identity = fingerprint(path)
                 status = "size-mismatch" if identity[2] != model["size"] else "unverified"
                 if (status == "unverified" and str(path) == current.get("path") and identity == current.get("identity")
-                        and current.get("sha256") == model["sha256"]):
+                        and current.get("resolved") == str(resolved) and current.get("sha256") == model["sha256"]):
                     status = "verified"
             rows.append(dict(id=model["id"], path=str(path), size=model["size"], status=status))
         return dict(root=str(root), files=rows, ready=all(row["status"] == "verified" for row in rows))
@@ -112,10 +112,11 @@ class Models:
             elif item["status"] == "unverified":
                 path = Path(item["path"])
                 before = fingerprint(path)
+                resolved = path.resolve(strict=True)
                 sha = core.digest(path)
-                if sha != model["sha256"] or fingerprint(path) != before:
+                if sha != model["sha256"] or fingerprint(path) != before or path.resolve() != resolved:
                     raise ValueError(f"Model changed or failed SHA-256: {path.name}")
-                files[item["id"]] = dict(path=str(path), sha256=sha, identity=before)
+                files[item["id"]] = dict(path=str(path), resolved=str(resolved), sha256=sha, identity=before)
         core.write_json(self.path, dict(root=summary["root"], files=files))
         return self.inspect()
 
@@ -159,16 +160,24 @@ def parse_pack(manifest):
 
 
 class RuntimePack:
-    def __init__(self, home):
+    def __init__(self, home, manifest_sha256=None):
         self.home = Path(home)
         self.root = self.home / "runtimes" / runtime_name()
+        self.manifest_sha256 = manifest_sha256
 
     def ready(self):
-        return ((self.root / "installed.json").is_file() and interpreter(self.root).is_file()
-                and (self.root / "sources/comfy/main.py").is_file()
-                and (self.root / "sources/birefnet/birefnet/models/birefnet.py").is_file())
+        receipt = self.root / "installed.json"
+        try:
+            return (bool(self.manifest_sha256) and receipt.is_file() and interpreter(self.root).is_file()
+                    and (self.root / "sources/comfy/main.py").is_file()
+                    and (self.root / "sources/birefnet/birefnet/models/birefnet.py").is_file()
+                    and read_json(receipt).get("manifest_sha256") == self.manifest_sha256)
+        except (OSError, ValueError, AttributeError):
+            return False
 
     def install(self, manifest_path=None, progress=lambda _: None):
+        if not self.manifest_sha256:
+            raise ValueError("This build does not pin an official runtime release manifest")
         if self.ready():
             return {"ready": True}
         if self.root.exists():
@@ -177,12 +186,16 @@ class RuntimePack:
             cache = self.home / "downloads" / runtime_name()
             url = RELEASE_ASSETS + runtime_name() + ".json"
             with urllib.request.urlopen(url, timeout=30) as response:
-                manifest = json.loads(response.read(128 * 1024))
+                content = response.read(128 * 1024 + 1)
         else:
             manifest_path = Path(manifest_path).resolve(strict=True)
             if manifest_path.stat().st_size > 128 * 1024:
                 raise ValueError("Runtime manifest is too large")
-            manifest, cache = read_json(manifest_path), manifest_path.parent
+            content, cache = manifest_path.read_bytes(), manifest_path.parent
+        import hashlib
+        if len(content) > 128 * 1024 or hashlib.sha256(content).hexdigest() != self.manifest_sha256:
+            raise ValueError("Runtime manifest does not match this Studio build's pinned Release SHA-256")
+        manifest = json.loads(content)
         parts = parse_pack(manifest)
         self.root.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".h3-runtime-", dir=self.root.parent) as working:
@@ -197,7 +210,6 @@ class RuntimePack:
                     if manifest_path is None:
                         download(RELEASE_ASSETS + row["name"], part, row["size"], row["sha256"], progress)
                     with part.open("rb") as stream:
-                        import hashlib
                         hasher = hashlib.sha256()
                         size = 0
                         while block := stream.read(4 * 1024**2):
@@ -219,6 +231,6 @@ class RuntimePack:
             if not (interpreter(target).is_file() and (target / "sources/comfy/main.py").is_file()
                     and (target / "sources/birefnet/birefnet/models/birefnet.py").is_file()):
                 raise ValueError("Runtime pack is incomplete")
-            core.write_json(target / "installed.json", manifest)
+            core.write_json(target / "installed.json", {"manifest_sha256": self.manifest_sha256, "manifest": manifest})
             target.replace(self.root)
         return {"ready": self.ready()}

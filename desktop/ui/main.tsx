@@ -9,14 +9,14 @@ import {Preview} from './preview';
 import {asset, directions, fields, names, type Direction, type Motion, type NodeId, type Project, type State, type Template} from './types';
 
 type Invoke = (method: string, params?: Record<string,unknown>) => Promise<unknown>;
-type Stage = Node<{index:string;title:string;caption:string;image?:string;icons?:string[];badge:string;active:boolean}, 'stage'>;
+type Stage = Node<{index:string;title:string;caption:string;image?:string;icons?:string[];badge:string;active:boolean;branch?:boolean}, 'stage'>;
 const titles: Record<NodeId,string> = {design:'Character design',masters:'Direction masters',actions:'H3 motion',pixel:'Pixel finishing',export:'Sprite export'};
 const stages = Object.keys(titles) as NodeId[];
 const motions: Motion[] = ['walk','idle-breathe','idle-look','dance'];
 const numberList = (text:string) => text.split(',').map(v=>Number(v.trim()));
 
 function Card({data}:NodeProps<Stage>) {
-  return <article className={'stage-card'+(data.active?' current':'')}>
+  return <article className={'stage-card'+(data.active?' current':'')+(data.branch?' branch-card':'')}>
     {data.index!=='01'&&<Handle type="target" position={Position.Left} isConnectable={false}/>}
     <div className="stage-head"><span>{data.index}</span><b>{data.title}</b></div>
     <div className="stage-art checker">{data.image?<img src={data.image} alt="" draggable={false}/>:
@@ -29,7 +29,8 @@ const nodeTypes={stage:Card};
 const edges=stages.slice(1).map((target,i)=>({id:`flow-${target}`,source:stages[i],target,
   markerEnd:{type:MarkerType.ArrowClosed,color:'#88a689'},style:{stroke:'#88a689',strokeWidth:2}}));
 
-function Canvas({project,selected,select,run}:{project:Project;selected:NodeId;select:(id:NodeId)=>void;run:Invoke}) {
+function Canvas({project,selected,branch,select,run,actions}:{project:Project;selected:NodeId;branch:string;
+  select:(id:string)=>void;run:Invoke;actions:State['actions']}) {
   const makeNodes=useCallback(()=>{
     const hero=project.images.find(a=>a.id===project.selected) ?? project.images[0];
     const latest=project.renders.at(-1);
@@ -40,10 +41,13 @@ function Canvas({project,selected,select,run}:{project:Project;selected:NodeId;s
     const badges=[project.selected?'DESIGN SELECTED':'TEMPLATE READY',`${Object.keys(project.masters).length}/8 APPROVED`,
       `${project.sources.length} SOURCES`,`${project.renders.length} VERSIONS`,latest?'128 + 256 PX':'AWAITING SPRITES'];
     const icons=[['✦'],['↖','↑','↗','←','⊕','→','↙','↓','↘'],['▷','▷','▷'],['▦'],['⇥']];
-    return stages.map((id,i):Stage=>({id,type:'stage',position:project.positions[id] || {x:i*270,y:[55,15,78,28,68][i]},
+    const base=stages.map((id,i):Stage=>({id,type:'stage',position:project.positions[id] || {x:i*270,y:[55,15,78,28,68][i]},
       data:{active:id===selected,index:String(i+1).padStart(2,'0'),title:titles[id],caption:captions[i],
         image:thumbs[i]?asset(project.id,thumbs[i]!):undefined,badge:badges[i],icons:icons[i]}}));
-  },[project,selected]);
+    return [...base,...project.branches.map((b,i):Stage=>({id:b.id,type:'stage',position:project.positions[b.id] ||
+      {x:386+i%3*236,y:379+Math.floor(i/3)*155},data:{index:`B${i+1}`,title:`${actions[b.action]} · ${b.direction}`,
+      caption:`${b.width} px · ${b.frames} frames`,badge:'ACTION BRANCH',active:branch===b.id,branch:true}}))];
+  },[project,selected,branch,actions]);
   const [nodes,setNodes,onNodesChange]=useNodesState<Stage>(makeNodes());
   useEffect(()=>setNodes(previous=>makeNodes().map(node=>{
     const local=previous.find(n=>n.id===node.id);
@@ -51,18 +55,21 @@ function Canvas({project,selected,select,run}:{project:Project;selected:NodeId;s
   })),[makeNodes,setNodes]);
   return <div className="canvas" aria-label="Workflow canvas">
     <div className="canvas-tab"><span className="signal"/> PRODUCTION CANVAS <span className="muted">/ {project.name}</span></div>
-    <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange}
-      onNodeClick={(_,n)=>select(n.id as NodeId)} onNodeDragStop={(_,n)=>{void run('project.position',{id:n.id,...n.position});}}
-      onNodeDoubleClick={(_,n)=>select(n.id as NodeId)} nodesConnectable={false} edgesFocusable={false}
-      onSelectionChange={({nodes:s})=>{if(s[0])select(s[0].id as NodeId);}} className="dark" fitView zoomOnDoubleClick={false}
+    <ReactFlow nodes={nodes} edges={[...edges,...project.branches.flatMap(b=>[
+      {id:`in-${b.id}`,source:'actions',target:b.id,style:{stroke:'#c0a481',strokeWidth:2}},
+      {id:`out-${b.id}`,source:b.id,target:'pixel',style:{stroke:'#c0a481',strokeWidth:2}},
+    ])]} nodeTypes={nodeTypes} onNodesChange={onNodesChange}
+      onNodeClick={(_,n)=>select(n.id)} onNodeDragStop={(_,n)=>{void run('project.position',{id:n.id,...n.position});}}
+      onNodeDoubleClick={(_,n)=>select(n.id)} nodesConnectable={false} edgesFocusable={false}
+      onSelectionChange={({nodes:s})=>{if(s[0])select(s[0].id);}} className="dark" fitView zoomOnDoubleClick={false}
       minZoom={.2} maxZoom={1.6} fitViewOptions={{padding:.16,maxZoom:.9}} deleteKeyCode={null}>
       <Background color="#4a5549" gap={22} size={1.4}/><Controls showInteractive={false}/>
     </ReactFlow>
   </div>;
 }
 
-function Inspector({project,panel,run,state,onStage,onPick}:{project:Project;panel:NodeId;run:Invoke;state:State;
-  onStage:(x:NodeId)=>void;onPick:(id:string)=>void}) {
+function Inspector({project,panel,branchId,run,state,onStage,onPick,chooseBranch}:{project:Project;panel:NodeId;branchId:string;run:Invoke;state:State;
+  onStage:(x:NodeId)=>void;onPick:(id:string)=>void;chooseBranch:(id:string)=>void}) {
   const [draft,setDraft]=useState(project.draft);
   const [name,setName]=useState(project.name);
   const [copy,setCopy]=useState('');
@@ -73,6 +80,7 @@ function Inspector({project,panel,run,state,onStage,onPick}:{project:Project;pan
   const [count,setCount]=useState(56);
   const [steps,setSteps]=useState(40);
   const [seed,setSeed]=useState('41');
+  const [background,setBackground]=useState('auto');
   const [sourceId,setSourceId]=useState('');
   const [sourceLabel,setSourceLabel]=useState('Imported animation');
   const [sourceMode,setSourceMode]=useState('rgba');
@@ -91,6 +99,13 @@ function Inspector({project,panel,run,state,onStage,onPick}:{project:Project;pan
   const snapshot=JSON.stringify(project.draft);
   useEffect(()=>{setDraft(JSON.parse(snapshot) as Template);},[snapshot]);
   useEffect(()=>{setName(project.name);},[project.name]);
+  const branch=project.branches.find(b=>b.id===branchId);
+  const branchSnapshot=JSON.stringify(branch||null);
+  useEffect(()=>{
+    const entry=JSON.parse(branchSnapshot);
+    if(entry){setMotion(entry.action);setDirection(entry.direction);setPrompt(entry.prompt);setWidth(entry.width);
+      setCount(entry.frames);setSteps(entry.steps);setSeed(entry.seed);}
+  },[branchSnapshot]);
   const source=project.sources.find(s=>s.id===sourceId) ?? project.sources.at(-1);
   const candidates=project.images.filter(i=>i.provenance.provider!=='approved-master' && !project.references.includes(i.id));
   const doneH3=project.jobs.filter(j=>j.kind==='h3'&&j.state==='done');
@@ -100,7 +115,7 @@ function Inspector({project,panel,run,state,onStage,onPick}:{project:Project;pan
   const save=()=>run('project.edit',{name,draft});
   const queue=async(all:boolean)=>{
     const clips=all?[...directions.map(d=>({action:'walk',direction:d})),...motions.slice(1).map(action=>({action,direction}))]:[{action:motion,direction,prompt}];
-    await run('h3.enqueue',{clips,width,frames:count,steps,seed});
+    await run('h3.enqueue',{clips,width,frames:count,steps,seed,background});
   };
   const importFrames=async()=>{
     const paths=(await window.studio.choose('frames')).sort(new Intl.Collator(undefined,{numeric:true}).compare);
@@ -143,12 +158,15 @@ function Inspector({project,panel,run,state,onStage,onPick}:{project:Project;pan
       <button disabled={!project.selected} onClick={()=>void run('image.generate',{kind:'direction',directions:[direction]})}>✦ Generate {direction} candidate</button>
       <button disabled={!project.selected||Object.keys(project.masters).length===8} onClick={()=>void run('image.generate',{kind:'direction',directions:directions.filter(d=>!project.masters[d])})}>Queue missing direction candidates</button>
       {project.selected&&<button onClick={()=>void run('image.master',{id:project.selected,direction})}>Use selected design as {direction} master</button>}
-      <div className="picker-grid">{candidates.filter(i=>i.provenance.direction===direction).map(img=><button key={img.id}
+      <div className="picker-grid">{candidates.filter(i=>i.provenance.direction===direction&&i.provenance.design===project.selected).map(img=><button key={img.id}
         onClick={()=>void run('image.master',{id:img.id,direction})}><img src={asset(project.id,img.path)} alt=""/><span>Approve {direction}</span></button>)}</div>
       <button className="primary" onClick={()=>onStage('actions')}>Choose motion →</button>
     </>}
     {panel==='actions'&&<>
       <p>Run one clip or queue a full pack from the approved views.</p>
+      <label>Action branch<select aria-label="Action branch" value={branchId} onChange={e=>chooseBranch(e.target.value)}>
+        <option value="">Default motion settings</option>{project.branches.map(b=><option value={b.id} key={b.id}>{state.actions[b.action]} · {b.direction}</option>)}
+      </select></label>
       {!usable&&<p className="notice">Finish CUDA runtime and model setup to run H3. Offline previews still work.</p>}
       <label>Motion<select value={motion} onChange={e=>setMotion(e.target.value as Motion)}>{motions.map(m=><option key={m} value={m}>{state.actions[m]}</option>)}</select></label>
       {chooseDirection}
@@ -158,7 +176,15 @@ function Inspector({project,panel,run,state,onStage,onPick}:{project:Project;pan
         <label>Frames<select value={count} onChange={e=>setCount(+e.target.value)}>{Array.from({length:15},(_,i)=>22+i*17).map(n=><option key={n}>{n}</option>)}</select></label>
         <label>Sampling steps<input type="number" min={1} max={100} value={steps} onChange={e=>setSteps(+e.target.value)}/></label>
         <label>Seed<input inputMode="numeric" value={seed} onChange={e=>setSeed(e.target.value)}/></label>
+        <label>Background<select value={background} onChange={e=>setBackground(e.target.value)}>
+          <option value="auto">Automatic foreground protection</option><option value="neutral">Neutral gray · ToonOut only</option>
+        </select></label>
       </details>
+      <div className="inline">
+        <button onClick={()=>void run('project.branch',{action:motion,direction,prompt,width,frames:count,steps,seed})}>Add action branch</button>
+        {branch&&<><button onClick={()=>void run('project.branch',{id:branch.id,action:motion,direction,prompt,width,frames:count,steps,seed})}>Save branch</button>
+          <button onClick={async()=>{await run('project.branch',{id:branch.id,remove:true});chooseBranch('');}}>Remove branch</button></>}
+      </div>
       <button className="primary" disabled={!usable||!project.masters[direction]} onClick={()=>void queue(false)}>Queue {state.actions[motion]} · {direction}</button>
       <button disabled={!usable||Object.keys(project.masters).length!==8} onClick={()=>void queue(true)}>Queue 8 walks + 3 extra clips</button>
       <details><summary>Advanced · native ComfyUI</summary>
@@ -166,6 +192,7 @@ function Inspector({project,panel,run,state,onStage,onPick}:{project:Project;pan
         <select aria-label="Native workflow source" value={native} onChange={e=>setNative(e.target.value)}>
           <option value="">Open without a workflow</option>{doneH3.map(j=><option key={j.id} value={j.id}>{j.label}</option>)}
         </select><button disabled={!usable} onClick={()=>void run('native.open',{job:native||null})}>Open native ComfyUI ↗</button>
+        {state.native_active&&<button onClick={()=>void run('native.resume')}>Return to Studio dispatch</button>}
       </details>
     </>}
     {panel==='pixel'&&<>
@@ -240,6 +267,7 @@ function App() {
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
   const [panel,setPanel]=useState<NodeId>('design');
+  const [branch,setBranch]=useState('');
   const [picked,setPicked]=useState('');
   const [setup,setSetup]=useState(false);
   const [queue,setQueue]=useState(false);
@@ -262,7 +290,8 @@ function App() {
     }catch(e){setError(String(e).replace(/^Error: Error invoking remote method '[^']+': Error: /,''));}
     finally{if(!silent)setBusy(false);}
   };
-  const pickProject=async(kind:'new'|'open')=>{const [path]=await window.studio.choose('folder');if(path){setPanel('design');await run('project.'+kind,{path});}};
+  const setStage=(id:NodeId)=>{setPanel(id);setBranch('');};
+  const pickProject=async(kind:'new'|'open')=>{const [path]=await window.studio.choose('folder');if(path){setStage('design');await run('project.'+kind,{path});}};
   const recent=state?.recent||[];
   const orderedTemplates=useMemo(()=>[...(state?.templates||[]),...(project?.saved_templates||[])],[state?.templates,project?.saved_templates]);
   const activeCount=project?.jobs.filter(j=>['queued','running','reconcile','cancelling','unknown'].includes(j.state)).length||0;
@@ -282,15 +311,16 @@ function App() {
       </div>
     </main>:<main className="desk">
       <aside className="library"><div className="eyebrow">SOURCE SHELF</div><h2>Project library</h2>
-        <div className="shelf-caption">WORKFLOW</div>{stages.map((id,i)=><button key={id} className={'nav-item '+(panel===id?'picked':'')} onClick={()=>setPanel(id)}><small>{i+1}</small>{titles[id]}</button>)}
+        <div className="shelf-caption">WORKFLOW</div>{stages.map((id,i)=><button key={id} className={'nav-item '+(panel===id?'picked':'')} onClick={()=>setStage(id)}><small>{i+1}</small>{titles[id]}</button>)}
         <div className="shelf-caption">BUILT-IN & SAVED TEMPLATES</div>{orderedTemplates.map((t,i)=><button key={t.id} className="template" onClick={async()=>{await run('project.template',{id:t.id});setPanel('design');}}>
           <span className={'swatch swatch-'+(i%3)}>{t.title.slice(0,1)}</span><span>{t.title}</span></button>)}
         <div className="shelf-caption">ASSETS</div><p className="library-detail">{project.images.length} images · {project.sources.length} motion sources</p>
         <button onClick={()=>void run('project.sample')}>Open offline sample</button>
       </aside>
-      <div className="canvas-column"><Canvas key={project.id} project={project} selected={panel} select={setPanel} run={run}/>
+      <div className="canvas-column"><Canvas key={project.id+project.branches.length} project={project} selected={panel} branch={branch}
+        select={id=>{if(stages.includes(id as NodeId))setStage(id as NodeId);else{setPanel('actions');setBranch(id);}}} run={run} actions={state!.actions}/>
         <Preview key={project.id} project={project} picked={picked} onPick={setPicked}/></div>
-      {state&&<Inspector key={project.id} project={project} panel={panel} run={run} state={state} onStage={setPanel} onPick={setPicked}/>}
+      {state&&<Inspector key={project.id} project={project} panel={panel} branchId={branch} chooseBranch={setBranch} run={run} state={state} onStage={setStage} onPick={setPicked}/>}
     </main>}
     <Dialog.Root open={setup} onOpenChange={setSetup}><Dialog.Portal><Dialog.Overlay className="overlay"/><Dialog.Content className="dialog">
       <div className="dialog-head"><Dialog.Title>Workshop setup</Dialog.Title><Dialog.Close aria-label="Close setup">×</Dialog.Close></div>
@@ -299,6 +329,7 @@ function App() {
     <Dialog.Root open={queue} onOpenChange={setQueue}><Dialog.Portal><Dialog.Overlay className="overlay"/><Dialog.Content className="queue-dialog">
       <div className="dialog-head"><Dialog.Title>Task queue</Dialog.Title><Dialog.Close aria-label="Close queue">×</Dialog.Close></div>
       <Dialog.Description>Each item retains the template, inputs and settings it was created with.</Dialog.Description>
+      {state?.native_active&&<p className="notice">The native ComfyUI session holds the queue. <button onClick={()=>void run('native.resume')}>Return to Studio dispatch</button></p>}
       {project&&<button onClick={()=>void run('queue.pause',{paused:!project.paused})}>{project.paused?'Resume dispatch':'Pause dispatch'}</button>}
       {project?.jobs.length?project.jobs.map(job=><article className="task" key={job.id}>
         <div className="inline spread"><b>{job.label}</b><span className={'chip '+job.state}>{job.state}</span></div>

@@ -35,6 +35,14 @@ test('installed desktop opens offline, scrubs verified frames and exports after 
     await page.getByLabel('End frame (exclusive)').fill('8');
     await page.getByRole('button', {name: 'Render pixel version'}).click();
     await expect(page.getByLabel('Preview version').locator('option')).toHaveCount(2);
+    await page.getByLabel('Compare processing version').selectOption({index:1});
+    await expect.poll(()=>page.getByRole('img',{name:'Matched comparison frame'}).evaluate(img=>img.naturalWidth)).toBe(128);
+    await page.getByRole('button', {name: /H3 motion/}).click();
+    await page.getByRole('button', {name: 'Add action branch'}).click();
+    await expect(page.getByText('ACTION BRANCH',{exact:true})).toBeVisible();
+    await page.getByLabel('Action branch', {exact:true}).selectOption({index:1});
+    await page.getByRole('button', {name:'Remove branch'}).click();
+    await expect(page.getByText('ACTION BRANCH',{exact:true})).toHaveCount(0);
     await page.getByRole('button', {name: /Sprite export/}).click();
     await application.evaluate(({dialog}, directory) => {
       dialog.showOpenDialog = async () => ({canceled: false, filePaths: [directory]});

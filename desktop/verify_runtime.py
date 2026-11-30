@@ -5,14 +5,14 @@ import subprocess
 import sys
 import tempfile
 
-from h3_character_studio import generation
+from h3_character_studio import core, generation
 from h3_character_studio.studio import install, runtime
 
 
 def run(manifest):
     with tempfile.TemporaryDirectory(prefix="H3 runtime 匯入 ") as temporary:
         home = Path(temporary)
-        pack = install.RuntimePack(home)
+        pack = install.RuntimePack(home, core.digest(manifest))
         assert pack.install(manifest, print)["ready"]
         implementation = Path(runtime.__file__).resolve().parents[2]
         service = runtime.Runtime(home, implementation, install.Models(home), pack)

@@ -1,7 +1,6 @@
 import base64
 from fractions import Fraction
 import hashlib
-import io
 import json
 from pathlib import Path
 import tarfile
@@ -125,6 +124,35 @@ class ProjectTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "real transparency"):
             self.p.accept_master(asset["id"], "E")
 
+    def test_design_versions_keep_their_own_direction_masters(self):
+        files = [self.root / "one.png", self.root / "two.png"]
+        fixture(files[0], 96)
+        fixture(files[1], 124)
+        a, b = [self.p.import_png(f)["id"] for f in files]
+        self.p.select_design(a)
+        master = self.p.accept_master(a, "S")["id"]
+        with self.assertRaisesRegex(ValueError, "different source"):
+            self.p.accept_master(a, "N")
+        self.p.select_design(b)
+        self.assertEqual(self.p.get("masters"), {})
+        self.p.select_design(a)
+        self.assertEqual(self.p.get("masters"), {"S": master})
+
+    def test_followup_is_idempotent_after_h3_completion(self):
+        [job] = self.p.enqueue([("h3", {"label": "Walk"}, None)])
+        for _ in range(2):
+            self.p.complete_h3(job, {"label": "Walk"}, True)
+        self.assertEqual(len(self.p.items("source")), 1)
+        self.assertEqual(len(self.p.snapshot()["jobs"]), 2)
+
+    def test_owned_write_target_checks_ids_and_symlinks(self):
+        with self.assertRaisesRegex(ValueError, "identifier"):
+            self.p.owned("runs", "../outside")
+        if __import__("os").name != "nt":
+            (self.root / "assets").symlink_to(self.root.parent, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "symlinked"):
+                self.p.owned("assets", project.uid())
+
 
 class InstallTests(unittest.TestCase):
     def setUp(self):
@@ -172,25 +200,32 @@ class InstallTests(unittest.TestCase):
     def test_offline_runtime_receipt_and_no_network(self):
         path, _ = self.runtime_fixture()
         with mock.patch.object(install.urllib.request, "urlopen", side_effect=AssertionError("unexpected download")):
-            pack = install.RuntimePack(self.root / "app")
+            pack = install.RuntimePack(self.root / "app", core.digest(path))
             self.assertTrue(pack.install(path)["ready"])
             self.assertTrue(install.interpreter(pack.root).exists())
 
     def test_corrupt_part_keeps_runtime_uninstalled(self):
         path, part = self.runtime_fixture()
         part.write_bytes(b"bad")
-        pack = install.RuntimePack(self.root / "app")
+        pack = install.RuntimePack(self.root / "app", core.digest(path))
         with self.assertRaisesRegex(ValueError, "Invalid or incomplete"):
             pack.install(path)
         self.assertFalse(pack.root.exists())
 
     def test_archive_cannot_escape_install_directory(self):
         path, _ = self.runtime_fixture(escape=True)
-        pack = install.RuntimePack(self.root / "app")
+        pack = install.RuntimePack(self.root / "app", core.digest(path))
         with self.assertRaises(tarfile.FilterError):
             pack.install(path)
         self.assertFalse(pack.root.exists())
         self.assertFalse((self.root / "app/outside").exists())
+
+    def test_offline_runtime_must_match_app_release_manifest_pin(self):
+        path, _ = self.runtime_fixture()
+        pack = install.RuntimePack(self.root / "app", "0" * 64)
+        with self.assertRaisesRegex(ValueError, "pinned Release SHA-256"):
+            pack.install(path)
+        self.assertFalse(pack.root.exists())
 
 
 class ProviderTests(unittest.TestCase):
@@ -213,11 +248,24 @@ class ProviderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp)
             core.write_json(out / "job.json", dict(service={"base": str(out), "url": "http://127.0.0.1:9", "instance": "lost"},
-                run_id="never-resubmit", status="submission_unknown", submission_attempts=1))
+                run_id=out.name, status="submission_unknown", submission_attempts=1))
+            owner = mock.Mock(owns=lambda _: True)
             with mock.patch.object(runtime, "identify", return_value=False), mock.patch.object(runtime.generation, "submit") as post:
                 with self.assertRaises(runtime.PendingSubmission):
-                    runtime.h3(None, out, out, {}, cancelled=lambda: False, progress=lambda _: None)
+                    runtime.h3(owner, out, out, {}, cancelled=lambda: False, progress=lambda _: None)
                 post.assert_not_called()
+
+    def test_cancel_pending_to_running_race_never_interrupts_other_prompt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            queue = iter(({"queue_pending": [[1, "ours"]]}, {"queue_running": [[1, "ours"]]}, {"queue_running": [[2, "foreign"]]}))
+            mutations = []
+            def request(url, endpoint, data=None, *, empty=False):
+                if data is None:
+                    return next(queue)
+                mutations.append((endpoint, data, empty))
+            with mock.patch.object(runtime, "identify", return_value=True), mock.patch.object(runtime.generation, "request", side_effect=request):
+                self.assertTrue(runtime.cancel_prompt({"url": "http://127.0.0.1:9"}, {"prompt_id": "ours"}, Path(temp) / "raw.json"))
+            self.assertEqual(mutations, [("/queue", {"delete": ["ours"]}, True), ("/interrupt", {"prompt_id": "ours"}, True)])
 
     def test_backdrop_protects_green_and_magenta(self):
         image = Image.new("RGBA", (256, 256), (255, 0, 255, 255))

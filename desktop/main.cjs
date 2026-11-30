@@ -7,8 +7,8 @@ const { pathToFileURL } = require('node:url');
 
 const ops = new Set([
   'state', 'project.open', 'project.new', 'project.sample', 'project.template', 'project.edit', 'project.saveTemplate',
-  'project.position', 'image.import', 'image.select', 'image.master', 'image.generate', 'h3.enqueue', 'source.import',
-  'pixels.enqueue', 'sprites.export', 'queue.pause', 'queue.cancel', 'queue.retry', 'native.open', 'codex.status',
+  'project.position', 'project.branch', 'image.import', 'image.select', 'image.master', 'image.generate', 'h3.enqueue', 'source.import',
+  'pixels.enqueue', 'sprites.export', 'queue.pause', 'queue.cancel', 'queue.retry', 'native.open', 'native.resume', 'codex.status',
   'codex.login', 'models.register', 'models.download', 'pack.install',
 ]);
 
@@ -30,6 +30,7 @@ function launchWorker() {
     '--sample', app.isPackaged ? path.join(bundle, 'sample') : path.join(repo, 'examples', 'desktop')];
   const codex = path.join(bundle, 'codex', windows ? 'codex.exe' : 'codex');
   if (app.isPackaged && existsSync(codex)) args.push('--codex', codex);
+  if (app.isPackaged) args.push('--runtime-pin', path.join(bundle, 'runtime-pin.txt'));
   if (!app.isPackaged && process.env.H3_STUDIO_DEV_RUNTIME) args.push('--dev-runtime', process.env.H3_STUDIO_DEV_RUNTIME);
   const env = {...process.env, PYTHONPATH: app.isPackaged ? path.join(bundle, 'source') : path.join(repo, 'src'),
     PYTHONUTF8: '1', PYTHONNOUSERSITE: '1', PYTHONIOENCODING: 'utf-8'};
@@ -145,7 +146,7 @@ app.on('before-quit', event => {
     readyToQuit = true;
     app.quit();
   };
-  const timeout = setTimeout(() => {worker.kill(); finish();}, 28_000);
+  const timeout = setTimeout(() => {worker.kill(); finish();}, 60_000);
   worker.once('exit', () => {clearTimeout(timeout); finish();});
 });
 

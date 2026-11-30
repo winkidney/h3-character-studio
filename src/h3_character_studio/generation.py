@@ -11,14 +11,16 @@ import uuid
 from . import core, recipe, workflow
 
 
-def request(url, endpoint, data=None):
+def request(url, endpoint, data=None, *, empty=False, headers=None):
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
         raise ValueError("This workflow connects to a local ComfyUI instance")
     body = json.dumps(data).encode() if data is not None else None
     req = urllib.request.Request(url.rstrip("/") + endpoint, data=body,
-                                 headers={"Content-Type": "application/json"})
+                                 headers={"Content-Type": "application/json", **(headers or {})})
     with urllib.request.urlopen(req, timeout=30) as response:
+        if empty:
+            return None
         return json.load(response)
 
 
@@ -70,7 +72,7 @@ def prepare(path, direction, output, url):
     return state
 
 
-def submit(output):
+def submit(output, *, headers=None):
     output = Path(output)
     state = json.loads((output / "job.json").read_text())
     if state["status"] != "prepared" or state["submission_attempts"]:
@@ -83,8 +85,9 @@ def submit(output):
     core.write_json(output / "job.json", state)
     graph = json.loads((output / "workflow.api.json").read_text())
     try:
-        response = request(state["url"], "/prompt", dict(prompt=graph, client_id=state["client_id"],
-                            extra_data={"h3_character_run_id": state["run_id"]}))
+        payload = dict(prompt=graph, client_id=state["client_id"], extra_data={"h3_character_run_id": state["run_id"]})
+        options = {"headers": headers} if headers else {}
+        response = request(state["url"], "/prompt", payload, **options)
         if response.get("node_errors") or "prompt_id" not in response:
             state.update(status="rejected", response=response)
         else:

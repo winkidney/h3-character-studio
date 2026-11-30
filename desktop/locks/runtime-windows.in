@@ -1,7 +1,7 @@
 # Runtime pins from Asset Workbench 7076501; resolve native Windows wheels.
 aiohttp==3.14.3
 alembic==1.20.0
-av==18.1.0
+av==18.1.1
 blake3==1.0.9
 comfy-aimdo==0.5.5
 comfy-angle==0.1.1

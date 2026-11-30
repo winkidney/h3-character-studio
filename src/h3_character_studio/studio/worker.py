@@ -3,11 +3,10 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
-import os
 from pathlib import Path
-import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -18,16 +17,16 @@ from .codex import Codex
 
 
 class Studio:
-    def __init__(self, home, sample, codex=None, development=None):
+    def __init__(self, home, sample, codex=None, development=None, manifest_sha256=None):
         self.home, self.sample = Path(home).resolve(), Path(sample).resolve()
         self.home.mkdir(parents=True, exist_ok=True)
         self.models = install.Models(self.home)
-        self.pack = install.RuntimePack(self.home)
+        self.pack = install.RuntimePack(self.home, manifest_sha256)
         self.runtime = runtime.Runtime(self.home, Path(__file__).resolve().parents[2], self.models, self.pack,
                                        development=development)
         self.codex = Codex(self.home / "codex", codex)
         self.lock = threading.RLock()
-        self.gpu = threading.Lock()
+        self.gpu = threading.RLock()
         self.setup_lock = threading.Lock()
         self.setup_progress = ""
         self.stop = threading.Event()
@@ -62,30 +61,32 @@ class Studio:
     def open_sample(self):
         meta = install.read_json(self.sample / "sample.json")
         target = self.home / "examples" / meta["id"]
-        target.mkdir(parents=True, exist_ok=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
         with self.lock:
             if (target / "studio.sqlite").exists():
                 return self.open(target)
-            sample = project.Project(target, create=True, name=meta["name"])
-            assets = {}
-            for letter, path in meta["masters"].items():
-                asset = sample.import_png(core.contained(self.sample, path), name=letter + " · " + meta["name"],
-                                          provenance={"provider": meta["image_provider"], "sample": True})
-                assets[letter] = asset
-                sample.accept_master(asset["id"], letter)
-            sample.set("selected", assets["S"]["id"])
-            sample.set("name", meta["name"])
-            for clip in meta["clips"]:
-                entry = project.uid()
-                mode = clip.get("mode", "rgba")
-                source = pixels.ingest(sample.root, sample.root / "assets" / entry,
-                    [core.contained(self.sample, p) for p in clip["frames"]], label=clip["label"],
-                    direction=clip["direction"], mode=mode, fps=clip.get("fps", "24"), durations=clip.get("durations"),
-                    provenance={"provider": clip["provider"], "sample": True})
-                source = sample.put("source", source, entry)
-                sample.enqueue([("pixels", {"label": source["label"], "source": source, "options": {}}, None)])
-            self.opened[str(sample.root)] = sample
-            return self.open(sample.root)
+            with tempfile.TemporaryDirectory(prefix=".sample-", dir=target.parent) as directory:
+                staging = Path(directory) / "project"
+                staging.mkdir()
+                sample = project.Project(staging, create=True, name=meta["name"])
+                try:
+                    assets = {letter: sample.import_png(core.contained(self.sample, name), name=letter + " · " + meta["name"],
+                              provenance={"provider": meta["image_provider"], "sample": True}) for letter, name in meta["masters"].items()}
+                    sample.select_design(assets["S"]["id"])
+                    for letter, entry in assets.items():
+                        sample.accept_master(entry["id"], letter)
+                    for clip in meta["clips"]:
+                        entry = project.uid()
+                        source = pixels.ingest(sample.root, sample.owned("assets", entry),
+                            [core.contained(self.sample, p) for p in clip["frames"]], label=clip["label"],
+                            direction=clip["direction"], mode=clip.get("mode", "rgba"), fps=clip.get("fps", "24"),
+                            durations=clip.get("durations"), provenance={"provider": clip["provider"], "sample": True})
+                        source = sample.put("source", source, entry)
+                        sample.enqueue([("pixels", {"label": source["label"], "source": source, "options": {}}, None)])
+                finally:
+                    sample.db.close()
+                staging.replace(target)
+            return self.open(target)
 
     def start_job(self, p, kind, spec):
         ids = p.enqueue([(kind, spec, None)])
@@ -98,7 +99,7 @@ class Studio:
                     actions={k: v[0] for k, v in runtime.ACTIONS.items()},
                     pack={"ready": bool(self.runtime.development or self.pack.ready()), "platform": install.platform_id()},
                     models=self.models.inspect(), setup_progress=self.setup_progress,
-                    codex_version="0.170.0")
+                    codex_version="0.170.0", native_active=self.runtime.native_active())
 
     def attach_reference(self, p, asset):
         with p.lock:
@@ -120,13 +121,15 @@ class Studio:
                 + "\n".join(f"{key}: {d.get(key, '')}" for key in sorted(project.DRAFT_FIELDS)), refs)
 
     def native(self, p, job_id):
-        with self.gpu:
+        if not self.gpu.acquire(blocking=False):
+            raise ValueError("Wait for the current Studio GPU task before opening the native workspace")
+        try:
             if not job_id:
                 return self.runtime.native()
             job = p.job(job_id)
             if job["kind"] != "h3":
                 raise ValueError("Choose a generated H3 action to open its native workflow")
-            attempt = p.root / "runs" / job["id"]
+            attempt = p.owned("runs", job["id"])
             existing = core.contained(attempt, "workflow.api.json")
             graph = install.read_json(existing)
             state = self.runtime.ensure()
@@ -139,6 +142,8 @@ class Studio:
             core.write_json(target, workflow.api_to_ui(graph, info))
             core.write_json(target.with_name("workflow.api.json"), graph)
             return self.runtime.native(target)
+        finally:
+            self.gpu.release()
 
     def dispatch(self, method, args):
         if method == "state":
@@ -173,9 +178,11 @@ class Studio:
                 self.setup_progress = ""
                 self.setup_lock.release()
         p = self.active
-        if method == "native.open" and not args.get("job"):
+        if method == "native.resume":
             with self.gpu:
-                return self.runtime.native()
+                self.runtime.switch("studio")
+            self.wake.set()
+            return self.current()
         if not p or p.get("id") != args.get("project"):
             raise ValueError("Open a Studio project first, or refresh the active project")
         if method == "project.template":
@@ -199,11 +206,40 @@ class Studio:
         elif method == "project.position":
             id = args["id"]
             x, y = args["x"], args["y"]
-            if id not in ("design", "masters", "actions", "pixel", "export") or not (-10000 < x < 10000 and -10000 < y < 10000):
+            valid = {"design", "masters", "actions", "pixel", "export", *(branch["id"] for branch in p.get("branches"))}
+            if id not in valid or not (-10000 < x < 10000 and -10000 < y < 10000):
                 raise ValueError("Invalid canvas position")
             with p.lock:
                 p.set("positions", {**p.get("positions"), id: {"x": x, "y": y}})
             return None
+        elif method == "project.branch":
+            branch_id = args.get("id")
+            with p.lock:
+                branches = p.get("branches")
+                index = next((i for i, row in enumerate(branches) if row["id"] == branch_id), None)
+                if branch_id and index is None:
+                    raise ValueError("Action branch not found")
+                if args.get("remove") is True:
+                    if index is None:
+                        raise ValueError("Select an action branch to remove")
+                    branches.pop(index)
+                    positions = p.get("positions")
+                    positions.pop(branch_id, None)
+                    p.set("positions", positions)
+                else:
+                    action, direction = args.get("action"), args.get("direction")
+                    if action not in runtime.ACTIONS or direction not in runtime.DIRECTIONS:
+                        raise ValueError("Choose an action and direction for the branch")
+                    settings = runtime.action_settings(args)
+                    value = dict(id=branch_id or project.uid(), action=action, direction=direction,
+                                 prompt=str(args.get("prompt", ""))[:4000], seed=str(args.get("seed", "41")), **settings)
+                    if index is None:
+                        if len(branches) >= 32:
+                            raise ValueError("Use at most 32 action branches")
+                        branches.append(value)
+                    else:
+                        branches[index] = value
+                p.set("branches", branches)
         elif method == "image.import":
             image = p.import_png(args["path"])
             if args.get("role") == "reference":
@@ -213,8 +249,7 @@ class Studio:
                     raise ValueError("Choose a master direction")
                 p.accept_master(image["id"], args["direction"])
         elif method == "image.select":
-            asset = p.artifact(args["id"], "image")
-            p.set("selected", asset["id"])
+            p.select_design(args["id"])
         elif method == "image.master":
             if args["direction"] not in runtime.DIRECTIONS:
                 raise ValueError("Choose a master direction")
@@ -230,7 +265,7 @@ class Studio:
             for letter in letters:
                 asked, refs = self.image_prompt(p, kind, letter)
                 jobs.append(("image", dict(label=f"{letter} master candidate" if letter else "Concept candidate",
-                            direction=letter, prompt=asked, refs=refs), None))
+                            direction=letter, prompt=asked, refs=refs, design=refs[0]["id"] if letter else None), None))
             p.enqueue(jobs)
         elif method == "h3.enqueue":
             self.runtime.layout()
@@ -239,6 +274,9 @@ class Studio:
             if not 1 <= len(tasks) <= 32:
                 raise ValueError("Choose 1–32 actions")
             settings = runtime.action_settings(args)
+            background = str(args.get("background", "auto"))
+            if background not in ("auto", "neutral"):
+                raise ValueError("Choose Automatic or Neutral ToonOut background")
             seed = str(args.get("seed", "41"))
             if not seed.isascii() or not seed.isdecimal() or len(seed) > 20 or int(seed) >= 2**64:
                 raise ValueError("Seed must be an unsigned 64-bit integer")
@@ -252,6 +290,7 @@ class Studio:
                 seen.add(key)
                 specs.append(("h3", dict(label=runtime.ACTIONS[action][0] + " · " + direction, action=action,
                     direction=direction, prompt=str(row.get("prompt", ""))[:4000], seed=seed, settings=settings,
+                    background="#808080" if background == "neutral" else None,
                     master=p.artifact(masters[direction], "image"), auto_pixels=args.get("auto_pixels", True) is True), None))
             p.enqueue(specs)
         elif method == "source.import":
@@ -259,7 +298,7 @@ class Studio:
             if direction not in runtime.DIRECTIONS:
                 raise ValueError("Choose an animation direction")
             entry = project.uid()
-            target = p.root / "assets" / entry
+            target = p.owned("assets", entry)
             origin = {"provider": "imported-png"}
             if args.get("workflow"):
                 work = Path(args["workflow"])
@@ -370,7 +409,7 @@ class Studio:
 
     def execute(self, p, task):
         id, spec, kind = task["id"], task["spec"], task["kind"]
-        attempt = p.root / "runs" / id
+        attempt = p.owned("runs", id)
         attempt.mkdir(parents=True, exist_ok=True)
         core.write_json(attempt / "frozen-request.json", spec)
         cancelled = lambda: self.stop.is_set() or p.job(id)["state"] == "cancelling"
@@ -380,15 +419,14 @@ class Studio:
             result = []
             for row in receipt["images"]:
                 result.append(p.import_png(attempt / row["path"], name=spec["label"],
-                    provenance={**row, "provider": receipt["backend"], "direction": spec["direction"], "job": id}))
+                    provenance={**row, "provider": receipt["backend"], "direction": spec["direction"],
+                                "design": spec.get("design"), "job": id}))
             return {"images": [item["id"] for item in result]}
         if kind == "h3":
             with self.gpu:
                 source = runtime.h3(self.runtime, p.root, attempt, spec, cancelled=cancelled, progress=progress)
-            source = p.put("source", source, id)
-            if spec.get("auto_pixels"):
-                p.enqueue([("pixels", {"label": source["label"], "source": source, "options": {}}, id)])
-            return {"source": source["id"]}
+            p.complete_h3(id, source, spec.get("auto_pixels"))
+            return None
         if kind == "pixels":
             source = spec["source"]
             recovered = None
@@ -402,29 +440,34 @@ class Studio:
 
     def schedule(self):
         while not self.stop.is_set():
-            p = self.active
-            task = p.next_job() if p else None
-            if task is None:
+            with self.gpu:
+                p = self.active
+                task = p.next_job() if p and not self.runtime.native_active() else None
+                if task:
+                    self.finish(p, task)
+            if not task:
                 self.wake.wait(.5)
                 self.wake.clear()
-                continue
-            id = task["id"]
-            try:
-                result = self.execute(p, task)
+
+    def finish(self, p, task):
+        id = task["id"]
+        try:
+            result = self.execute(p, task)
+            if result is not None:
                 p.update(id, "done", result=result)
-            except runtime.PendingSubmission as error:
-                p.update(id, "unknown", str(error))
-            except (InterruptedError, TimeoutError) as error:
-                state = "cancelled" if p.job(id)["state"] == "cancelling" else "interrupted"
-                p.update(id, state, str(error))
-            except Exception as error:
-                p.update(id, "failed", str(error))
-                traceback.print_exc(file=sys.stderr)
+        except runtime.PendingSubmission as error:
+            p.update(id, "unknown", str(error))
+        except (InterruptedError, TimeoutError) as error:
+            state = "cancelled" if p.job(id)["state"] == "cancelling" else "interrupted"
+            p.update(id, state, str(error))
+        except Exception as error:
+            p.update(id, "failed", str(error))
+            traceback.print_exc(file=sys.stderr)
 
     def close(self):
         self.stop.set()
         self.wake.set()
-        self.scheduler.join(timeout=22)
+        self.scheduler.join(timeout=34)
         self.codex.close()
         self.runtime.close()
 
@@ -434,13 +477,15 @@ def main():
     parser.add_argument("--home", required=True)
     parser.add_argument("--sample", required=True)
     parser.add_argument("--codex")
+    parser.add_argument("--runtime-pin", type=Path)
     parser.add_argument("--dev-runtime", type=Path)
     args = parser.parse_args()
     dev = None
     if args.dev_runtime:
         info = install.read_json(args.dev_runtime)
         dev = runtime.Layout(*[Path(info[key]).resolve(strict=True) for key in ("python", "comfy", "birefnet")])
-    app = Studio(args.home, args.sample, args.codex, dev)
+    pin = args.runtime_pin.read_text(encoding="utf-8").strip() if args.runtime_pin and args.runtime_pin.is_file() else None
+    app = Studio(args.home, args.sample, args.codex, dev, pin)
     writing = threading.Lock()
 
     def respond(message):

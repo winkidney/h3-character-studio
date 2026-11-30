@@ -179,6 +179,7 @@ def process(root, target, source, options, *, recovered=None, cancelled=lambda: 
         export_frames(frames, report, destination)
         manifest = json.loads((destination / "animation.json").read_text(encoding="utf-8"))
         manifest["atlas_sha256"] = digest(destination / manifest["atlas"])
+        manifest["preview_sha256"] = digest(destination / "preview.webp")
         manifest["preview_timebase"] = "integer milliseconds for WebP only"
         for frame, timing in zip(manifest["frames"], times):
             frame.update(timing)

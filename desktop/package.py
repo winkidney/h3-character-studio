@@ -10,6 +10,7 @@ import sys
 import tarfile
 import tempfile
 import urllib.request
+import urllib.error
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -102,8 +103,12 @@ def codex_bundle(target, scratch):
         raise ValueError("Packaged Codex CLI is not the pinned version")
     for license in ("LICENSE", "NOTICE"):
         url = f"https://raw.githubusercontent.com/openai/codex/{CODEX_TAG}/{license}"
-        with urllib.request.urlopen(url, timeout=30) as response:
-            (target / license).write_bytes(response.read(64 * 1024))
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                (target / license).write_bytes(response.read(64 * 1024))
+        except urllib.error.HTTPError as error:
+            if license != "NOTICE" or error.code != 404:
+                raise
 
 
 def snapshot(dest, repo_url, revision, local, scratch):
@@ -153,10 +158,12 @@ def make_desktop(args, stage, scratch, seed):
     for file in ("LICENSE", "THIRD_PARTY.md"):
         shutil.copyfile(REPO / file, stage / "licenses" / file)
     codex_bundle(stage / "codex", scratch)
+    if args.runtime_manifest:
+        (stage / "runtime-pin.txt").write_text(sha256(args.runtime_manifest) + "\n", encoding="utf-8")
 
 
 def make_runtime(args, stage, scratch, seed):
-    lock = HERE / "locks/runtime-windows.txt" if OS == "windows" else REPO / "src/h3_character_studio/data/h3-linux-python312-cu130.lock"
+    lock = HERE / "locks" / f"runtime-{OS}.txt"
     python_tree(stage / "python", seed, args.uv, lock, cache=args.site_cache, gpu=True)
     snapshot(stage / "sources/comfy", "https://github.com/Comfy-Org/ComfyUI.git", COMFY_REVISION, args.comfy, scratch)
     snapshot(stage / "sources/birefnet", "https://github.com/lldacing/ComfyUI_BiRefNet_ll.git", NODE_REVISION, args.birefnet, scratch)
@@ -187,6 +194,7 @@ def main():
     parser.add_argument("--comfy", type=Path)
     parser.add_argument("--birefnet", type=Path)
     parser.add_argument("--site-cache", type=Path)
+    parser.add_argument("--runtime-manifest", type=lambda p: Path(p).resolve(strict=True))
     args = parser.parse_args()
     args.cache.mkdir(parents=True, exist_ok=True)
     seed = args.seed or managed_seed(args.uv, args.cache)

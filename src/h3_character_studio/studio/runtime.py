@@ -3,10 +3,12 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
 import time
 import uuid
+import urllib.error
 
 import yaml
 
@@ -85,17 +87,46 @@ class Runtime:
     def state(self):
         return read_json(self.state_file) if self.state_file.exists() else None
 
+    def owns(self, state):
+        instance = state.get("instance", "")
+        return (isinstance(instance, str) and re.fullmatch(r"[0-9a-f]{32}", instance)
+                and Path(state.get("base", "")).resolve() == self.home / "comfy" / instance
+                and re.fullmatch(r"http://127\.0\.0\.1:[1-9][0-9]{0,4}", state.get("url", "")))
+
+    def native_active(self):
+        state = self.state()
+        return bool(state and state.get("native_open"))
+
+    def switch(self, desired, state=None):
+        state = state or self.state()
+        if not state or not self.owns(state) or not identify(state):
+            if state and self.owns(state):
+                state["native_open"] = False
+                core.write_json(self.state_file, state)
+            return
+        try:
+            result = generation.request(state["url"], "/h3-studio/mode", {"key": state["key"], "mode": desired})
+        except urllib.error.HTTPError as error:
+            if error.code == 409:
+                raise ValueError("Wait for the native ComfyUI queue to finish first") from error
+            raise
+        state["native_open"] = result["mode"] == "native"
+        core.write_json(self.state_file, state)
+
     def ensure(self, *, cancelled=lambda: False, cpu=False):
         layout = self.layout()
         refs = {} if cpu else self.models.paths()
         state = self.state()
-        if state and identify(state):
+        if state and self.owns(state) and identify(state):
             if state["refs"] != refs or state["cpu"] != cpu:
-                raise ValueError("Model registration changed while ComfyUI is running. Restart Studio to switch safely.")
-            return state
+                if not self.close():
+                    raise ValueError("Wait for the existing native queue before changing model registration")
+            else:
+                return state
         if self.process and self.process.poll() is None:
             raise ValueError("A previous Studio runtime is still starting or stopping")
         instance = uuid.uuid4().hex
+        key = uuid.uuid4().hex + uuid.uuid4().hex
         base = self.home / "comfy" / instance
         folders = {name: base / name for name in ("input", "output", "temp", "user", "data")}
         for folder in folders.values():
@@ -103,10 +134,10 @@ class Runtime:
         nodes = folders["data"] / "custom_nodes/H3CharacterStudio"
         nodes.mkdir(parents=True)
         (nodes / "__init__.py").write_text(
-            "import os\nfrom aiohttp import web\nfrom server import PromptServer\n"
+            "import os\nfrom server import PromptServer\n"
             "from h3_character_studio.comfy_nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS\n"
-            "@PromptServer.instance.routes.get('/h3-studio/identity')\n"
-            "async def studio_identity(request):\n    return web.json_response({'instance': os.environ['H3_RUNTIME_INSTANCE']})\n",
+            "from h3_character_studio.studio.comfy_bridge import install_bridge\n"
+            "install_bridge(PromptServer.instance, os.environ['H3_RUNTIME_INSTANCE'], os.environ['H3_RUNTIME_KEY'])\n",
             encoding="utf-8")
         model_paths = {m["id"]: {m["subdir"]: str(Path(refs[m["id"]]["path"]).parent)}
                        for m in setup.models() if m["id"] in refs and m["subdir"] != "toonout"}
@@ -122,19 +153,20 @@ class Runtime:
                                                "--disable-pinned-memory", "--cache-none"])
         with (base / "comfy.log").open("ab") as log:
             self.process = subprocess.Popen(arguments, cwd=base, env=dict(env_for(self.home, self.source),
-                                            H3_RUNTIME_INSTANCE=instance), stdin=subprocess.DEVNULL, stdout=log,
+                                            H3_RUNTIME_INSTANCE=instance, H3_RUNTIME_KEY=key), stdin=subprocess.DEVNULL, stdout=log,
                                             stderr=subprocess.STDOUT, creationflags=FLAGS)
-        state = dict(instance=instance, url=f"http://127.0.0.1:{port}", base=str(base), refs=refs, cpu=cpu)
+        state = dict(instance=instance, url=f"http://127.0.0.1:{port}", base=str(base), refs=refs, cpu=cpu, key=key,
+                     native_open=False)
         core.write_json(self.state_file, state)
         deadline = time.monotonic() + 90
         while self.process.poll() is None and time.monotonic() < deadline:
             if cancelled():
-                self.close()
+                self.close(startup=True)
                 raise InterruptedError("Runtime start cancelled")
             if identify(state):
                 return state
             time.sleep(.4)
-        self.close()
+        self.close(startup=True)
         raise ValueError("ComfyUI did not start. Check the NVIDIA driver and the runtime diagnostic log.")
 
     def native(self, graph_path=None):
@@ -143,10 +175,26 @@ class Runtime:
             path = Path(graph_path)
             dest = Path(state["base"]) / "user/default/workflows" / f"studio-{path.parent.name}.json"
             core.write_json(dest, read_json(path))
+        self.switch("native", state)
         return state["url"]
 
-    def close(self):
-        proc, self.process = self.process, None
+    def close(self, *, startup=False):
+        proc = self.process
+        state = self.state()
+        if not startup and state and self.owns(state) and "key" in state and identify(state):
+            try:
+                generation.request(state["url"], "/h3-studio/shutdown", {"key": state["key"]})
+            except urllib.error.HTTPError as error:
+                if error.code == 409:
+                    return False  # Let an advanced native task finish without dropping its frames.
+                raise
+            deadline = time.monotonic() + 7
+            while time.monotonic() < deadline and identify(state):
+                time.sleep(.2)
+            if identify(state) and proc is None:
+                return False
+        elif not startup and not proc:
+            return not (state and identify(state))
         if proc and proc.poll() is None:
             proc.terminate()
             try:
@@ -154,6 +202,8 @@ class Runtime:
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+        self.process = None
+        return True
 
 
 def action_settings(data):
@@ -180,7 +230,10 @@ def safe_background(master):
     for color, rgb in (("#ff00ff", [255, 0, 255]), ("#00ff00", [0, 255, 0])):
         try:
             chroma.validate_palette(palette, rgb)
-            return color
+            # The final contamination check is more sensitive than the basic
+            # palette check. Neutral lets ToonOut preserve those shadow colors.
+            if not chroma.key_pixels(palette, rgb, hue_degrees=35, saturation=.08).any():
+                return color
         except chroma.ChromaError as error:
             if error.code != "background_palette_conflict":
                 raise
@@ -188,11 +241,35 @@ def safe_background(master):
     return "#808080"
 
 
+def cancel_prompt(service, state, raw):
+    pid = state.get("prompt_id")
+    if not pid or not identify(service):
+        raise PendingSubmission("Original ComfyUI task is unknown; no other task was cancelled")
+    try:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if raw.is_file():
+                return False  # The finished result won the race.
+            q = generation.request(service["url"], "/queue")
+            if any(row[1] == pid for row in q.get("queue_pending", [])):
+                generation.request(service["url"], "/queue", {"delete": [pid]}, empty=True)
+            elif any(row[1] == pid for row in q.get("queue_running", [])):
+                generation.request(service["url"], "/interrupt", {"prompt_id": pid}, empty=True)
+            else:
+                return not raw.is_file()
+            time.sleep(.25)
+    except (OSError, ValueError) as error:
+        raise PendingSubmission("Cancellation was not confirmed. Check the original task before retrying.") from error
+    raise PendingSubmission("ComfyUI has not confirmed cancellation of the original task")
+
+
 def h3(runtime, root, attempt, spec, *, cancelled, progress):
     job = attempt / "job.json"
     state = read_json(job) if job.exists() else None
     if state and state.get("submission_attempts"):
         service = state["service"]
+        if not runtime.owns(service) or state["run_id"] != attempt.name:
+            raise PendingSubmission("Stored task does not belong to this Studio runtime")
         # Completed sealed frames are recoverable even after the owned runtime exited.
         raw = Path(service["base"]) / "output/h3-character" / state["run_id"] / "raw.json"
         if not (raw.is_file() or identify(service)):
@@ -207,7 +284,7 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress):
             raise ValueError("Frozen H3 master has changed")
         run_id = attempt.name
         # Chromakey choice is fixed before generation. Preserve even a small intended key-colored decoration.
-        background = safe_background(read_png(master).convert("RGBA"))
+        background = spec.get("background") or safe_background(read_png(master).convert("RGBA"))
         prompt = action_prompt(spec["action"], spec["direction"], background, spec["prompt"])
         (attempt / "prompt.txt").write_text(prompt, encoding="utf-8")
         (attempt / "master.png").write_bytes(master.read_bytes())
@@ -220,14 +297,14 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress):
             raise ValueError("Pinned ComfyUI nodes not found: " + ", ".join(missing))
         core.write_json(attempt / "workflow.api.json", graph)
         core.write_json(attempt / "workflow.json", workflow.api_to_ui(graph, info))
-        state = dict(run_id=run_id, url=service["url"], service=service, status="prepared",
+        state = dict(run_id=run_id, url=service["url"], service={k: service[k] for k in ("url", "base", "instance")}, status="prepared",
                      client_id=uuid.uuid4().hex, submission_attempts=0, background=background,
                      master_sha256=core.digest(attempt / "master.png"), prompt_sha256=core.digest(attempt / "prompt.txt"),
                      graph_sha256=core.digest(attempt / "workflow.api.json"))
         core.write_json(job, state)
         if cancelled():
             raise InterruptedError("H3 generation cancelled before submission")
-        state = generation.submit(attempt)
+        state = generation.submit(attempt, headers={"X-H3-Studio-Key": service["key"]})
     raw_dir = Path(service["base"]) / "output/h3-character" / state["run_id"]
     # Keep the original provider UUID and job graph across network or process loss.
     deadline = time.monotonic() + 90 * 60
@@ -239,16 +316,9 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress):
         if time.monotonic() > deadline:
             raise PendingSubmission("Original H3 task exceeded the wait limit. Check its native history before retrying.")
         if cancelled():
-            if state.get("prompt_id") and identify(service):
-                q = generation.request(service["url"], "/queue")
-                pid = state["prompt_id"]
-                if any(row[1] == pid for row in q.get("queue_pending", [])):
-                    generation.request(service["url"], "/queue", {"delete": [pid]})
-                elif [row[1] for row in q.get("queue_running", [])] == [pid]:
-                    generation.request(service["url"], "/interrupt", {"prompt_id": pid})
-            else:
-                raise PendingSubmission("Cancelled while ComfyUI submission was unknown; no remote job was cancelled")
-            raise InterruptedError("H3 generation cancelled")
+            if cancel_prompt(service, state, raw_dir / "raw.json"):
+                raise InterruptedError("H3 generation cancelled")
+            break
         progress("H3 rendering · " + state.get("prompt_id", "finding original submission")[:13])
         try:
             state = generation.follow(attempt, seconds=2)
