@@ -14,7 +14,7 @@ export type Variant = {size: number; pivot: [number, number]; atlas: string; pre
 export type Render = {id: string; label: string; direction: Direction; source: string; variants: Variant[]; visual_approval: string;
   options: {loop?: boolean}; frame_count: number};
 export type Job = {id: string; label: string; state: string; kind: 'image' | 'h3' | 'pixels'; detail: string};
-export type Branch = {id:string; action:Motion; direction:Direction; prompt:string; width:number; frames:number; steps:number; seed:string};
+export type Branch = {id:string; action:Motion; direction:Direction; prompt:string; width:number; frames:number; steps:number; seed:string; background?:string};
 export type Project = {id: string; root: string; name: string; draft: Template; paused: boolean; selected: string | null;
   masters: Partial<Record<Direction,string>>; references: string[]; images: Image[]; sources: Source[]; renders: Render[];
   positions: Partial<Record<string,{x:number;y:number}>>; saved_templates: Template[]; jobs: Job[]; branches:Branch[]};

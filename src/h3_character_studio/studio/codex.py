@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from PIL import Image
 
-from ..core import digest, write_json
+from ..core import digest, replace_bytes, write_json
 
 VERSION = "0.170.0"
 MAX_EVENT = 64 * 1024 * 1024
@@ -41,7 +41,7 @@ def save_image(item, generated, target):
         if image.format != "PNG" or max(image.size) > 4096 or min(image.size) < 64:
             raise ValueError("ImageGen returned an unsupported PNG size or format")
         image.verify()
-    target.write_bytes(data)
+    replace_bytes(target, data)
     return dict(item=item["id"], generation_id=item.get("generationId"),
                 revised_prompt=item.get("revisedPrompt"), sha256=digest(target), path=target.name)
 

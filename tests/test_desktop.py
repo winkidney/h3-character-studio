@@ -255,17 +255,25 @@ class ProviderTests(unittest.TestCase):
                     runtime.h3(owner, out, out, {}, cancelled=lambda: False, progress=lambda _: None)
                 post.assert_not_called()
 
-    def test_cancel_pending_to_running_race_never_interrupts_other_prompt(self):
+    def test_cancel_uses_exact_provider_job_and_waits_for_terminal(self):
         with tempfile.TemporaryDirectory() as temp:
-            queue = iter(({"queue_pending": [[1, "ours"]]}, {"queue_running": [[1, "ours"]]}, {"queue_running": [[2, "foreign"]]}))
+            queue = iter(({"queue_running": [[1, "ours"]]}, {"queue_running": [[2, "foreign"]]}))
             mutations = []
-            def request(url, endpoint, data=None, *, empty=False):
+            def request(url, endpoint, data=None, **kwargs):
                 if data is None:
                     return next(queue)
-                mutations.append((endpoint, data, empty))
+                mutations.append(endpoint)
+                return {"cancelled": True}
             with mock.patch.object(runtime, "identify", return_value=True), mock.patch.object(runtime.generation, "request", side_effect=request):
                 self.assertTrue(runtime.cancel_prompt({"url": "http://127.0.0.1:9"}, {"prompt_id": "ours"}, Path(temp) / "raw.json"))
-            self.assertEqual(mutations, [("/queue", {"delete": ["ours"]}, True), ("/interrupt", {"prompt_id": "ours"}, True)])
+            self.assertEqual(mutations, ["/api/jobs/ours/cancel"])
+
+    def test_cancel_absent_id_remains_unknown_without_ack(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with mock.patch.object(runtime, "identify", return_value=True), \
+                 mock.patch.object(runtime.generation, "request", side_effect=[{"cancelled": False}, {}]):
+                with self.assertRaises(runtime.PendingSubmission):
+                    runtime.cancel_prompt({"url": "http://127.0.0.1:9"}, {"prompt_id": "missing"}, Path(temp) / "raw.json")
 
     def test_backdrop_protects_green_and_magenta(self):
         image = Image.new("RGBA", (256, 256), (255, 0, 255, 255))

@@ -9,6 +9,7 @@ import subprocess
 import time
 import uuid
 import urllib.error
+from urllib.parse import quote
 
 import yaml
 
@@ -62,11 +63,16 @@ def available_port():
         return sock.getsockname()[1]
 
 
-def identify(state):
+def identity(state):
     try:
-        return generation.request(state["url"], "/h3-studio/identity").get("instance") == state["instance"]
+        details = generation.request(state["url"], "/h3-studio/identity", timeout=1)
+        return details if details.get("instance") == state["instance"] else None
     except (OSError, ValueError):
-        return False
+        return None
+
+
+def identify(state):
+    return identity(state) is not None
 
 
 class Runtime:
@@ -76,6 +82,9 @@ class Runtime:
         self.development = development
         self.process = None
         self.state_file = self.home / "comfy-active.json"
+        state = self.state()
+        if state and self.owns(state):
+            self.reconcile_mode(state)
 
     def layout(self):
         if self.development:
@@ -97,6 +106,15 @@ class Runtime:
         state = self.state()
         return bool(state and state.get("native_open"))
 
+    def reconcile_mode(self, state):
+        live = identity(state)
+        if live and live.get("mode") in ("studio", "native"):
+            active = live["mode"] == "native"
+            if state.get("native_open") != active:
+                state["native_open"] = active
+                core.write_json(self.state_file, state)
+        return live
+
     def switch(self, desired, state=None):
         state = state or self.state()
         if not state or not self.owns(state) or not identify(state):
@@ -117,7 +135,7 @@ class Runtime:
         layout = self.layout()
         refs = {} if cpu else self.models.paths()
         state = self.state()
-        if state and self.owns(state) and identify(state):
+        if state and self.owns(state) and self.reconcile_mode(state):
             if state["refs"] != refs or state["cpu"] != cpu:
                 if not self.close():
                     raise ValueError("Wait for the existing native queue before changing model registration")
@@ -183,7 +201,7 @@ class Runtime:
         state = self.state()
         if not startup and state and self.owns(state) and "key" in state and identify(state):
             try:
-                generation.request(state["url"], "/h3-studio/shutdown", {"key": state["key"]})
+                generation.request(state["url"], "/h3-studio/shutdown", {"key": state["key"]}, timeout=2)
             except urllib.error.HTTPError as error:
                 if error.code == 409:
                     return False  # Let an advanced native task finish without dropping its frames.
@@ -247,15 +265,17 @@ def cancel_prompt(service, state, raw):
         raise PendingSubmission("Original ComfyUI task is unknown; no other task was cancelled")
     try:
         deadline = time.monotonic() + 30
+        acknowledged = False
         while time.monotonic() < deadline:
             if raw.is_file():
                 return False  # The finished result won the race.
-            q = generation.request(service["url"], "/queue")
-            if any(row[1] == pid for row in q.get("queue_pending", [])):
-                generation.request(service["url"], "/queue", {"delete": [pid]}, empty=True)
-            elif any(row[1] == pid for row in q.get("queue_running", [])):
-                generation.request(service["url"], "/interrupt", {"prompt_id": pid}, empty=True)
-            else:
+            if not acknowledged:
+                ack = generation.request(service["url"], f"/api/jobs/{quote(pid, safe='')}/cancel", {}, timeout=2)
+                acknowledged = ack.get("cancelled") is True
+            q = generation.request(service["url"], "/queue", timeout=2)
+            if not any(row[1] == pid for key in ("queue_running", "queue_pending") for row in q.get(key, [])):
+                if not acknowledged and not raw.is_file():
+                    raise PendingSubmission("Original task is absent without a cancellation acknowledgement")
                 return not raw.is_file()
             time.sleep(.25)
     except (OSError, ValueError) as error:
@@ -286,8 +306,8 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress):
         # Chromakey choice is fixed before generation. Preserve even a small intended key-colored decoration.
         background = spec.get("background") or safe_background(read_png(master).convert("RGBA"))
         prompt = action_prompt(spec["action"], spec["direction"], background, spec["prompt"])
-        (attempt / "prompt.txt").write_text(prompt, encoding="utf-8")
-        (attempt / "master.png").write_bytes(master.read_bytes())
+        core.replace_bytes(attempt / "prompt.txt", prompt.encode("utf-8"))
+        core.replace_bytes(attempt / "master.png", master.read_bytes())
         image = generation.upload(service["url"], master, run_id + ".png")
         graph = workflow.graph(image, run_id, spec["settings"], prompt, int(spec["seed"]))
         graph["2"]["inputs"]["background"] = background

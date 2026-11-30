@@ -68,8 +68,6 @@ def python_tree(dest, seed, uv, lock, *, cache=None, gpu=False):
         run(py(dest), "-I", "-B", "-c", probe)
     else:
         command = [uv, "pip", "install", "--target", target, "--python", py(dest), "--require-hashes", "--only-binary", ":all:", "-r", lock]
-        if gpu:
-            command += ["--index", "https://download.pytorch.org/whl/cu130"]
         run(*command)
     # Verify the copied interpreter owns its own runtime and doesn't resolve to the build machine's toolchain.
     prefix = subprocess.check_output([py(dest), "-I", "-B", "-c", "import sys; print(sys.prefix)"], text=True).strip()

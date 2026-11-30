@@ -104,7 +104,7 @@ function Inspector({project,panel,branchId,run,state,onStage,onPick,chooseBranch
   useEffect(()=>{
     const entry=JSON.parse(branchSnapshot);
     if(entry){setMotion(entry.action);setDirection(entry.direction);setPrompt(entry.prompt);setWidth(entry.width);
-      setCount(entry.frames);setSteps(entry.steps);setSeed(entry.seed);}
+      setCount(entry.frames);setSteps(entry.steps);setSeed(entry.seed);setBackground(entry.background||'auto');}
   },[branchSnapshot]);
   const source=project.sources.find(s=>s.id===sourceId) ?? project.sources.at(-1);
   const candidates=project.images.filter(i=>i.provenance.provider!=='approved-master' && !project.references.includes(i.id));
@@ -181,8 +181,8 @@ function Inspector({project,panel,branchId,run,state,onStage,onPick,chooseBranch
         </select></label>
       </details>
       <div className="inline">
-        <button onClick={()=>void run('project.branch',{action:motion,direction,prompt,width,frames:count,steps,seed})}>Add action branch</button>
-        {branch&&<><button onClick={()=>void run('project.branch',{id:branch.id,action:motion,direction,prompt,width,frames:count,steps,seed})}>Save branch</button>
+        <button onClick={()=>void run('project.branch',{action:motion,direction,prompt,width,frames:count,steps,seed,background})}>Add action branch</button>
+        {branch&&<><button onClick={()=>void run('project.branch',{id:branch.id,action:motion,direction,prompt,width,frames:count,steps,seed,background})}>Save branch</button>
           <button onClick={async()=>{await run('project.branch',{id:branch.id,remove:true});chooseBranch('');}}>Remove branch</button></>}
       </div>
       <button className="primary" disabled={!usable||!project.masters[direction]} onClick={()=>void queue(false)}>Queue {state.actions[motion]} · {direction}</button>

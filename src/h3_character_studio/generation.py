@@ -11,16 +11,14 @@ import uuid
 from . import core, recipe, workflow
 
 
-def request(url, endpoint, data=None, *, empty=False, headers=None):
+def request(url, endpoint, data=None, *, headers=None, timeout=30):
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
         raise ValueError("This workflow connects to a local ComfyUI instance")
     body = json.dumps(data).encode() if data is not None else None
     req = urllib.request.Request(url.rstrip("/") + endpoint, data=body,
                                  headers={"Content-Type": "application/json", **(headers or {})})
-    with urllib.request.urlopen(req, timeout=30) as response:
-        if empty:
-            return None
+    with urllib.request.urlopen(req, timeout=timeout) as response:
         return json.load(response)
 
 

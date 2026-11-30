@@ -27,6 +27,23 @@ def write_json(path, value):
     temp.replace(path)
 
 
+def replace_bytes(path, value):
+    """Publish a file without following a pre-existing symbolic link at its name."""
+    path = Path(path)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, suffix=".tmp") as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(value)
+        except Exception:
+            stream.close()
+            temporary.unlink(missing_ok=True)
+            raise
+    try:
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def digest(path):
     h = hashlib.sha256()
     with Path(path).open("rb") as stream:

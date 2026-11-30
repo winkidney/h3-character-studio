@@ -231,8 +231,12 @@ class Studio:
                     if action not in runtime.ACTIONS or direction not in runtime.DIRECTIONS:
                         raise ValueError("Choose an action and direction for the branch")
                     settings = runtime.action_settings(args)
+                    background = args.get("background", "auto")
+                    if background not in ("auto", "neutral"):
+                        raise ValueError("Unknown background mode")
                     value = dict(id=branch_id or project.uid(), action=action, direction=direction,
-                                 prompt=str(args.get("prompt", ""))[:4000], seed=str(args.get("seed", "41")), **settings)
+                                 prompt=str(args.get("prompt", ""))[:4000], seed=str(args.get("seed", "41")),
+                                 background=background, **settings)
                     if index is None:
                         if len(branches) >= 32:
                             raise ValueError("Use at most 32 action branches")
@@ -377,7 +381,7 @@ class Studio:
             status = generation.request(self.runtime.state()["url"], "/queue")
             if status.get("queue_running") or status.get("queue_pending"):
                 raise ValueError("Wait for the native ComfyUI queue before running ToonOut")
-        with (attempt / "toonout.log").open("ab") as log:
+        with (attempt / "toonout.log").open("xb") as log:
             proc = subprocess.Popen([str(layout.python), "-m", "h3_character_studio.studio.matte_worker", str(conf)],
                 cwd=attempt, env=runtime.env_for(self.home, self.runtime.source), stdin=subprocess.DEVNULL,
                 stdout=log, stderr=subprocess.STDOUT, creationflags=runtime.FLAGS)
@@ -467,7 +471,7 @@ class Studio:
     def close(self):
         self.stop.set()
         self.wake.set()
-        self.scheduler.join(timeout=34)
+        self.scheduler.join(timeout=30)
         self.codex.close()
         self.runtime.close()
 
