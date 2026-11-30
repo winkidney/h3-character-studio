@@ -1,5 +1,6 @@
 """Private loopback ComfyUI lifecycle and lossless H3 submission recovery."""
 from dataclasses import dataclass
+import errno
 import json
 import os
 from pathlib import Path
@@ -80,10 +81,15 @@ def confirmed_stopped(state):
     try:
         live = generation.request(state["url"], "/h3-studio/identity", timeout=.4)
         return isinstance(live, dict) and bool(live.get("instance")) and live["instance"] != state["instance"]
-    except urllib.error.URLError as error:
-        return isinstance(error.reason, ConnectionRefusedError)
     except (OSError, ValueError) as error:
-        return isinstance(error, ConnectionRefusedError)
+        reason = error.reason if isinstance(error, urllib.error.URLError) else error
+        # CPython can preserve Winsock's refusal code as a plain OSError.
+        # A timeout or reset is not proof that the listener stopped.
+        winsock_refused = 10061
+        return isinstance(reason, ConnectionRefusedError) or (
+            isinstance(reason, OSError) and (
+                reason.errno in (errno.ECONNREFUSED, winsock_refused)
+                or getattr(reason, "winerror", None) == winsock_refused))
 
 
 class Runtime:

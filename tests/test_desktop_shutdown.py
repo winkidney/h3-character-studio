@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -128,6 +129,37 @@ class WorkerShutdownTest(unittest.TestCase):
         with mock.patch.object(runtime.generation, "request", side_effect=urllib.error.URLError(TimeoutError())):
             self.assertFalse(runtime.confirmed_stopped(old))
         with mock.patch.object(runtime.generation, "request", side_effect=urllib.error.URLError(ConnectionRefusedError())):
+            self.assertTrue(runtime.confirmed_stopped(old))
+
+    def test_legacy_close_recognizes_winsock_refusal(self):
+        instance = "e" * 32
+        service = self.studio.runtime
+        core.write_json(service.state_file, dict(native_open=True, instance=instance, key="old-test-key",
+            base=str(self.studio.home / "comfy" / instance), url="http://127.0.0.1:14981"))
+        self.addCleanup(service.state_file.unlink, missing_ok=True)
+        closed = False
+
+        def request(_, endpoint, *args, **kwargs):
+            nonlocal closed
+            if endpoint == "/h3-studio/shutdown":
+                closed = True
+                return {"closing": True}
+            self.assertEqual(endpoint, "/h3-studio/identity")
+            if closed:
+                raise urllib.error.URLError(OSError(10061, "WSAECONNREFUSED"))
+            return {"instance": instance, "mode": "native"}
+
+        with mock.patch.object(runtime.generation, "request", side_effect=request):
+            self.assertTrue(service.close(studio_exit=True))
+        self.assertFalse(service.state()["native_open"])
+        self.assertFalse(service.state()["legacy_shutdown_failed"])
+
+    def test_legacy_refusal_uses_the_platform_socket_error(self):
+        # A bound, non-listening loopback port cannot be claimed by another
+        # test process while urllib performs its real connect.
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            old = {"url": f"http://127.0.0.1:{sock.getsockname()[1]}", "instance": "old"}
             self.assertTrue(runtime.confirmed_stopped(old))
 
     def test_new_provider_submission_waits_for_abort_or_commit(self):

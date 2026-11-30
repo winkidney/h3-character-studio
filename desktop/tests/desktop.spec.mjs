@@ -239,7 +239,7 @@ test('busy close can be aborted, then stops the owned service even with its nati
     await expect(fetch(owned.url)).rejects.toThrow();
     expect(await (await fetch(external.url)).text()).toBe('external service');
     const state=JSON.parse(await readFile(path.join(home,'comfy-active.json'),'utf8'));
-    expect(state.native_open).toBe(false);
+    expect(state).toMatchObject({native_open:false,legacy_shutdown_failed:false});
   } finally {
     if(application)await application.close().catch(()=>{});
     for(const {server} of [owned,external]){server.closeAllConnections();server.close();}
