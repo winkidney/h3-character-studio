@@ -1,0 +1,195 @@
+"""Lossless source, exact timeline and the pinned AW foreground/resize path."""
+from fractions import Fraction
+import json
+from pathlib import Path
+import shutil
+
+import numpy as np
+from PIL import Image
+
+from ..core import contained, digest, write_json
+from .aw import chroma, direct, motion_constraints
+from .aw.core import export_frames
+
+SIZES = (128, 256)
+MAX_FRAMES = 260
+MAX_PNG = 36 * 1024 * 1024
+
+
+def read_png(path):
+    path = Path(path)
+    if not path.is_file() or path.stat().st_size > MAX_PNG:
+        raise ValueError("Choose a PNG smaller than 36 MiB")
+    with Image.open(path) as image:
+        if image.format != "PNG" or getattr(image, "n_frames", 1) != 1 or max(image.size) > 4096:
+            raise ValueError("Expected one still PNG at most 4096×4096")
+        return image.copy()
+
+
+def relative(root, path):
+    return Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
+
+
+def timeline(count, *, fps="24", durations=None):
+    if not 2 <= count <= MAX_FRAMES:
+        raise ValueError(f"Select 2–{MAX_FRAMES} ordered frames")
+    if durations is None:
+        fps = Fraction(str(fps))
+        if not 1 <= fps <= 60:
+            raise ValueError("FPS must be between 1 and 60")
+        durations = [1 / fps] * count
+    else:
+        if len(durations) != count:
+            raise ValueError("Enter one exact duration in seconds per frame")
+        durations = [Fraction(str(d)) for d in durations]
+        if any(not Fraction(1, 1000) <= d <= 60 for d in durations):
+            raise ValueError("Frame durations must be 1 ms to 60 seconds")
+    pts = Fraction(0)
+    rows = []
+    for d in durations:
+        rows.append(dict(pts=str(pts), duration=str(d)))
+        pts += d
+    return rows
+
+
+def ingest(root, target, paths, *, label, direction, mode, fps="24", durations=None, expected=None, provenance=None):
+    paths = list(map(Path, paths))
+    times = timeline(len(paths), fps=fps, durations=durations)
+    if mode not in ("rgba", "toonout"):
+        raise ValueError("Source mode must be RGBA or ToonOut")
+    target = Path(target)
+    target.mkdir(parents=True, exist_ok=False)
+    rows, size = [], None
+    for i, (src, time) in enumerate(zip(paths, times)):
+        path = target / f"{i:05d}.png"
+        shutil.copyfile(src, path)
+        sha = digest(path)
+        if expected is not None and sha != expected[i]:
+            raise ValueError("Original renderer PNG does not match its manifest")
+        image = read_png(path)
+        size = size or image.size
+        if image.size != size:
+            raise ValueError("All original frames must share one canvas")
+        if mode == "rgba" and not ("A" in image.getbands() or "transparency" in image.info):
+            raise ValueError("Already-cutout sources must include an alpha channel")
+        rows.append(dict(**time, path=relative(root, path), sha256=sha, index=i))
+    record = dict(schema_version=1, label=label, direction=direction, mode=mode, frames=rows,
+                  size=list(size), provenance=provenance or {"provider": "imported-png"})
+    write_json(target / "source.json", record)
+    return record
+
+
+def verified(root, rows):
+    files = []
+    for row in rows:
+        path = contained(root, row["path"])
+        if digest(path) != row["sha256"]:
+            raise ValueError(f"Source integrity check failed: {path.name}")
+        files.append(path)
+    return files
+
+
+def regions_and_timing(source, options):
+    count = len(source["frames"])
+    if type(options.get("start", 0)) is not int or type(options.get("stop", count)) is not int:
+        raise ValueError("Loop range requires integer frame indexes")
+    start, stop = options.get("start", 0), options.get("stop", count)
+    if not 0 <= start < stop - 1 < count:
+        raise ValueError("Select a contiguous interval of at least two frames")
+    chosen = list(range(start, stop))
+    durations = options.get("durations_ms")
+    if durations is not None:
+        if len(durations) != len(chosen) or any(type(d) is not int or not 1 <= d <= 65535 for d in durations):
+            raise ValueError("Duration edits need one integer millisecond value per selected frame")
+        values = [Fraction(d, 1000) for d in durations]
+    else:
+        values = [Fraction(source["frames"][i]["duration"]) for i in chosen]
+    regions = motion_constraints.parse_regions(options.get("motion_regions", ""), SIZES)
+    return chosen, values, regions
+
+
+def validate_options(source, options):
+    w, h = source["size"]
+    side = min(w, h)
+    x, y = (w - side) // 2, (h - side) // 2
+    crop = options.get("crop") or [x, y, x + side, y + side]
+    if len(crop) != 4 or any(type(i) is not int for i in crop):
+        raise ValueError("Crop requires four integers x0,y0,x1,y1")
+    x0, y0, x1, y1 = crop
+    if not (0 <= x0 < x1 <= w and 0 <= y0 < y1 <= h and x1 - x0 == y1 - y0 >= 256):
+        raise ValueError("Use a square crop of at least 256 pixels inside the original canvas")
+    pivot = options.get("pivot") or [128, 240]
+    if len(pivot) != 2 or any(type(p) is not int or not 0 <= p < 256 or p % 2 for p in pivot):
+        raise ValueError("Use an even pivot x,y on the 256 px canvas so 128 px is exactly aligned")
+    chosen, durations, regions = regions_and_timing(source, options)
+    if type(options.get("loop", True)) is not bool:
+        raise ValueError("Loop must be on or off")
+    return crop, pivot, chosen, durations, regions
+
+
+def process(root, target, source, options, *, recovered=None, cancelled=lambda: False, progress=lambda _: None):
+    crop, pivot, chosen, durations, regions = validate_options(source, options)
+    raw = verified(root, source["frames"])
+    if source["mode"] == "toonout" and recovered is None:
+        raise ValueError("Recover the original-resolution ToonOut foreground first")
+    paths = raw if recovered is None else verified(root, recovered)
+    if len(paths) != len(raw):
+        raise ValueError("Recovered sequence does not cover the original")
+    target.mkdir(parents=True, exist_ok=False)
+    by_size = {size: [] for size in SIZES}
+    for i, index in enumerate(chosen):
+        if cancelled():
+            raise InterruptedError("Pixel processing cancelled")
+        image = read_png(paths[index]).convert("RGBA")
+        if image.size != tuple(source["size"]):
+            raise ValueError("Foreground recovery changed the original canvas")
+        if recovered is None:
+            # Alpha preparation of imported frames, with no color remapping.
+            data = np.asarray(image).copy()
+            data[..., 3] = (data[..., 3] >= 128).astype(np.uint8) * 255
+            data[data[..., 3] == 0, :3] = 0
+            image = Image.fromarray(data)
+        box = image.getchannel("A").getbbox()
+        if not box or not (crop[0] < box[0] and crop[1] < box[1] and crop[2] > box[2] and crop[3] > box[3]):
+            raise ValueError(f"Frame {index + 1} is empty or touches the crop boundary")
+        for size in SIZES:
+            frame = direct.resize_frame(image, crop, size)
+            direct.check_silhouette(frame)
+            by_size[size].append(frame)
+        progress(f"Resizing {i + 1}/{len(chosen)}")
+    boundaries = [0]
+    pts = Fraction(0)
+    times = []
+    for index, d in zip(chosen, durations):
+        times.append(dict(source_index=index, source_pts=source["frames"][index]["pts"],
+                          source_sha256=source["frames"][index]["sha256"], pts=str(pts), duration=str(d)))
+        pts += d
+        boundaries.append(round(pts * 1000))
+    preview_ms = [b - a for a, b in zip(boundaries, boundaries[1:])]
+    variants = []
+    for size, frames in by_size.items():
+        destination = target / str(size)
+        evidence = None
+        if regions:
+            frames, evidence = motion_constraints.constrain(frames, regions)
+        report = dict(pivot=[p * size // 256 for p in pivot], effective_source_size=source["size"],
+                      loop=options.get("loop", True), sources=times, durations_ms=preview_ms, color_processing="preserve",
+                      processing={"resize": "nearest", "crop": crop, "motion_regions": evidence},
+                      visual_approval="pending")
+        export_frames(frames, report, destination)
+        manifest = json.loads((destination / "animation.json").read_text(encoding="utf-8"))
+        manifest["atlas_sha256"] = digest(destination / manifest["atlas"])
+        manifest["preview_timebase"] = "integer milliseconds for WebP only"
+        for frame, timing in zip(manifest["frames"], times):
+            frame.update(timing)
+        write_json(destination / "animation.json", manifest)
+        variants.append(dict(size=size, manifest=relative(root, destination / "animation.json"),
+                             sha256=digest(destination / "animation.json"), pivot=report["pivot"],
+                             atlas=relative(root, destination / manifest["atlas"]),
+                             preview=relative(root, destination / "preview.webp"),
+                             frames=[dict(path=relative(root, destination / item["path"]), **timing)
+                                     for item, timing in zip(manifest["frames"], times)]))
+    result = dict(schema_version=1, label=source["label"], direction=source["direction"], source=source.get("id"),
+                  frame_count=len(chosen), options=options, variants=variants, visual_approval="pending")
+    write_json(target / "result.json", result)
+    return result

@@ -1,0 +1,245 @@
+"""Project-local SQLite and self-contained, relative artifact references."""
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import threading
+import time
+import uuid
+
+from PIL import Image
+
+from .. import core, reference, workflow
+from .install import read_json
+from .pixels import read_png, relative
+
+TEMPLATES = read_json(workflow.DATA / "desktop-templates.json")
+EDITABLE = {"title", "style", "role", "silhouette", "outfit", "colors", "notes"}
+DRAFT_FIELDS = EDITABLE - {"title"}
+
+
+def uid():
+    return "r-" + uuid.uuid4().hex
+
+
+class Project:
+    def __init__(self, root, *, create=False, name="Untitled character"):
+        self.root = Path(root).resolve(strict=True)
+        self.file = self.root / "studio.sqlite"
+        if create and (self.file.exists() or any(self.root.iterdir())):
+            raise ValueError("Choose an empty folder for a new Studio project")
+        if not create and not self.file.is_file():
+            raise ValueError("This folder does not contain a Studio project")
+        self.lock = threading.RLock()
+        self.db = sqlite3.connect(self.file, timeout=10, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        if create:
+            with self.transaction() as db:
+                db.executescript('''
+                    CREATE TABLE project(key TEXT PRIMARY KEY, data TEXT NOT NULL);
+                    CREATE TABLE artifact(id TEXT PRIMARY KEY, kind TEXT NOT NULL, created REAL NOT NULL, data TEXT NOT NULL);
+                    CREATE TABLE job(id TEXT PRIMARY KEY, kind TEXT NOT NULL, created REAL NOT NULL, spec TEXT NOT NULL,
+                        state TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', result TEXT, retry_of TEXT);
+                    PRAGMA user_version=1;
+                ''')
+                for key, data in {"id": uid(), "name": name.strip() or "Untitled character", "draft": TEMPLATES[0],
+                                  "paused": False, "positions": {}, "selected": None, "masters": {},
+                                  "references": [], "saved_templates": []}.items():
+                    db.execute("INSERT INTO project VALUES (?,?)", (key, json.dumps(data)))
+        if self.db.execute("PRAGMA user_version").fetchone()[0] != 1:
+            self.db.close()
+            raise ValueError("Unsupported Studio project version")
+
+    @contextmanager
+    def transaction(self):
+        with self.lock, self.db:
+            yield self.db
+
+    def get(self, key):
+        with self.lock:
+            row = self.db.execute("SELECT data FROM project WHERE key=?", (key,)).fetchone()
+        if row is None:
+            raise ValueError("Project data is incomplete")
+        return json.loads(row[0])
+
+    def set(self, key, value):
+        with self.transaction() as db:
+            db.execute("UPDATE project SET data=? WHERE key=?", (json.dumps(value), key))
+
+    def artifact(self, id, kind=None):
+        with self.lock:
+            row = self.db.execute("SELECT kind,data FROM artifact WHERE id=?", (id,)).fetchone()
+        if row is None or (kind and row["kind"] != kind):
+            raise ValueError("This artifact is not in the current project")
+        return json.loads(row["data"])
+
+    def put(self, kind, record, id=None):
+        id = id or uid()
+        record = {**record, "id": id}
+        with self.transaction() as db:
+            db.execute("INSERT OR IGNORE INTO artifact VALUES (?,?,?,?)", (id, kind, time.time(), json.dumps(record)))
+            return self.artifact(id, kind)
+
+    def items(self, kind):
+        with self.lock:
+            return [json.loads(row[0]) for row in self.db.execute("SELECT data FROM artifact WHERE kind=? ORDER BY created", (kind,))]
+
+    def import_png(self, path, *, name=None, provenance=None):
+        source = Path(path).resolve(strict=True)
+        image_id = uid()
+        directory = self.root / "assets" / image_id
+        directory.mkdir(parents=True, exist_ok=False)
+        path = directory / "original.png"
+        shutil.copyfile(source, path)
+        read_png(path)
+        return self.put("image", dict(path=relative(self.root, path), sha256=core.digest(path), label=name or source.stem,
+                                      provenance=provenance or {"provider": "imported-png"}), image_id)
+
+    def accept_master(self, artifact_id, direction):
+        asset = self.artifact(artifact_id, "image")
+        original = core.contained(self.root, asset["path"])
+        if core.digest(original) != asset["sha256"]:
+            raise ValueError("Direction master input no longer matches its recorded PNG")
+        image = read_png(original).convert("RGBA")
+        alpha = image.getchannel("A").point(lambda a: 255 if a >= 128 else 0)
+        box = alpha.getbbox()
+        if box is None or alpha.getextrema() != (0, 255):
+            raise ValueError("Direction masters need a visible figure and real transparency")
+        image.putalpha(alpha)
+        clipped = image.crop(box)
+        # Normalize the approved master once. Never recenter individual animation frames.
+        padded = Image.new("RGBA", (clipped.width + 4, clipped.height + 4))
+        padded.paste(clipped, (2, 2))
+        entry = uid()
+        destination = self.root / "assets" / entry
+        destination.mkdir(parents=True)
+        padded.save(destination / "prepared-input.png")
+        output = destination / "master.png"
+        reference.normalize(destination / "prepared-input.png", output, root_x=padded.width // 2, height=600, ground=720)
+        record = self.put("image", dict(path=relative(self.root, output), sha256=core.digest(output), label=direction + " master",
+                         provenance={"provider": "approved-master", "source": asset["id"], "direction": direction}), entry)
+        with self.lock:
+            masters = self.get("masters")
+            masters[direction] = record["id"]
+            self.set("masters", masters)
+        return record
+
+    def enqueue(self, rows):
+        result = []
+        with self.transaction() as db:
+            for kind, spec, prior in rows:
+                job_id = uid()
+                db.execute("INSERT INTO job(id,kind,created,spec,state,retry_of) VALUES (?,?,?,?,?,?)",
+                           (job_id, kind, time.time(), json.dumps(spec), "queued", prior))
+                result.append(job_id)
+        return result
+
+    @staticmethod
+    def decode_job(row):
+        return {**dict(row), "spec": json.loads(row["spec"]), "result": json.loads(row["result"]) if row["result"] else None}
+
+    def job(self, id):
+        with self.lock:
+            row = self.db.execute("SELECT * FROM job WHERE id=?", (id,)).fetchone()
+        if not row:
+            raise ValueError("Task is not in the current project")
+        return self.decode_job(row)
+
+    def recover(self):
+        with self.transaction() as db:
+            db.execute("UPDATE job SET state='reconcile', detail='Checking original ComfyUI task' "
+                       "WHERE state='running' AND kind='h3'")
+            db.execute("UPDATE job SET state='unknown', detail='Interrupted while cancelling; check original task' "
+                       "WHERE state='cancelling' AND kind='h3'")
+            db.execute("UPDATE job SET state='interrupted', detail='Studio exited; request a new attempt if needed' "
+                       "WHERE state IN ('running','cancelling')")
+
+    def next_job(self):
+        with self.transaction() as db:
+            if self.get("paused"):
+                return None
+            row = db.execute("SELECT * FROM job WHERE state IN ('queued','reconcile') ORDER BY "
+                             "(state = 'reconcile') DESC, created LIMIT 1").fetchone()
+            if row:
+                db.execute("UPDATE job SET state='running', detail='' WHERE id=?", (row["id"],))
+                return self.decode_job(row)
+
+    def update(self, id, state, detail="", result=None):
+        with self.transaction() as db:
+            db.execute("UPDATE job SET state=?,detail=?,result=? WHERE id=?",
+                       (state, detail[:700], json.dumps(result) if result is not None else None, id))
+
+    def progress(self, id, detail):
+        with self.transaction() as db:
+            db.execute("UPDATE job SET detail=? WHERE id=? AND state='running' AND detail<>?", (detail, id, detail))
+
+    def cancel(self, id):
+        with self.transaction() as db:
+            db.execute("UPDATE job SET state=CASE WHEN state='running' THEN 'cancelling' ELSE 'cancelled' END,"
+                       " detail='Cancellation requested' WHERE id=? AND state IN ('queued','running','reconcile')", (id,))
+
+    def snapshot(self):
+        with self.lock:
+            profile = {row["key"]: json.loads(row["data"]) for row in self.db.execute("SELECT * FROM project")}
+            jobs = [self.decode_job(row) for row in self.db.execute("SELECT * FROM job ORDER BY created DESC LIMIT 200")]
+            # Job receipts are kept in SQLite and on disk, not pushed through the renderer on every poll.
+            for row in jobs:
+                row["label"] = row.pop("spec").get("label", row["kind"])
+                row.pop("result", None)
+        return {**profile, "root": str(self.root), "images": self.items("image"), "sources": self.items("source"),
+                "renders": self.items("render"), "jobs": jobs}
+
+    def asset_path(self, name):
+        if not isinstance(name, str) or len(name) > 500 or "\\" in name or ":" in name:
+            raise ValueError("Invalid artifact URL")
+        path = core.contained(self.root, name)
+        if (not path.is_relative_to(self.root / "assets") and not path.is_relative_to(self.root / "runs")) or path.suffix not in (".png", ".webp"):
+            raise ValueError("Only project-owned preview images can be opened")
+        return str(path)
+
+    def export(self, folder, ids):
+        folder = Path(folder).resolve(strict=True)
+        if not ids or not folder.is_dir():
+            raise ValueError("Select a finished animation and an export folder")
+        name = re.sub(r"[^a-zA-Z0-9_-]+", "-", self.get("name")).strip("-")[:50] or "character"
+        target = folder / f"{name}-sprites-{uuid.uuid4().hex[:8]}"
+        stage = target.with_name("." + target.name + ".staging")
+        stage.mkdir()
+        try:
+            clips = []
+            for id in dict.fromkeys(ids):
+                render = self.artifact(id, "render")
+                clip = {k: render[k] for k in ("id", "label", "direction", "visual_approval")}
+                clip["variants"] = []
+                for variant in render["variants"]:
+                    path = core.contained(self.root, variant["manifest"])
+                    if core.digest(path) != variant["sha256"]:
+                        raise ValueError("Export manifest was modified")
+                    manifest = read_json(path)
+                    destination = stage / id / str(variant["size"])
+                    destination.mkdir(parents=True)
+                    for row in [*manifest["frames"], {"path": manifest["atlas"], "sha256": manifest["atlas_sha256"]}]:
+                        entry = core.contained(path.parent, row["path"])
+                        output = destination / row["path"]
+                        if not output.resolve().is_relative_to(destination):
+                            raise ValueError("Unsafe export path")
+                        output.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(entry, output)
+                        if core.digest(output) != row["sha256"]:
+                            raise ValueError("Export frame or atlas failed its digest check")
+                    shutil.copyfile(path, destination / "animation.json")
+                    shutil.copyfile(path.parent / "preview.webp", destination / "preview.webp")
+                    clip["variants"].append(dict(size=variant["size"], pivot=manifest["pivot"], loop=manifest["loop"],
+                        manifest=relative(stage, destination / "animation.json"), atlas=relative(stage, destination / manifest["atlas"]),
+                        frames=[{**frame, "path": relative(stage, destination / frame["path"])} for frame in manifest["frames"]]))
+                clips.append(clip)
+            core.write_json(stage / "character.json", dict(schema_version=1, format="h3-studio-character",
+                            name=self.get("name"), clips=clips))
+            os.replace(stage, target)
+        except Exception:
+            shutil.rmtree(stage)
+            raise
+        return str(target)

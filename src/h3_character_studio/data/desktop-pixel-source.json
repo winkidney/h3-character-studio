@@ -1,0 +1,42 @@
+{
+  "revision": "70765019462949408bf24b11d4f08b39e63f9e33",
+  "license": "MIT; third_party/asset-workbench-LICENSE",
+  "records": [
+    {
+      "source": "src/asset_workbench/animation/core.py",
+      "source_sha256": "05cc90420d99643314aee487c5089c4eae02fc7f5ca92eec487dec2c60401218",
+      "target": "src/h3_character_studio/studio/aw/core.py",
+      "target_sha256": "05cc90420d99643314aee487c5089c4eae02fc7f5ca92eec487dec2c60401218"
+    },
+    {
+      "source": "src/asset_workbench/animation/chroma.py",
+      "source_sha256": "521394b8cd3b259a10ce0174d64436250e0fd8c5130a907c8ccaa3445eee2277",
+      "target": "src/h3_character_studio/studio/aw/chroma.py",
+      "target_sha256": "521394b8cd3b259a10ce0174d64436250e0fd8c5130a907c8ccaa3445eee2277"
+    },
+    {
+      "source": "src/asset_workbench/animation/errors.py",
+      "source_sha256": "72fa3b6e884ccfcf0fc29e61f9db6d34eef70349582689a54c5688cb5bcbcd00",
+      "target": "src/h3_character_studio/studio/aw/errors.py",
+      "target_sha256": "72fa3b6e884ccfcf0fc29e61f9db6d34eef70349582689a54c5688cb5bcbcd00"
+    },
+    {
+      "source": "src/asset_workbench/animation/motion_constraints.py",
+      "source_sha256": "e0a981f1a4237bd840481e17d9f4c3b5965bf0578e74b30fde8844944c046bb0",
+      "target": "src/h3_character_studio/studio/aw/motion_constraints.py",
+      "target_sha256": "e0a981f1a4237bd840481e17d9f4c3b5965bf0578e74b30fde8844944c046bb0"
+    },
+    {
+      "source": "src/asset_workbench/animation/recovery_steps.py",
+      "source_sha256": "bd173c34fd5bc9216cf6cc7de2c3eaa8389aeccf8f7901c37cd9830bc8b5974e",
+      "target": "src/h3_character_studio/studio/aw/recovery_steps.py",
+      "target_sha256": "feba173a11fcb16c28bef16946bad88de9e5d5ad05865fca200bc2070f3ad914"
+    },
+    {
+      "source": "src/asset_workbench/animation/direct_source.py",
+      "source_sha256": "80d0fddb6ff9304bde86623b0ce00dfd0afe4a2567869cd7d063e13e5d8a46c6",
+      "target": "src/h3_character_studio/studio/aw/direct.py",
+      "target_sha256": "6b9f0ceb924799fe94633c1323d0a9625e1499376498104a8a0562d1468a9127"
+    }
+  ]
+}

@@ -1,0 +1,229 @@
+import base64
+from fractions import Fraction
+import hashlib
+import io
+import json
+from pathlib import Path
+import tarfile
+import tempfile
+import unittest
+from unittest import mock
+
+from PIL import Image, ImageDraw
+import numpy as np
+
+from h3_character_studio import core, workflow
+from h3_character_studio.studio import codex, install, pixels, project, runtime
+
+
+def fixture(target, x):
+    image = Image.new("RGBA", (256, 256))
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((82, 50, 178, 225), fill=(103, 127, 76, 255))
+    draw.rectangle((x, 81, x + 10, 95), fill=(230, 123, 80, 255))
+    image.save(target)
+
+
+class PixelTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="Studio 驗收 ")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        inputs = []
+        for i in range(4):
+            path = self.root / f"fixture {i}.png"
+            fixture(path, 95 + i * 6)
+            inputs.append(path)
+        self.source = pixels.ingest(self.root, self.root / "source", inputs, label="Walk", direction="NE",
+                                    mode="rgba", durations=["1/24", "1/30", "1/15", "1/24"])
+
+    def test_nearest_is_color_exact_and_timing_is_rational(self):
+        out = pixels.process(self.root, self.root / "render", self.source, {"start": 1, "stop": 4})
+        for variant in out["variants"]:
+            self.assertEqual(variant["frames"][0]["source_index"], 1)
+            self.assertEqual(variant["frames"][0]["source_pts"], "1/24")
+            self.assertEqual(Fraction(variant["frames"][1]["pts"]), Fraction(1, 30))
+            self.assertEqual(variant["frames"][1]["duration"], "1/15")
+            with Image.open(self.root / self.source["frames"][1]["path"]) as before:
+                expected = before.resize((variant["size"],) * 2, Image.Resampling.NEAREST)
+            with Image.open(self.root / variant["frames"][0]["path"]) as after:
+                np.testing.assert_array_equal(np.asarray(after), np.asarray(expected))
+
+    def test_keeps_original_on_duration_edits(self):
+        duration = [r["duration"] for r in self.source["frames"]]
+        out = pixels.process(self.root, self.root / "render", self.source, {"durations_ms": [45, 45, 45, 45], "loop": False})
+        self.assertEqual([r["duration"] for r in self.source["frames"]], duration)
+        self.assertEqual(out["variants"][0]["frames"][0]["duration"], "9/200")
+
+    def test_region_freeze_is_explicit(self):
+        regions = json.dumps({"canvas": [256, 256], "rectangles": [[90, 76, 116, 100]]})
+        out = pixels.process(self.root, self.root / "render", self.source, {"motion_regions": regions})
+        report = install.read_json(self.root / "render/256/report.json")
+        motion = report["processing"]["motion_regions"]
+        self.assertTrue(motion["outside_rgba_exact"])
+        self.assertTrue(motion["inside_generated_rgba_exact"])
+        self.assertEqual(out["frame_count"], 4)
+
+    def test_corrupt_source_never_gets_silently_rebuilt(self):
+        (self.root / self.source["frames"][0]["path"]).write_bytes(b"tampered")
+        with self.assertRaisesRegex(ValueError, "integrity"):
+            pixels.process(self.root, self.root / "render", self.source, {})
+        self.assertFalse((self.root / "render").exists())
+
+    def test_invalid_crops_and_pivots_rejected(self):
+        for options in ({"crop": [1, 0, 256, 256]}, {"pivot": [127, 238]}, {"start": 3, "stop": 4}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                pixels.validate_options(self.source, options)
+
+    def test_vendor_manifest_matches_shipped_modules(self):
+        manifest = install.read_json(workflow.DATA / "desktop-pixel-source.json")
+        for row in manifest["records"]:
+            f = workflow.DATA.parent / "studio" / "aw" / Path(row["target"]).name
+            self.assertEqual(core.digest(f), row["target_sha256"])
+
+
+class ProjectTests(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory(prefix="Studio 測試 ")
+        self.addCleanup(t.cleanup)
+        self.root = Path(t.name)
+        self.p = project.Project(self.root, create=True, name="Courier")
+        self.addCleanup(self.p.db.close)
+
+    def test_queue_freezes_and_recovers_without_new_submission(self):
+        doc = {"label": "Old request", "seed": "18446744073709551615"}
+        [a, b, c] = self.p.enqueue([("h3", doc, None), ("image", doc, None), ("pixels", doc, None)])
+        doc["seed"] = "41"
+        self.assertEqual(self.p.next_job()["id"], a)
+        self.p.update(b, "running")
+        self.p.cancel(c)
+        self.p.recover()
+        self.assertEqual(self.p.job(a)["state"], "reconcile")
+        self.assertEqual(self.p.job(a)["spec"]["seed"], "18446744073709551615")
+        self.assertEqual(self.p.job(b)["state"], "interrupted")
+        self.assertEqual(self.p.job(c)["state"], "cancelled")
+        self.assertEqual(self.p.next_job()["id"], a)
+        self.assertIsNone(self.p.next_job())
+
+    def test_pause_keeps_pending_work(self):
+        ids = self.p.enqueue([("pixels", {"label": "W"}, None)])
+        self.p.set("paused", True)
+        self.assertIsNone(self.p.next_job())
+        self.p.set("paused", False)
+        self.assertEqual(self.p.next_job()["id"], ids[0])
+
+    def test_bounded_preview_scope(self):
+        (self.root / "unrelated.png").write_bytes(b"not a preview")
+        for name in ("unrelated.png", "../else.png", r"assets\x.png", "studio.sqlite"):
+            with self.subTest(name=name), self.assertRaises((OSError, ValueError)):
+                self.p.asset_path(name)
+
+    def test_unsafe_masters_cannot_be_approved(self):
+        path = self.root / "opaque.png"
+        Image.new("RGB", (256, 256), "#bc996a").save(path)
+        asset = self.p.import_png(path)
+        with self.assertRaisesRegex(ValueError, "real transparency"):
+            self.p.accept_master(asset["id"], "E")
+
+
+class InstallTests(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory(prefix="Studio packs ")
+        self.addCleanup(t.cleanup)
+        self.root = Path(t.name)
+
+    def test_model_register_uses_original_path_and_checks_changes(self):
+        locked = b"fixture model bytes"
+        row = dict(id="tiny", size=len(locked), sha256=hashlib.sha256(locked).hexdigest(), subdir="vae", file="tiny.bin")
+        source = self.root / "external weights"
+        (source / "vae").mkdir(parents=True)
+        target = source / "vae/tiny.bin"
+        target.write_bytes(locked)
+        with mock.patch.object(install.setup, "models", return_value=[row]):
+            registry = install.Models(self.root / "app")
+            self.assertTrue(registry.register(source)["ready"])
+            self.assertEqual(registry.paths()["tiny"]["path"], str(target.resolve()))
+            self.assertFalse((self.root / "app/vae").exists())
+            target.write_bytes(b"bad")
+            self.assertFalse(registry.inspect()["ready"])
+            with self.assertRaisesRegex(ValueError, "mismatched"):
+                registry.obtain(lambda _: None)
+            self.assertEqual(target.read_bytes(), b"bad")
+
+    def runtime_fixture(self, *, escape=False):
+        name = install.runtime_name()
+        part = self.root / f"{name}.tar.gz.part01"
+        with tarfile.open(part, "w:gz") as tar:
+            stub = self.root / "stage"
+            paths = [install.interpreter(stub), stub / "sources/comfy/main.py",
+                     stub / "sources/birefnet/birefnet/models/birefnet.py"]
+            for p in paths:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(b"fixture")
+                tar.add(p, p.relative_to(stub).as_posix())
+            if escape:
+                tar.add(paths[-1], "../../outside")
+        meta = dict(schema_version=1, release=install.RELEASE, platform=install.platform_id(), comfy=workflow.COMFY_REVISION,
+                    birefnet=workflow.NODE_REVISION, parts=[dict(name=part.name, size=part.stat().st_size, sha256=core.digest(part))])
+        path = self.root / f"{name}.json"
+        core.write_json(path, meta)
+        return path, part
+
+    def test_offline_runtime_receipt_and_no_network(self):
+        path, _ = self.runtime_fixture()
+        with mock.patch.object(install.urllib.request, "urlopen", side_effect=AssertionError("unexpected download")):
+            pack = install.RuntimePack(self.root / "app")
+            self.assertTrue(pack.install(path)["ready"])
+            self.assertTrue(install.interpreter(pack.root).exists())
+
+    def test_corrupt_part_keeps_runtime_uninstalled(self):
+        path, part = self.runtime_fixture()
+        part.write_bytes(b"bad")
+        pack = install.RuntimePack(self.root / "app")
+        with self.assertRaisesRegex(ValueError, "Invalid or incomplete"):
+            pack.install(path)
+        self.assertFalse(pack.root.exists())
+
+    def test_archive_cannot_escape_install_directory(self):
+        path, _ = self.runtime_fixture(escape=True)
+        pack = install.RuntimePack(self.root / "app")
+        with self.assertRaises(tarfile.FilterError):
+            pack.install(path)
+        self.assertFalse(pack.root.exists())
+        self.assertFalse((self.root / "app/outside").exists())
+
+
+class ProviderTests(unittest.TestCase):
+    def test_codex_accepts_completed_inline_png_not_arbitrary_path(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            out = root / "image.png"
+            p = root / "elsewhere.png"
+            fixture(p, 101)
+            event = dict(id="a", type="imageGeneration", status="inProgress", savedPath=str(p))
+            self.assertIsNone(codex.save_image(event, root / "generated", out))
+            event["status"] = "completed"
+            with self.assertRaisesRegex(ValueError, "accessible PNG"):
+                codex.save_image(event, root / "generated", out)
+            event["result"] = base64.b64encode(p.read_bytes()).decode()
+            record = codex.save_image(event, root / "generated", out)
+            self.assertEqual(record["sha256"], core.digest(p))
+
+    def test_h3_unknown_recovers_without_second_post(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp)
+            core.write_json(out / "job.json", dict(service={"base": str(out), "url": "http://127.0.0.1:9", "instance": "lost"},
+                run_id="never-resubmit", status="submission_unknown", submission_attempts=1))
+            with mock.patch.object(runtime, "identify", return_value=False), mock.patch.object(runtime.generation, "submit") as post:
+                with self.assertRaises(runtime.PendingSubmission):
+                    runtime.h3(None, out, out, {}, cancelled=lambda: False, progress=lambda _: None)
+                post.assert_not_called()
+
+    def test_backdrop_protects_green_and_magenta(self):
+        image = Image.new("RGBA", (256, 256), (255, 0, 255, 255))
+        ImageDraw.Draw(image).rectangle((100, 100, 160, 160), fill=(0, 255, 0, 255))
+        self.assertEqual(runtime.safe_background(image), "#808080")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,5 +1,7 @@
 # 第三方与来源
 
+桌面发行包中的 Codex CLI 固定 `rust-v0.170.0`，来自 [官方发行](https://github.com/openai/codex/releases/tag/rust-v0.170.0)，随包包含其许可。Electron 和前端依赖的版本锁在 `desktop/package-lock.json`。按需运行包分发固定的 ComfyUI 和 BiRefNet 源码及锁定的 Python 依赖，不含模型权重。桌面像素加工抽取清单位于 `src/h3_character_studio/data/desktop-pixel-source.json`，记录 Asset Workbench 提交以及抽取前后的摘要，保留 MIT 许可。
+
 本项目独立代码与文档使用 MIT。保留 AssetWorkbench 仓库原有 [MIT 许可](third_party/asset-workbench-LICENSE)，并在 SOURCE.json 记录抽取时的提交、工作区状态和文件摘要。AssetWorkbench 抽取时存在未提交修改，因此提交号不是全部来源的证明，文件摘要才标明本次使用的实际字节。
 
 - ComfyUI 固定提交 `a8686f2b33fc540f137df50c0f0719953830a5e7`，独立下载至运行环境，保留上游 [LICENSE](https://github.com/Comfy-Org/ComfyUI/blob/a8686f2b33fc540f137df50c0f0719953830a5e7/LICENSE)。

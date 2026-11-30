@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image
 NODE_REVISION = "5443a2aa16cfbd98bb2f7dcc8bdcb70439e08529"
 
-def predictor(model_name, resolution, device, dtype, *, models, node_source=None, comfy_source=None):
+def predictor(model_name, resolution, device, dtype, *, models, node_source=None, comfy_source=None, _pack_verified=False):
     models = Path(models)
     if model_name == 'u2netp':
         import onnxruntime as ort
@@ -31,9 +31,10 @@ def predictor(model_name, resolution, device, dtype, *, models, node_source=None
     import torch
     from torchvision import transforms
     from safetensors.torch import load_file
-    revision = subprocess.check_output(['git', '-C', str(node_source), 'rev-parse', 'HEAD'], text=True).strip()
-    if revision != NODE_REVISION:
-        raise ValueError('BiRefNet source revision mismatch')
+    if not _pack_verified:
+        revision = subprocess.check_output(['git', '-C', str(node_source), 'rev-parse', 'HEAD'], text=True).strip()
+        if revision != NODE_REVISION:
+            raise ValueError('BiRefNet source revision mismatch')
     sys.path.insert(0, str(node_source))
     # The existing node's Config imports ComfyUI folder_paths for optional weights.
     sys.path.insert(0, str(comfy_source))
