@@ -21,6 +21,7 @@ from .pixels import read_png, relative, ingest
 from .aw import chroma
 
 FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+LEGACY_CONNECT_LIMIT = 2.5
 DIRECTIONS = {
     "N": "directly away from camera, back view facing screen up", "NE": "rear three-quarter, facing screen up-right",
     "E": "profile facing screen right", "SE": "front three-quarter, facing screen down-right",
@@ -77,9 +78,9 @@ def identify(state):
     return identity(state) is not None
 
 
-def confirmed_stopped(state):
+def confirmed_stopped(state, *, timeout=LEGACY_CONNECT_LIMIT):
     try:
-        live = generation.request(state["url"], "/h3-studio/identity", timeout=.4)
+        live = generation.request(state["url"], "/h3-studio/identity", timeout=timeout)
         return isinstance(live, dict) and bool(live.get("instance")) and live["instance"] != state["instance"]
     except (OSError, ValueError) as error:
         reason = error.reason if isinstance(error, urllib.error.URLError) else error
@@ -331,12 +332,15 @@ class Runtime:
                 except subprocess.TimeoutExpired:
                     pass
             elif not proc:
-                deadline = time.monotonic() + (1.5 if studio_exit else 7)
-                while time.monotonic() < deadline:
-                    if confirmed_stopped(state):
+                # Winsock can delay a localhost refusal beyond the short
+                # identity probes. Allow a bounded connection attempt before
+                # treating the previous instance as unverified.
+                deadline = time.monotonic() + (4 if studio_exit else 7)
+                while (remaining := deadline - time.monotonic()) > 0:
+                    if confirmed_stopped(state, timeout=min(LEGACY_CONNECT_LIMIT, remaining)):
                         stopped_legacy = True
                         break
-                    time.sleep(.15)
+                    time.sleep(max(0, min(.15, deadline - time.monotonic())))
                 if not stopped_legacy:
                     if studio_exit:
                         self.record_legacy_shutdown(state, True)

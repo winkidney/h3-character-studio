@@ -146,6 +146,8 @@ class WorkerShutdownTest(unittest.TestCase):
                 return {"closing": True}
             self.assertEqual(endpoint, "/h3-studio/identity")
             if closed:
+                if kwargs["timeout"] < 1:
+                    raise urllib.error.URLError(TimeoutError())
                 raise urllib.error.URLError(OSError(10061, "WSAECONNREFUSED"))
             return {"instance": instance, "mode": "native"}
 
