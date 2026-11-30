@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image
 
 from ..core import contained, digest, write_json
+from . import locomotion, tail_sway
 from .aw import chroma, direct, motion_constraints
 from .aw.core import export_frames
 from .messages import Progress
@@ -125,6 +126,13 @@ def validate_options(source, options):
     chosen, durations, regions = regions_and_timing(source, options)
     if type(options.get("loop", True)) is not bool:
         raise ValueError("Loop must be on or off")
+    character_motion = [key for key in ("foot_contact", "tail_sway") if key in options]
+    if character_motion and (len(character_motion) != 1 or regions is not None):
+        raise ValueError("Apply only one native motion constraint at a time")
+    if "foot_contact" in options:
+        locomotion.validate(options["foot_contact"])
+    if "tail_sway" in options and (list(crop) != [0, 0, w, h] or w != h or not source.get("provenance", {}).get("master")):
+        raise ValueError("Tail motion needs the approved master on the original square canvas")
     return crop, pivot, chosen, durations, regions
 
 
@@ -158,6 +166,16 @@ def process(root, target, source, options, *, recovered=None, cancelled=lambda: 
             direct.check_silhouette(frame)
             by_size[size].append(frame)
         progress(Progress("progress.resize", f"Resizing {i + 1}/{len(chosen)}", {"count":i + 1, "total":len(chosen)}))
+    motion = None
+    if "foot_contact" in options:
+        by_size[128], motion = locomotion.register(by_size[128], options["foot_contact"])
+    elif "tail_sway" in options:
+        [master] = verified(root, [source["provenance"]["master"]])
+        by_size[128], motion = tail_sway.retarget(read_png(master).convert("RGBA"), by_size[128], options["tail_sway"])
+    if motion is not None:
+        by_size[256] = [frame.resize((256, 256), Image.Resampling.NEAREST) for frame in by_size[128]]
+        for frame in by_size[128]:
+            direct.check_silhouette(frame)
     boundaries = [0]
     pts = Fraction(0)
     times = []
@@ -177,6 +195,8 @@ def process(root, target, source, options, *, recovered=None, cancelled=lambda: 
                       loop=options.get("loop", True), sources=times, durations_ms=preview_ms, color_processing="preserve",
                       processing={"resize": "nearest", "crop": crop, "motion_regions": evidence},
                       visual_approval="pending")
+        if motion is not None:
+            report["processing"]["native_motion"] = motion
         export_frames(frames, report, destination)
         manifest = json.loads((destination / "animation.json").read_text(encoding="utf-8"))
         manifest["atlas_sha256"] = digest(destination / manifest["atlas"])

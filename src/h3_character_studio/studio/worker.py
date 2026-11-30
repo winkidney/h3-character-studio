@@ -84,16 +84,20 @@ class Studio:
                     assets = {letter: sample.import_png(core.contained(self.sample, name), name=letter + " · " + meta["name"],
                               provenance={"provider": meta["image_provider"], "sample": True}) for letter, name in meta["masters"].items()}
                     sample.select_design(assets["S"]["id"])
-                    for letter, entry in assets.items():
-                        sample.accept_master(entry["id"], letter)
+                    masters = {letter: sample.accept_master(entry["id"], letter,
+                               preserve_canvas=meta.get("preserve_master_canvas") is True)
+                               for letter, entry in assets.items()}
                     for clip in meta["clips"]:
                         entry = project.uid()
+                        options = clip.get("pixel_options", {})
                         source = pixels.ingest(sample.root, sample.owned("assets", entry),
                             [core.contained(self.sample, p) for p in clip["frames"]], label=clip["label"],
                             direction=clip["direction"], mode=clip.get("mode", "rgba"), fps=clip.get("fps", "24"),
-                            durations=clip.get("durations"), provenance={"provider": clip["provider"], "sample": True})
+                            durations=clip.get("durations"), provenance={"provider": clip["provider"],
+                                "sample": True, "master": masters[clip["direction"]]})
                         source = sample.put("source", source, entry)
-                        sample.enqueue([("pixels", {"label": source["label"], "source": source, "options": {}}, None)])
+                        pixels.validate_options(source, options)
+                        sample.enqueue([("pixels", {"label": source["label"], "source": source, "options": options}, None)])
                 finally:
                     sample.db.close()
                 staging.replace(target)

@@ -123,7 +123,7 @@ class Project:
         return self.put("image", dict(path=relative(self.root, path), sha256=core.digest(path), label=name or source.stem,
                                       provenance=provenance or {"provider": "imported-png"}), image_id)
 
-    def accept_master(self, artifact_id, direction):
+    def accept_master(self, artifact_id, direction, *, preserve_canvas=False):
         asset = self.artifact(artifact_id, "image")
         scope = self.get("selected")
         if asset["provenance"].get("direction") and (asset["provenance"].get("design") != scope
@@ -140,20 +140,30 @@ class Project:
         box = alpha.getbbox()
         if box is None or alpha.getextrema() != (0, 255):
             raise ValueError("Direction masters need a visible figure and real transparency")
-        image.putalpha(alpha)
-        clipped = image.crop(box)
-        # Normalize the approved master once. Never recenter individual animation frames.
-        padded = Image.new("RGBA", (clipped.width + 4, clipped.height + 4))
-        padded.paste(clipped, (2, 2))
+        if preserve_canvas and (image.width != image.height or image.width < 128
+                or image.getchannel("A").tobytes() != alpha.tobytes()
+                or box[0] == 0 or box[1] == 0 or box[2] == image.width or box[3] == image.height):
+            raise ValueError("A preframed master must be square, hard-alpha, and clear of the canvas edges")
         entry = uid()
         destination = self.owned("assets", entry)
         destination.mkdir(parents=True)
-        padded.save(destination / "prepared-input.png")
         output = destination / "master.png"
-        reference.normalize(destination / "prepared-input.png", output, root_x=padded.width // 2, height=600, ground=720)
+        if preserve_canvas:
+            # A locked native frame already has its feet registered. A
+            # silhouette-centre here would shift poses with an offset tail.
+            shutil.copyfile(original, output)
+        else:
+            image.putalpha(alpha)
+            clipped = image.crop(box)
+            padded = Image.new("RGBA", (clipped.width + 4, clipped.height + 4))
+            padded.paste(clipped, (2, 2))
+            prepared = destination / "prepared-input.png"
+            padded.save(prepared)
+            reference.normalize(prepared, output, root_x=padded.width // 2, height=600, ground=720)
         record = self.put("image", dict(path=relative(self.root, output), sha256=core.digest(output), label=direction + " master",
                          provenance={"provider": "approved-master", "source": asset["id"], "direction": direction,
-                                     "design": scope, "source_sha256": asset["sha256"]}), entry)
+                                     "design": scope, "source_sha256": asset["sha256"],
+                                     "framing": "preserved" if preserve_canvas else "normalized"}), entry)
         with self.lock:
             if self.get("selected") != scope:
                 raise ValueError("Selected design changed while preparing the master")
