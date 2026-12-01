@@ -88,7 +88,7 @@ class StructuredPromptsTest(unittest.TestCase):
                     patch.object(workflow, "api_to_ui", return_value={}):
                 receipt = generation.prepare(base / "character.yaml", "up", folder, "http://127.0.0.1:7100")
             self.assertEqual((folder / "prompt.txt").read_bytes(), expected.encode("utf-8"))
-            self.assertEqual(json.loads((folder / "workflow.api.json").read_text())["6"]["inputs"]["prompt"], expected)
+            self.assertEqual(json.loads((folder / "workflow.api.json").read_text(encoding="utf-8"))["6"]["inputs"]["prompt"], expected)
             self.assertEqual(receipt["submission_attempts"], 0)
 
     def test_whale_branch_prompts_match_background_and_preserve_approved_green_walk(self):

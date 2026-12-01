@@ -97,7 +97,7 @@ def prepare(path, direction, output, url):
 
 def submit(output, *, headers=None, send_gate=None):
     output = Path(output)
-    state = json.loads((output / "job.json").read_text())
+    state = json.loads((output / "job.json").read_text(encoding="utf-8"))
     if state["status"] != "prepared" or state["submission_attempts"]:
         raise ValueError("This run already attempted submission; resume instead")
     for file, key in (("master.png", "master_sha256"), ("workflow.api.json", "graph_sha256"), ("prompt.txt", "prompt_sha256")):
@@ -109,7 +109,7 @@ def submit(output, *, headers=None, send_gate=None):
         state.update(status="submission_unknown", submission_attempts=1)
         core.write_json(output / "job.json", state)
 
-    graph = json.loads((output / "workflow.api.json").read_text())
+    graph = json.loads((output / "workflow.api.json").read_text(encoding="utf-8"))
     try:
         payload = dict(prompt=graph, client_id=state["client_id"], extra_data={"h3_character_run_id": state["run_id"]})
         if send_gate:
@@ -148,7 +148,7 @@ def find_submission(state, queue, history):
 
 def follow(output, seconds=30):
     output = Path(output)
-    state = json.loads((output / "job.json").read_text())
+    state = json.loads((output / "job.json").read_text(encoding="utf-8"))
     if state["status"] in ("prepared", "preparing", "rejected"):
         return state
     deadline = time.monotonic() + seconds

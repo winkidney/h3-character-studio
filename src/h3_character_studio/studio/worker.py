@@ -658,7 +658,7 @@ class Studio:
                 self.admission.notify_all()
             self.wake.set()
 
-    def close(self, *, legacy_confirmed=False):
+    def close(self, *, legacy_confirmed=False, drain_requests=None):
         with self.admission:
             self.stop.set()
             self.admission.notify_all()
@@ -671,6 +671,17 @@ class Studio:
             except Exception:
                 traceback.print_exc(file=sys.stderr)
         self.scheduler.join(timeout=1)
+        # In the desktop worker, dispatch threads can still be reading a
+        # project after stop was set. Drain them before releasing SQLite.
+        if drain_requests is not None:
+            drain_requests()
+        if not self.scheduler.is_alive():
+            with self.lock:
+                stores = list(self.opened.values())
+                self.opened.clear()
+                self.active = None
+            for store in stores:
+                store.close()
 
 
 def main():
@@ -735,8 +746,7 @@ def main():
         if tree:
             tree.arm_deadline()
         try:
-            app.close(legacy_confirmed=legacy_confirmed)
-            pool.shutdown(cancel_futures=True)
+            app.close(legacy_confirmed=legacy_confirmed, drain_requests=lambda: pool.shutdown(cancel_futures=True))
         finally:
             if tree:
                 tree.reap()

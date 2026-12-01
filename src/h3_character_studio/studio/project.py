@@ -84,6 +84,10 @@ class Project:
         with self.lock, self.db:
             yield self.db
 
+    def close(self):
+        with self.lock:
+            self.db.close()
+
     def get(self, key):
         with self.lock:
             row = self.db.execute("SELECT data FROM project WHERE key=?", (key,)).fetchone()

@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -65,8 +66,18 @@ class WorkerShutdownTest(unittest.TestCase):
         self.addCleanup(self.sandbox.cleanup)
         self.root = Path(self.sandbox.name)
         self.studio = worker.Studio(self.root / "studio", REPO / "examples/desktop")
-        self.addCleanup(lambda: [store.db.close() for store in self.studio.opened.values()])
         self.addCleanup(self.studio.close)
+
+    def test_close_releases_all_open_project_databases(self):
+        stores = []
+        for name in ("first", "second"):
+            folder = self.root / name
+            folder.mkdir()
+            stores.append(self.studio.open(folder, create=True))
+        self.studio.close()
+        for store in stores:
+            with self.assertRaisesRegex(sqlite3.ProgrammingError, "closed database"):
+                store.get("id")
 
     def test_idle_or_queued_without_running_does_not_prompt(self):
         first = self.root / "first"
