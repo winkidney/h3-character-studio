@@ -1,0 +1,772 @@
+{
+  "version": 1,
+  "presets": [
+    {
+      "id": "acheng",
+      "name": {
+        "en": "A-Cheng",
+        "zh-CN": "阿澄"
+      },
+      "design": {
+        "path": "acheng/design.png",
+        "sha256": "7c16b1aa2f0dec0f8834ab33b0cb9d0b5dcd67ab60c09ad45e1aa9c5f880d680",
+        "source": {
+          "repository": "xiaoxiao-renjian",
+          "path": "art/concepts/lakeside-friend-a-cheng-r3-three-versions/three-head-hd.png",
+          "sha256": "7c16b1aa2f0dec0f8834ab33b0cb9d0b5dcd67ab60c09ad45e1aa9c5f880d680"
+        }
+      },
+      "directions": {
+        "N": {
+          "path": "acheng/N.png",
+          "sha256": "5209795127a1b8210fafadc3aadf2aefb97bee370f16d464d6ffc53e87a11598",
+          "source": {
+            "repository": "xiaoxiao-renjian",
+            "path": "art/inputs/workbench/a-cheng-unified-r1/sources/north-original.png",
+            "sha256": "5209795127a1b8210fafadc3aadf2aefb97bee370f16d464d6ffc53e87a11598"
+          }
+        },
+        "NE": {
+          "path": "acheng/NE.png",
+          "sha256": "9e0adbd14e2b4f92c84104d0de82136966a8c4a535e510f39a637445dde08da3",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/authoring/studio-presets/acheng-extra-views.png",
+            "sha256": "6074d8897b6ccc8c9670ebf1662158a0b8e1b9a181bea067500f79f9d5bd9717",
+            "method": "Built-in ImageGen, crop without rescaling",
+            "crop_xyxy": [
+              0,
+              616,
+              599,
+              1312
+            ],
+            "direction": "NE",
+            "inputs": [
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/inputs/workbench/a-cheng-unified-r1/sources/south-original.png",
+                "sha256": "0bcaf1438867b8f64c53c6e7ce4c0ad7ba1ef544d73b5c8ed7848cac0e1e775c"
+              },
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/inputs/workbench/a-cheng-unified-r1/sources/north-original.png",
+                "sha256": "5209795127a1b8210fafadc3aadf2aefb97bee370f16d464d6ffc53e87a11598"
+              },
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/inputs/workbench/a-cheng-unified-r1/sources/east-original.png",
+                "sha256": "833ca29043b7922708ad80c7e5cac939d86f8b29483da6a1750d5a5254d183ae"
+              }
+            ]
+          }
+        },
+        "E": {
+          "path": "acheng/E.png",
+          "sha256": "32aed40884787dfa4027641515b6f46cd0337df1b978926cca7f93bccb16a3f2",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/authoring/studio-presets/acheng-extra-views.png",
+            "sha256": "6074d8897b6ccc8c9670ebf1662158a0b8e1b9a181bea067500f79f9d5bd9717",
+            "method": "Built-in ImageGen, crop without rescaling",
+            "crop_xyxy": [
+              0,
+              0,
+              599,
+              616
+            ],
+            "direction": "E",
+            "inputs": [
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/inputs/workbench/a-cheng-unified-r1/sources/south-original.png",
+                "sha256": "0bcaf1438867b8f64c53c6e7ce4c0ad7ba1ef544d73b5c8ed7848cac0e1e775c"
+              },
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/inputs/workbench/a-cheng-unified-r1/sources/north-original.png",
+                "sha256": "5209795127a1b8210fafadc3aadf2aefb97bee370f16d464d6ffc53e87a11598"
+              },
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/inputs/workbench/a-cheng-unified-r1/sources/east-original.png",
+                "sha256": "833ca29043b7922708ad80c7e5cac939d86f8b29483da6a1750d5a5254d183ae"
+              }
+            ]
+          }
+        },
+        "SE": {
+          "path": "acheng/SE.png",
+          "sha256": "833ca29043b7922708ad80c7e5cac939d86f8b29483da6a1750d5a5254d183ae",
+          "source": {
+            "repository": "xiaoxiao-renjian",
+            "path": "art/inputs/workbench/a-cheng-unified-r1/sources/east-original.png",
+            "sha256": "833ca29043b7922708ad80c7e5cac939d86f8b29483da6a1750d5a5254d183ae"
+          }
+        },
+        "S": {
+          "path": "acheng/S.png",
+          "sha256": "0bcaf1438867b8f64c53c6e7ce4c0ad7ba1ef544d73b5c8ed7848cac0e1e775c",
+          "source": {
+            "repository": "xiaoxiao-renjian",
+            "path": "art/inputs/workbench/a-cheng-unified-r1/sources/south-original.png",
+            "sha256": "0bcaf1438867b8f64c53c6e7ce4c0ad7ba1ef544d73b5c8ed7848cac0e1e775c"
+          }
+        },
+        "SW": {
+          "path": "acheng/SW.png",
+          "sha256": "33cc673550757a60e29af6724c631e01a9aa006100fccb8b71cfc662bf30646a",
+          "source": {
+            "repository": "xiaoxiao-renjian",
+            "path": "art/inputs/workbench/a-cheng-unified-r1/sources/west-original.png",
+            "sha256": "33cc673550757a60e29af6724c631e01a9aa006100fccb8b71cfc662bf30646a"
+          }
+        },
+        "W": {
+          "path": "acheng/W.png",
+          "sha256": "1b92096bc8d13aaf9022c4f503b4eb19bb071175735dd11a869b8672ab76f4c3",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/authoring/studio-presets/acheng-extra-views.png",
+            "sha256": "6074d8897b6ccc8c9670ebf1662158a0b8e1b9a181bea067500f79f9d5bd9717",
+            "method": "Built-in ImageGen, crop without rescaling",
+            "crop_xyxy": [
+              599,
+              0,
+              1199,
+              616
+            ],
+            "direction": "W",
+            "inputs": [
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/inputs/workbench/a-cheng-unified-r1/sources/south-original.png",
+                "sha256": "0bcaf1438867b8f64c53c6e7ce4c0ad7ba1ef544d73b5c8ed7848cac0e1e775c"
+              },
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/inputs/workbench/a-cheng-unified-r1/sources/north-original.png",
+                "sha256": "5209795127a1b8210fafadc3aadf2aefb97bee370f16d464d6ffc53e87a11598"
+              },
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/inputs/workbench/a-cheng-unified-r1/sources/east-original.png",
+                "sha256": "833ca29043b7922708ad80c7e5cac939d86f8b29483da6a1750d5a5254d183ae"
+              }
+            ]
+          }
+        },
+        "NW": {
+          "path": "acheng/NW.png",
+          "sha256": "5e91ffa6a3de74b2d2bda0373814edfd40cf46f8393aa2f9e2b0a6704a2c961e",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/authoring/studio-presets/acheng-extra-views.png",
+            "sha256": "6074d8897b6ccc8c9670ebf1662158a0b8e1b9a181bea067500f79f9d5bd9717",
+            "method": "Built-in ImageGen, crop without rescaling",
+            "crop_xyxy": [
+              599,
+              616,
+              1199,
+              1312
+            ],
+            "direction": "NW",
+            "inputs": [
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/inputs/workbench/a-cheng-unified-r1/sources/south-original.png",
+                "sha256": "0bcaf1438867b8f64c53c6e7ce4c0ad7ba1ef544d73b5c8ed7848cac0e1e775c"
+              },
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/inputs/workbench/a-cheng-unified-r1/sources/north-original.png",
+                "sha256": "5209795127a1b8210fafadc3aadf2aefb97bee370f16d464d6ffc53e87a11598"
+              },
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/inputs/workbench/a-cheng-unified-r1/sources/east-original.png",
+                "sha256": "833ca29043b7922708ad80c7e5cac939d86f8b29483da6a1750d5a5254d183ae"
+              }
+            ]
+          }
+        }
+      },
+      "actions": [
+        {
+          "name": {
+            "en": "Walk",
+            "zh-CN": "行走"
+          },
+          "action": "walk",
+          "directions": [
+            "N",
+            "NE",
+            "E",
+            "SE",
+            "S",
+            "SW",
+            "W",
+            "NW"
+          ]
+        },
+        {
+          "name": {
+            "en": "Breathing idle",
+            "zh-CN": "呼吸待机"
+          },
+          "action": "idle-breathe",
+          "directions": [
+            "N",
+            "NE",
+            "E",
+            "SE",
+            "S",
+            "SW",
+            "W",
+            "NW"
+          ]
+        },
+        {
+          "name": {
+            "en": "Curious idle",
+            "zh-CN": "顾盼待机"
+          },
+          "action": "idle-look",
+          "directions": [
+            "S"
+          ]
+        },
+        {
+          "name": {
+            "en": "Short dance",
+            "zh-CN": "短舞步"
+          },
+          "action": "dance",
+          "directions": [
+            "S"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "deepseek",
+      "name": {
+        "en": "DeepSeek Whale Girl",
+        "zh-CN": "DeepSeek 大肥鱼"
+      },
+      "design": {
+        "path": "deepseek/design.png",
+        "sha256": "c7b83908212910ba3ed00ce16631bb4b3c8ed665c8698cfc803cb69e166e17a2",
+        "source": {
+          "repository": "xiaoxiao-renjian",
+          "path": "art/source/whale-girl-20261021/references/reference-02.png",
+          "sha256": "c7b83908212910ba3ed00ce16631bb4b3c8ed665c8698cfc803cb69e166e17a2"
+        }
+      },
+      "directions": {
+        "N": {
+          "path": "deepseek/N.png",
+          "sha256": "f81c15aeb927cc73373a80dca06e6da4ed798792ce5c274c824ec67828a5908a",
+          "source": {
+            "repository": "xiaoxiao-renjian",
+            "path": "art/source/whale-girl-20261021/north-redesign/north-original-v1.png",
+            "sha256": "f81c15aeb927cc73373a80dca06e6da4ed798792ce5c274c824ec67828a5908a",
+            "transform": "byte-identical 1254 px original"
+          }
+        },
+        "NE": {
+          "path": "deepseek/NE.png",
+          "sha256": "a1184a0fbf7ab7c2f81a6b69e7ed4d8d7ea9630920c3d505e3ad765167714d75",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/authoring/whale-girl/turnaround.png",
+            "sha256": "3769106ec0735094d3d0f9eb19cc877387558d2e9fef43778fe1b47cd36fed32",
+            "crop_xyxy": [
+              124,
+              671,
+              452,
+              1177
+            ],
+            "crop_size": [
+              328,
+              506
+            ],
+            "scale": 0.8853754940711462,
+            "padding_offset": [
+              65,
+              32
+            ],
+            "transform": "original sheet crop, alpha cleanup, downscale and pad; no upscale"
+          }
+        },
+        "E": {
+          "path": "deepseek/E.png",
+          "sha256": "b185180c94793414f60103c7c4db654c1c3a075dca5fd2ea361c1d5e491abee1",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/authoring/whale-girl/turnaround.png",
+            "sha256": "3769106ec0735094d3d0f9eb19cc877387558d2e9fef43778fe1b47cd36fed32",
+            "crop_xyxy": [
+              147,
+              52,
+              448,
+              543
+            ],
+            "crop_size": [
+              301,
+              491
+            ],
+            "scale": 0.9124236252545825,
+            "padding_offset": [
+              65,
+              32
+            ],
+            "transform": "original sheet crop, alpha cleanup, downscale and pad; no upscale"
+          }
+        },
+        "SE": {
+          "path": "deepseek/SE.png",
+          "sha256": "8736d7cf665efd70dbd722b0583e5a9e8b3fa0b59a5e1c755590b8f4a5bd13c8",
+          "source": {
+            "repository": "xiaoxiao-renjian",
+            "path": "art/source/whale-girl-20261021/pixel-redesign/east-pixel-concept-v5.png",
+            "sha256": "8736d7cf665efd70dbd722b0583e5a9e8b3fa0b59a5e1c755590b8f4a5bd13c8",
+            "transform": "byte-identical 1254 px original"
+          }
+        },
+        "S": {
+          "path": "deepseek/S.png",
+          "sha256": "41cb261caae81ab692f234298b22404e7f87270d0b0fcd73ecd1e4d4e2dd9fee",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/authoring/whale-girl/cardinal-depth/S-closed-1254.png",
+            "sha256": "41cb261caae81ab692f234298b22404e7f87270d0b0fcd73ecd1e4d4e2dd9fee",
+            "transform": "byte-identical 1254 px original"
+          }
+        },
+        "SW": {
+          "path": "deepseek/SW.png",
+          "sha256": "94ff1ceb8d5ebc9ff63f5ef48af5df6fa783aba616f7c4ec85921d42b7cff0ee",
+          "source": {
+            "repository": "xiaoxiao-renjian",
+            "path": "art/source/whale-girl-20261021/pixel-redesign/west-pixel-concept-v5.png",
+            "sha256": "94ff1ceb8d5ebc9ff63f5ef48af5df6fa783aba616f7c4ec85921d42b7cff0ee",
+            "transform": "byte-identical 1254 px original"
+          }
+        },
+        "W": {
+          "path": "deepseek/W.png",
+          "sha256": "083ffbbd4db74bfa7986af31ffc833665d41f2a8ec091e881d0db6921c8428b9",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/authoring/whale-girl/turnaround.png",
+            "sha256": "3769106ec0735094d3d0f9eb19cc877387558d2e9fef43778fe1b47cd36fed32",
+            "crop_xyxy": [
+              805,
+              52,
+              1105,
+              543
+            ],
+            "crop_size": [
+              300,
+              491
+            ],
+            "scale": 0.9124236252545825,
+            "padding_offset": [
+              175,
+              32
+            ],
+            "transform": "original sheet crop, alpha cleanup, downscale and pad; no upscale"
+          }
+        },
+        "NW": {
+          "path": "deepseek/NW.png",
+          "sha256": "90af933ff71c8110eef37bd2cb0be7ec548909af5b79de2090dcba7482488c7b",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/authoring/whale-girl/turnaround.png",
+            "sha256": "3769106ec0735094d3d0f9eb19cc877387558d2e9fef43778fe1b47cd36fed32",
+            "crop_xyxy": [
+              794,
+              674,
+              1128,
+              1178
+            ],
+            "crop_size": [
+              334,
+              504
+            ],
+            "scale": 0.8888888888888888,
+            "padding_offset": [
+              160,
+              32
+            ],
+            "transform": "original sheet crop, alpha cleanup, downscale and pad; no upscale"
+          }
+        }
+      },
+      "actions": [
+        {
+          "name": {
+            "en": "Walk",
+            "zh-CN": "行走"
+          },
+          "action": "walk",
+          "directions": [
+            "N",
+            "NE",
+            "E",
+            "SE",
+            "S",
+            "SW",
+            "W",
+            "NW"
+          ],
+          "seed": "2110212803"
+        },
+        {
+          "name": {
+            "en": "Tail idle",
+            "zh-CN": "摆尾待机"
+          },
+          "action": "idle-tail",
+          "directions": [
+            "N",
+            "NE",
+            "E",
+            "SE",
+            "S",
+            "SW",
+            "W",
+            "NW"
+          ],
+          "seed": "2110212820"
+        },
+        {
+          "name": {
+            "en": "Eat white rice",
+            "zh-CN": "吃白饭"
+          },
+          "action": "custom",
+          "directions": [
+            "SE",
+            "SW"
+          ],
+          "fps": 12,
+          "prompt": "她先用左手拿出白瓷碗并端稳，右手握两根木筷。右手夹起白饭送入口中，腮部随咀嚼轻轻鼓起，露出满足的笑，尾鳍随后轻摆。吞咽后放低碗筷并收好，双手回到最初的空手站姿。",
+          "overrides": {
+            "SE": {
+              "seed": "2110212806",
+              "prompt": "右手持筷的动作靠近镜头。她先用左手拿出白瓷碗并端稳，右手握两根木筷。右手夹起白饭送入口中，腮部随咀嚼轻轻鼓起，露出满足的笑，尾鳍随后轻摆。吞咽后放低碗筷并收好，双手回到最初的空手站姿。"
+            },
+            "SW": {
+              "seed": "2110212807",
+              "prompt": "左手端碗的动作靠近镜头。她先用左手拿出白瓷碗并端稳，右手握两根木筷。右手夹起白饭送入口中，腮部随咀嚼轻轻鼓起，露出满足的笑，尾鳍随后轻摆。吞咽后放低碗筷并收好，双手回到最初的空手站姿。"
+            }
+          },
+          "frames": 107,
+          "loop": false
+        },
+        {
+          "name": {
+            "en": "Wear a steel basin",
+            "zh-CN": "戴不锈钢脸盆"
+          },
+          "action": "custom",
+          "directions": [
+            "SE",
+            "SW"
+          ],
+          "fps": 15,
+          "prompt": "她屈膝，双手拿出浅口银灰不锈钢脸盆，从身前抬起，倒扣在头顶。眉眼留在盆沿下方，轻眨一次眼，尾根带动尾鳍轻摆。她再用双手把盆抬离头顶，放低并收起，回到最初的空手站姿。",
+          "overrides": {
+            "SE": {
+              "seed": "2110212808"
+            },
+            "SW": {
+              "seed": "2110212809"
+            }
+          },
+          "frames": 107,
+          "loop": false
+        },
+        {
+          "name": {
+            "en": "Short dance",
+            "zh-CN": "短舞步"
+          },
+          "action": "dance",
+          "directions": [
+            "S"
+          ]
+        }
+      ],
+      "prompt_profile": "whale-girl"
+    },
+    {
+      "id": "moon",
+      "name": {
+        "en": "Moon Charm Girl",
+        "zh-CN": "月饰少女"
+      },
+      "design": {
+        "path": "moon/design.png",
+        "sha256": "0f0624ec291a7321228b9764c06911219a8fa8a983f422ebe9188a8f64d964fa",
+        "source": {
+          "method": "Design board assembled from original views; downsample for presentation",
+          "inputs": [
+            {
+              "repository": "xiaoxiao-renjian",
+              "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-front-original.png",
+              "sha256": "10e55573b1cd654ea9bceaac502f8ee7e7708ebea2e8f6240253dfecc329daad"
+            },
+            {
+              "repository": "xiaoxiao-renjian",
+              "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-right-original.png",
+              "sha256": "cf5c83004b7baf0b4e1307b83eaf7421b1d911d333e7b7a1e7337968f667f336"
+            },
+            {
+              "repository": "xiaoxiao-renjian",
+              "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-back-original.png",
+              "sha256": "4f7dbc1d7d53dc0647c6af87e8458d36faa37b391d5424672d872c4d213ac6fe"
+            },
+            {
+              "repository": "xiaoxiao-renjian",
+              "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-left-original.png",
+              "sha256": "21a17c663fc3d32382224848135e87e49ae2f528340c692ffefa953672058af6"
+            }
+          ]
+        }
+      },
+      "directions": {
+        "N": {
+          "path": "moon/N.png",
+          "sha256": "4f7dbc1d7d53dc0647c6af87e8458d36faa37b391d5424672d872c4d213ac6fe",
+          "source": {
+            "repository": "xiaoxiao-renjian",
+            "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-back-original.png",
+            "sha256": "4f7dbc1d7d53dc0647c6af87e8458d36faa37b391d5424672d872c4d213ac6fe"
+          }
+        },
+        "NE": {
+          "path": "moon/NE.png",
+          "sha256": "dec65d0dc39288514cd3ade27f03f1a623226e0ebb745a44e1ab59fb8377190a",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/authoring/studio-presets/moon-extra-views.png",
+            "sha256": "52f7745a6ec1d27a50492ad417684ef33718a3c069d81ca10db6df478c73d92b",
+            "method": "Built-in ImageGen, crop without rescaling",
+            "crop_xyxy": [
+              0,
+              630,
+              623,
+              1261
+            ],
+            "direction": "NE",
+            "inputs": [
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-front-original.png",
+                "sha256": "10e55573b1cd654ea9bceaac502f8ee7e7708ebea2e8f6240253dfecc329daad"
+              },
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-back-original.png",
+                "sha256": "4f7dbc1d7d53dc0647c6af87e8458d36faa37b391d5424672d872c4d213ac6fe"
+              },
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-right-original.png",
+                "sha256": "cf5c83004b7baf0b4e1307b83eaf7421b1d911d333e7b7a1e7337968f667f336"
+              }
+            ]
+          }
+        },
+        "E": {
+          "path": "moon/E.png",
+          "sha256": "c2fe8526accdad8f949a3450df91daf86c3328821b66d3330f09c015f7a90595",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/authoring/studio-presets/moon-extra-views.png",
+            "sha256": "52f7745a6ec1d27a50492ad417684ef33718a3c069d81ca10db6df478c73d92b",
+            "method": "Built-in ImageGen, crop without rescaling",
+            "crop_xyxy": [
+              0,
+              0,
+              623,
+              630
+            ],
+            "direction": "E",
+            "inputs": [
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-front-original.png",
+                "sha256": "10e55573b1cd654ea9bceaac502f8ee7e7708ebea2e8f6240253dfecc329daad"
+              },
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-back-original.png",
+                "sha256": "4f7dbc1d7d53dc0647c6af87e8458d36faa37b391d5424672d872c4d213ac6fe"
+              },
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-right-original.png",
+                "sha256": "cf5c83004b7baf0b4e1307b83eaf7421b1d911d333e7b7a1e7337968f667f336"
+              }
+            ]
+          }
+        },
+        "SE": {
+          "path": "moon/SE.png",
+          "sha256": "cf5c83004b7baf0b4e1307b83eaf7421b1d911d333e7b7a1e7337968f667f336",
+          "source": {
+            "repository": "xiaoxiao-renjian",
+            "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-right-original.png",
+            "sha256": "cf5c83004b7baf0b4e1307b83eaf7421b1d911d333e7b7a1e7337968f667f336"
+          }
+        },
+        "S": {
+          "path": "moon/S.png",
+          "sha256": "10e55573b1cd654ea9bceaac502f8ee7e7708ebea2e8f6240253dfecc329daad",
+          "source": {
+            "repository": "xiaoxiao-renjian",
+            "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-front-original.png",
+            "sha256": "10e55573b1cd654ea9bceaac502f8ee7e7708ebea2e8f6240253dfecc329daad"
+          }
+        },
+        "SW": {
+          "path": "moon/SW.png",
+          "sha256": "21a17c663fc3d32382224848135e87e49ae2f528340c692ffefa953672058af6",
+          "source": {
+            "repository": "xiaoxiao-renjian",
+            "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-left-original.png",
+            "sha256": "21a17c663fc3d32382224848135e87e49ae2f528340c692ffefa953672058af6"
+          }
+        },
+        "W": {
+          "path": "moon/W.png",
+          "sha256": "85d83e25a0a047d5384eb51039b36c1a9038e8e1d4ff491be80aa310789aeda4",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/authoring/studio-presets/moon-extra-views.png",
+            "sha256": "52f7745a6ec1d27a50492ad417684ef33718a3c069d81ca10db6df478c73d92b",
+            "method": "Built-in ImageGen, crop without rescaling",
+            "crop_xyxy": [
+              623,
+              0,
+              1247,
+              630
+            ],
+            "direction": "W",
+            "inputs": [
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-front-original.png",
+                "sha256": "10e55573b1cd654ea9bceaac502f8ee7e7708ebea2e8f6240253dfecc329daad"
+              },
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-back-original.png",
+                "sha256": "4f7dbc1d7d53dc0647c6af87e8458d36faa37b391d5424672d872c4d213ac6fe"
+              },
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-right-original.png",
+                "sha256": "cf5c83004b7baf0b4e1307b83eaf7421b1d911d333e7b7a1e7337968f667f336"
+              }
+            ]
+          }
+        },
+        "NW": {
+          "path": "moon/NW.png",
+          "sha256": "5f382628493b626880ef840c28aedda00c76746f17f1669aad4bac44052dc50d",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/authoring/studio-presets/moon-extra-views.png",
+            "sha256": "52f7745a6ec1d27a50492ad417684ef33718a3c069d81ca10db6df478c73d92b",
+            "method": "Built-in ImageGen, crop without rescaling",
+            "crop_xyxy": [
+              623,
+              630,
+              1247,
+              1261
+            ],
+            "direction": "NW",
+            "inputs": [
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-front-original.png",
+                "sha256": "10e55573b1cd654ea9bceaac502f8ee7e7708ebea2e8f6240253dfecc329daad"
+              },
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-back-original.png",
+                "sha256": "4f7dbc1d7d53dc0647c6af87e8458d36faa37b391d5424672d872c4d213ac6fe"
+              },
+              {
+                "repository": "xiaoxiao-renjian",
+                "path": "art/authoring-history/workbench/legacy/.asset-workbench/skills/asset-workbench-animation-delivery/data/avatar-motion-originals-20261012-003/vgp/girl/girl-right-original.png",
+                "sha256": "cf5c83004b7baf0b4e1307b83eaf7421b1d911d333e7b7a1e7337968f667f336"
+              }
+            ]
+          }
+        }
+      },
+      "actions": [
+        {
+          "name": {
+            "en": "Walk",
+            "zh-CN": "行走"
+          },
+          "action": "walk",
+          "directions": [
+            "N",
+            "NE",
+            "E",
+            "SE",
+            "S",
+            "SW",
+            "W",
+            "NW"
+          ]
+        },
+        {
+          "name": {
+            "en": "Breathing idle",
+            "zh-CN": "呼吸待机"
+          },
+          "action": "idle-breathe",
+          "directions": [
+            "N",
+            "NE",
+            "E",
+            "SE",
+            "S",
+            "SW",
+            "W",
+            "NW"
+          ]
+        },
+        {
+          "name": {
+            "en": "Curious idle",
+            "zh-CN": "顾盼待机"
+          },
+          "action": "idle-look",
+          "directions": [
+            "S"
+          ]
+        },
+        {
+          "name": {
+            "en": "Short dance",
+            "zh-CN": "短舞步"
+          },
+          "action": "dance",
+          "directions": [
+            "S"
+          ]
+        }
+      ]
+    }
+  ]
+}

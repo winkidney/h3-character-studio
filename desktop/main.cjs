@@ -1,23 +1,23 @@
 const { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, shell } = require('electron');
 const { spawn } = require('node:child_process');
-const { createWriteStream, existsSync, mkdirSync } = require('node:fs');
+const { createWriteStream, mkdirSync } = require('node:fs');
 const path = require('node:path');
 const readline = require('node:readline');
 const { pathToFileURL } = require('node:url');
 const { preferences } = require('./preferences.cjs');
 
 const ops = new Set([
-  'state', 'project.open', 'project.new', 'project.sample', 'project.template', 'project.edit', 'project.saveTemplate',
-  'project.position', 'project.branch', 'image.import', 'image.select', 'image.master', 'image.generate', 'h3.enqueue',
-  'h3.recipe', 'source.import',
-  'pixels.enqueue', 'pixels.edge_failure', 'sprites.export', 'queue.pause', 'queue.cancel', 'queue.retry', 'native.open', 'native.resume', 'codex.status',
-  'codex.login', 'models.register', 'models.download', 'pack.install',
+  'state', 'project.open', 'project.new', 'project.sample', 'project.save', 'project.position',
+  'image.import', 'image.identity', 'image.master', 'h3.enqueueNodes', 'h3.recipe', 'h3.details', 'source.import',
+  'pixels.enqueue', 'pixels.edge_failure', 'sprites.export', 'queue.pause', 'queue.cancel', 'queue.retry',
+  'native.open', 'native.resume', 'models.register', 'models.download', 'pack.install',
 ]);
 
 protocol.registerSchemesAsPrivileged([{scheme: 'studio-asset', privileges: {standard: true, secure: true}}]);
 app.setName('H3 Character Studio');
 let win, worker, prefs, exitFlow;
 let readyToQuit = false;
+let pendingEdits = null;
 let next = 0;
 const pending = new Map();
 
@@ -37,9 +37,8 @@ function launchWorker() {
   const home = path.join(app.getPath('userData'), 'workshop');
   mkdirSync(home, {recursive: true});
   const args = ['-s', '-B', '-u', '-m', 'h3_character_studio.studio.worker', '--owned-process-tree', '--home', home,
-    '--sample', app.isPackaged ? path.join(bundle, 'sample') : path.join(repo, 'examples', 'desktop')];
-  const codex = path.join(bundle, 'codex', windows ? 'codex.exe' : 'codex');
-  if (app.isPackaged && existsSync(codex)) args.push('--codex', codex);
+    '--sample', app.isPackaged ? path.join(bundle, 'sample') : path.join(repo, 'examples', 'desktop'),
+    '--presets', app.isPackaged ? path.join(bundle, 'presets') : path.join(repo, 'examples', 'presets')];
   if (app.isPackaged) args.push('--runtime-pin', path.join(bundle, 'runtime-pin.txt'));
   if (!app.isPackaged && process.env.H3_STUDIO_DEV_RUNTIME) args.push('--dev-runtime', process.env.H3_STUDIO_DEV_RUNTIME);
   const env = {...process.env, PYTHONPATH: app.isPackaged ? path.join(bundle, 'source') : path.join(repo, 'src'),
@@ -145,6 +144,20 @@ async function stopWorker(unresponsive, confirmed) {
 function requestExit() {
   if (exitFlow) return;
   exitFlow = (async () => {
+    if (pendingEdits && win && !win.isDestroyed() && !win.webContents.isCrashed()) {
+      const choice = await confirmEdits();
+      if (choice === 'cancel') return;
+      if (choice === 'save') {
+        try {
+          await call('project.save', pendingEdits, 10_000);
+          pendingEdits = null;
+          win.webContents.send('studio:saved-on-close');
+        } catch {
+          await dialog.showMessageBox(win, {type:'error', message:prefs.text('error.saveBeforeClose')});
+          return;
+        }
+      }
+    }
     const activity = await call('shutdown.prepare', {}, 1900).catch(() => ({busy: Boolean(alive()), unresponsive:true}));
     let confirmed = false;
     if (activity.busy && win && !win.isDestroyed()) {
@@ -172,6 +185,15 @@ function requestExit() {
   }).finally(() => {exitFlow = undefined;});
 }
 
+async function confirmEdits() {
+  const {response} = await dialog.showMessageBox(win, {
+    type:'question', title:'H3 Character Studio', message:prefs.text('edit.unsavedQuestion'),
+    buttons:[prefs.text('edit.save'), prefs.text('edit.discard'), prefs.text('edit.cancel')],
+    defaultId:0, cancelId:2, noLink:true,
+  });
+  return ['save','discard','cancel'][response] ?? 'cancel';
+}
+
 function checkSender(event) {
   if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) {
     throw new Error('Invalid Studio window');
@@ -186,8 +208,10 @@ function startApp() {
   protocol.handle('studio-asset', async request => {
     try {
       const url = new URL(request.url);
-      if (url.host !== 'project' || request.method !== 'GET') return new Response(null, {status: 403});
-      const file = await call('asset.path', {project: url.searchParams.get('id'), path: url.searchParams.get('path')});
+      if (request.method !== 'GET' || url.pathname !== '/preview' || !['project','preset'].includes(url.host)) return new Response(null, {status: 403});
+      const id = url.searchParams.get('id');
+      const file = url.host === 'project' ? await call('asset.path', {project:id, path:url.searchParams.get('path')}) :
+        await call('preset.asset', {id, role:url.searchParams.get('role')});
       return await net.fetch(pathToFileURL(file).href);
     } catch {
       return new Response(null, {status: 404});
@@ -198,10 +222,9 @@ function startApp() {
     if (!ops.has(method) || !args || typeof args !== 'object') throw new Error('Invalid Studio request');
     try {
       const result = await call(method, args);
-      if (method === 'native.open' || method === 'codex.login') {
+      if (method === 'native.open') {
         const url = new URL(result);
-        const permitted = method === 'native.open' ? url.protocol === 'http:' && url.hostname === '127.0.0.1' && !!url.port :
-          url.protocol === 'https:' && ['auth.openai.com', 'chatgpt.com', 'auth0.openai.com'].includes(url.hostname);
+        const permitted = url.protocol === 'http:' && url.hostname === '127.0.0.1' && !!url.port;
         if (!permitted || url.username || url.password) throw new Error('Unexpected external URL');
         if (!exitFlow) await shell.openExternal(url.href);
         return {ok: true, result: !exitFlow};
@@ -210,6 +233,15 @@ function startApp() {
     } catch (error) {
       return {ok: false, issue: error.issue ?? {key: 'error.operation', detail: error.message}};
     }
+  });
+  ipcMain.handle('studio:confirm-edits', async event => {
+    checkSender(event);
+    return exitFlow ? 'cancel' : confirmEdits();
+  });
+  ipcMain.on('studio:pending-edits', (event, draft) => {
+    if (!win || event.senderFrame !== win.webContents.mainFrame || event.sender !== win.webContents) return;
+    if (draft === null || (draft && typeof draft === 'object' && typeof draft.project === 'string' &&
+        JSON.stringify(draft).length < 2 * 1024**2)) pendingEdits = draft;
   });
   ipcMain.handle('studio:preferences', (event, change) => {
     checkSender(event);

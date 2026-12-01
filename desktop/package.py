@@ -19,14 +19,7 @@ from h3_character_studio.workflow import COMFY_REVISION, NODE_REVISION
 
 VERSION = "v0.2.0-rc.1"
 PYTHON_VERSION = "3.12.12"
-CODEX_TAG = "rust-v0.170.0"
 PACK_LIMIT = 1536 * 1024**2
-CODEX = {
-    "linux": ("codex-x86_64-unknown-linux-musl.tar.gz", 119025052,
-              "d054916ccd28a53820376b8d2f7c875184ca8f40fcd44bbabeb8ee240ce247f5"),
-    "windows": ("codex-x86_64-pc-windows-msvc.exe.tar.gz", 130748680,
-                "f32cad4e92e17f5ba1a4836f0bacca3950457cb204a4274dcb75fec99fbd82cd"),
-}
 OS = "windows" if sys.platform == "win32" else "linux"
 
 
@@ -75,40 +68,6 @@ def python_tree(dest, seed, uv, lock, *, cache=None, gpu=False):
         raise ValueError("Python seed is not relocatable")
 
 
-def codex_bundle(target, scratch):
-    asset, size, expected = CODEX[OS]
-    archive = scratch / asset
-    if not archive.exists():
-        partial = archive.with_suffix(".part")
-        with urllib.request.urlopen(f"https://github.com/openai/codex/releases/download/{CODEX_TAG}/{asset}", timeout=120) as source, partial.open("wb") as stream:
-            shutil.copyfileobj(source, stream, 4 * 1024**2)
-        if partial.stat().st_size != size or sha256(partial) != expected:
-            raise ValueError("Codex official asset digest is incorrect")
-        partial.replace(archive)
-    if archive.stat().st_size != size or sha256(archive) != expected:
-        raise ValueError("Cached Codex archive does not match its official SHA-256")
-    target.mkdir(parents=True)
-    with tarfile.open(archive, "r:gz") as tar:
-        executable = next((item for item in tar if item.isfile() and Path(item.name).name.startswith("codex-")), None)
-        if not executable:
-            raise ValueError("Expected official Codex binary in the archive")
-        name = target / ("codex.exe" if OS == "windows" else "codex")
-        with tar.extractfile(executable) as binary, name.open("wb") as stream:
-            shutil.copyfileobj(binary, stream)
-        name.chmod(0o755)
-    version = subprocess.check_output([name, "--version"], text=True).strip()
-    if version != "codex-cli 0.170.0":
-        raise ValueError("Packaged Codex CLI is not the pinned version")
-    for license in ("LICENSE", "NOTICE"):
-        url = f"https://raw.githubusercontent.com/openai/codex/{CODEX_TAG}/{license}"
-        try:
-            with urllib.request.urlopen(url, timeout=30) as response:
-                (target / license).write_bytes(response.read(64 * 1024))
-        except urllib.error.HTTPError as error:
-            if license != "NOTICE" or error.code != 404:
-                raise
-
-
 def snapshot(dest, repo_url, revision, local, scratch):
     if local:
         source = local
@@ -152,10 +111,10 @@ def make_desktop(args, stage, scratch, seed):
     python_tree(stage / "python", seed, args.uv, HERE / "locks/cpu.txt")
     shutil.copytree(REPO / "src/h3_character_studio", stage / "source/h3_character_studio", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     shutil.copytree(REPO / "examples/desktop", stage / "sample")
+    shutil.copytree(REPO / "examples/presets", stage / "presets")
     shutil.copytree(REPO / "third_party", stage / "licenses")
     for file in ("LICENSE", "THIRD_PARTY.md"):
         shutil.copyfile(REPO / file, stage / "licenses" / file)
-    codex_bundle(stage / "codex", scratch)
     if args.runtime_manifest:
         (stage / "runtime-pin.txt").write_text(sha256(args.runtime_manifest) + "\n", encoding="utf-8")
 

@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw
 import numpy as np
 
 from h3_character_studio import core, workflow
-from h3_character_studio.studio import codex, install, pixels, project, runtime
+from h3_character_studio.studio import install, pixels, project, runtime
 
 
 def fixture(target, x):
@@ -99,7 +99,7 @@ class ProjectTests(unittest.TestCase):
         self.p.recover()
         self.assertEqual(self.p.job(a)["state"], "reconcile")
         self.assertEqual(self.p.job(a)["spec"]["seed"], "18446744073709551615")
-        self.assertEqual(self.p.job(b)["state"], "interrupted")
+        self.assertEqual(self.p.job(b)["state"], "cancelled")  # retired image job
         self.assertEqual(self.p.job(c)["state"], "cancelled")
         self.assertEqual(self.p.next_job()["id"], a)
         self.assertIsNone(self.p.next_job())
@@ -229,20 +229,6 @@ class InstallTests(unittest.TestCase):
 
 
 class ProviderTests(unittest.TestCase):
-    def test_codex_accepts_completed_inline_png_not_arbitrary_path(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            out = root / "image.png"
-            p = root / "elsewhere.png"
-            fixture(p, 101)
-            event = dict(id="a", type="imageGeneration", status="inProgress", savedPath=str(p))
-            self.assertIsNone(codex.save_image(event, root / "generated", out))
-            event["status"] = "completed"
-            with self.assertRaisesRegex(ValueError, "accessible PNG"):
-                codex.save_image(event, root / "generated", out)
-            event["result"] = base64.b64encode(p.read_bytes()).decode()
-            record = codex.save_image(event, root / "generated", out)
-            self.assertEqual(record["sha256"], core.digest(p))
 
     def test_h3_unknown_recovers_without_second_post(self):
         with tempfile.TemporaryDirectory() as temp:

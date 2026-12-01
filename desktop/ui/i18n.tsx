@@ -33,6 +33,7 @@ export function templateTitle(t: Translator, template: Template, builtIn: boolea
 }
 
 export function jobTitle(t: Translator, job: Job) {
+  if (job.name && job.direction) return `${job.name} · ${job.direction}`;
   if (job.kind === 'h3' && job.action && job.direction) return `${t(`motion.${job.action}`)} · ${job.direction}`;
   if (job.kind === 'image') return job.direction ? t('masters.candidate', {direction: job.direction}) : t('design.conceptCandidate');
   return job.label;
@@ -46,6 +47,7 @@ export function imageTitle(t: Translator, image: Image) {
 }
 
 export function clipTitle(t: Translator, label: string, source?: Source) {
-  if(source?.provenance.action) return `${t(`motion.${source.provenance.action}`)} · ${source.direction}`;
+  if(source?.provenance.name) return `${source.provenance.name} · ${source.direction}`;
+  if(source?.provenance.action && knownMessage(`motion.${source.provenance.action}`)) return `${t(`motion.${source.provenance.action}`)} · ${source.direction}`;
   return label;
 }

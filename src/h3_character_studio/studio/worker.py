@@ -14,25 +14,24 @@ import time
 import traceback
 
 from .. import core, generation, workflow
-from . import edge_worker, install, motion, pixels, project, runtime
+from . import edge_worker, install, motion, pixels, presets, project, runtime
 from .aw import chroma, dark_edges
-from .codex import Codex
 from .messages import Notice, Progress
 from .process_tree import OwnedTree
 
 
-BACKGROUND_READS = {"state", "asset.path", "project.position", "pixels.edge_failure"}
+BACKGROUND_READS = {"state", "asset.path", "preset.asset", "project.position", "pixels.edge_failure", "h3.details"}
 
 
 class Studio:
-    def __init__(self, home, sample, codex=None, development=None, manifest_sha256=None):
+    def __init__(self, home, sample, development=None, manifest_sha256=None, preset_folder=None):
         self.home, self.sample = Path(home).resolve(), Path(sample).resolve()
         self.home.mkdir(parents=True, exist_ok=True)
         self.models = install.Models(self.home)
         self.pack = install.RuntimePack(self.home, manifest_sha256)
         self.runtime = runtime.Runtime(self.home, Path(__file__).resolve().parents[2], self.models, self.pack,
                                        development=development)
-        self.codex = Codex(self.home / "codex", codex)
+        self.presets = presets.Catalog(preset_folder or self.sample.parent / "presets")
         self.lock = threading.RLock()
         self.gpu = threading.RLock()
         self.setup_lock = threading.Lock()
@@ -63,13 +62,100 @@ class Studio:
             project_store = self.opened.get(str(candidate))
             if create or project_store is None:
                 project_store = project.Project(candidate, create=create, name=name, locale=locale)
-                project_store.recover()
+                try:
+                    project_store.recover()
+                    self.initialize_actions(project_store, locale)
+                except Exception:
+                    project_store.close()
+                    raise
                 self.opened[str(candidate)] = project_store
             self.active = project_store
             self.recent = [str(candidate), *(p for p in self.recent if p != str(candidate))][:12]
             core.write_json(self.recent_file, self.recent)
         self.wake.set()
         return project_store
+
+    @staticmethod
+    def initialize_actions(p, locale):
+        if p.get("action_nodes") is not None:
+            return
+        labels = {"walk": "行走", "idle-breathe": "呼吸待机", "idle-look": "顾盼待机",
+                  "idle-tail": "摆尾待机", "dance": "短舞步"}
+        nodes = []
+        for row in p.get("branches") or [{"id": project.uid(), "action": action, "direction": "S"}
+                                         for action in ("walk", "idle-breathe")]:
+            kind, direction = row["action"], row["direction"]
+            name = labels.get(kind, "自定义动作") if locale == "zh-CN" else runtime.ACTIONS[kind]
+            overrides = {direction: {"view_id": row["view_id"]}} if row.get("view_id") else {}
+            nodes.append(motion.node(p, dict(id=row["id"], name=name, common=row,
+                                             directions=[direction], overrides=overrides)))
+        p.set("action_nodes", nodes)
+
+    def new_preset(self, root, key, locale):
+        candidate = Path(root).resolve(strict=True)
+        entry = self.presets.entry(key)
+        name = entry["name"].get(locale, entry["name"]["en"])
+        with self.lock:
+            if not candidate.is_dir() or any(candidate.iterdir()):
+                raise Notice("error.emptyFolder", "Choose an empty folder for a new Studio project")
+            # Publish the project marker only once all nine images and actions are ready.
+            with tempfile.TemporaryDirectory(prefix=".studio-create-", dir=candidate) as temp:
+                stage = Path(temp) / "project"
+                stage.mkdir()
+                p = project.Project(stage, create=True, name=name, locale=locale)
+                try:
+                    self.presets.populate(p, key, locale)
+                finally:
+                    p.close()
+                assets = candidate / "assets"
+                (stage / "assets").rename(assets)
+                try:
+                    (stage / "studio.sqlite").rename(candidate / "studio.sqlite")
+                except OSError:
+                    assets.rename(stage / "assets")
+                    raise
+            return self.open(candidate, locale=locale)
+
+    @staticmethod
+    def workspace(p, args):
+        name = args.get("name")
+        nodes = args.get("action_nodes")
+        pixel = args.get("pixel_draft", {})
+        if not isinstance(name, str) or not (0 < len(name.strip()) <= 120):
+            raise Notice("error.projectName", "Give the project a name of at most 120 characters")
+        if not isinstance(nodes, list) or len(nodes) > 32:
+            raise ValueError("Use at most 32 action nodes")
+        actions = [motion.node(p, row) for row in nodes]
+        if len({row["id"] for row in actions}) != len(actions):
+            raise ValueError("Action node identities must be distinct")
+        if not isinstance(pixel, dict) or len(json.dumps(pixel)) > 256 * 1024:
+            raise ValueError("Invalid pixel workspace draft")
+        return {"name": name.strip(), "action_nodes": actions, "pixel_draft": pixel}
+
+    def queue_nodes(self, p, args):
+        workspace = self.workspace(p, args["workspace"])
+        selections = args.get("actions")
+        if not isinstance(selections, list) or not selections:
+            raise ValueError("Select an action to generate")
+        action_by_id = {row["id"]: row for row in workspace["action_nodes"]}
+        takes, seen = [], set()
+        for selection in selections:
+            row = action_by_id.get(selection.get("id"))
+            if row is None or row["id"] in seen:
+                raise ValueError("Choose distinct actions in this project")
+            seen.add(row["id"])
+            directions = selection.get("directions", row["directions"])
+            if (not isinstance(directions, list) or not directions or len(set(directions)) != len(directions)
+                    or set(directions) - set(row["directions"])):
+                raise ValueError("Choose a selected direction from the action")
+            takes.extend(motion.compile_node(p, {**row, "directions": directions}))
+        if len(takes) > 32:
+            raise ValueError("Generate at most 32 clips at once")
+        self.runtime.layout()
+        self.models.paths()
+        p.enqueue([("h3", row, None) for row in takes], workspace=workspace)
+        self.wake.set()
+        return self.current()
 
     def open_sample(self):
         meta = install.read_json(self.sample / "sample.json")
@@ -169,7 +255,7 @@ class Studio:
             if job:
                 job["progress"] = progress[1].message()
         return dict(project=snapshot, recent=self.recent,
-                    templates=project.TEMPLATES, directions=runtime.DIRECTIONS,
+                    presets=self.presets.choices(), directions=runtime.DIRECTIONS,
                     actions=runtime.ACTIONS,
                     h3_options=dict(defaults=motion.draft(dict(action="walk", direction="S")),
                                     canvas=runtime.CANVAS_SIZES, frames=runtime.FRAME_COUNTS,
@@ -180,27 +266,12 @@ class Studio:
                                    "dark_edge_repair": dark_edges.CONTROLS},
                     pack={"ready": bool(self.runtime.development or self.pack.ready()), "platform": install.platform_id()},
                     models=self.models.inspect(), setup_progress=self.setup_progress,
-                    codex_version="0.170.0", native_active=self.runtime.native_active(),
+                    native_active=self.runtime.native_active(),
                     legacy_shutdown_failed=self.runtime.legacy_shutdown_failed())
 
     def attach_reference(self, p, asset):
         with p.lock:
             p.set("references", p.get("references") + [asset["id"]])
-
-    def image_prompt(self, p, kind, letter):
-        d = p.get("draft")
-        refs = [p.artifact(a, "image") for a in p.get("references")][:3]
-        if kind == "direction":
-            if letter not in runtime.DIRECTIONS or not p.get("selected"):
-                raise ValueError("Choose a design and direction first")
-            refs = [p.artifact(p.get("selected"), "image"), *refs[:2]]
-            who = ("Rotate the exact attached character to a fixed " + runtime.DIRECTIONS[letter] + ". "
-                   "Keep proportions, face, colors, outfit and the anatomical side of asymmetric accessories.")
-        else:
-            who = "Create one new game character in a downward-facing, full-body standing pose."
-        return (who + " Use a fixed mildly elevated orthographic camera. Show the whole figure with generous margins. "
-                "One PNG with genuine transparent background. No floor, contact shadow, text or panels.\n"
-                + "\n".join(f"{key}: {d.get(key, '')}" for key in sorted(project.DRAFT_FIELDS)), refs)
 
     def native(self, p, job_id):
         if not self.gpu.acquire(blocking=False):
@@ -216,7 +287,12 @@ class Studio:
             graph = install.read_json(existing)
             state = self.runtime.ensure(cancelled=self.stop.is_set)
             native_id = "native-" + project.uid()
-            image = generation.upload(state["url"], core.contained(attempt, "master.png"), native_id + ".png")
+            receipt = install.read_json(attempt / "job.json")
+            name = "direction-input.png" if receipt.get("direction_input_sha256") else "master.png"
+            local = core.contained(attempt, name)
+            if core.digest(local) != (receipt.get("direction_input_sha256") or receipt["master_sha256"]):
+                raise ValueError("Frozen H3 direction input has changed")
+            image = generation.upload(state["url"], local, native_id + ".png")
             graph["1"]["inputs"]["image"] = image
             identity = job["spec"].get("identity_reference")
             if identity:
@@ -247,21 +323,23 @@ class Studio:
         if method in ("project.open", "project.new", "project.sample"):
             if method == "project.sample":
                 self.open_sample()
+            elif method == "project.new" and args.get("preset"):
+                self.new_preset(args["path"], args["preset"], args.get("locale", "en"))
             else:
                 locale = args.get("locale", "en")
                 self.open(args["path"], create=method == "project.new", locale=locale,
                           name=args.get("name", "未命名角色" if locale == "zh-CN" else "Untitled character"))
             return self.current()
+        if method == "preset.asset":
+            return str(self.presets.asset(args["id"], args["role"])[0])
         if method == "asset.path":
             with self.lock:
-                p = next((p for p in self.opened.values() if p.get("id") == args["project"]), None)
+                p = self.active
+                if not p or p.get("id") != args["project"]:
+                    p = next((p for p in self.opened.values() if p.get("id") == args["project"]), None)
             if not p:
                 raise ValueError("Project preview is not open")
             return p.asset_path(args["path"])
-        if method == "codex.status":
-            return self.codex.status()
-        if method == "codex.login":
-            return self.codex.login()
         if method in ("models.register", "models.download", "pack.install"):
             if not self.setup_lock.acquire(blocking=False):
                 raise Notice("error.setupBusy", "A setup operation is already running")
@@ -283,7 +361,11 @@ class Studio:
             return self.current()
         if not p or p.get("id") != args.get("project"):
             raise Notice("error.projectRequired", "Open a Studio project first, or refresh the active project")
-        if method == "project.template":
+        if method == "project.save":
+            p.save_workspace(self.workspace(p, args))
+        elif method == "h3.enqueueNodes":
+            return self.queue_nodes(p, args)
+        elif method == "project.template":
             choices = [*project.built_in_templates(args.get("locale")), *p.get("saved_templates")]
             template = next((t for t in choices if t["id"] == args["id"]), None)
             if template is None:
@@ -304,11 +386,16 @@ class Studio:
         elif method == "project.position":
             id = args["id"]
             x, y = args["x"], args["y"]
-            valid = {"design", "masters", "actions", "pixel", "export", *(branch["id"] for branch in p.get("branches"))}
-            if id not in valid or not (-10000 < x < 10000 and -10000 < y < 10000):
+            if id not in {"design", "masters", "actions", "pixel", "export"}:
+                project.assert_id(id)
+            if not (-10000 < x < 10000 and -10000 < y < 10000):
                 raise ValueError("Invalid canvas position")
             with p.lock:
-                p.set("positions", {**p.get("positions"), id: {"x": x, "y": y}})
+                positions = p.get("positions")
+                if id not in positions and len(positions) >= 80:
+                    keep = {"design", "masters", "actions", "pixel", "export", *(row["id"] for row in p.get("action_nodes"))}
+                    positions = {key: value for key, value in positions.items() if key in keep}
+                p.set("positions", {**positions, id: {"x": x, "y": y}})
             return None
         elif method == "project.branch":
             branch_id = args.get("id")
@@ -343,29 +430,42 @@ class Studio:
             image = p.import_png(args["path"])
             if role == "reference":
                 self.attach_reference(p, image)
+            elif role == "identity":
+                p.set("identity", image["id"])
             elif role == "master":
                 if args["direction"] not in runtime.DIRECTIONS:
                     raise ValueError("Choose a master direction")
                 p.accept_master(image["id"], args["direction"])
         elif method == "image.select":
             p.select_design(args["id"])
+        elif method == "image.identity":
+            if args.get("id"):
+                p.artifact(args["id"], "image")
+            p.set("identity", args.get("id") or None)
         elif method == "image.master":
             if args["direction"] not in runtime.DIRECTIONS:
                 raise ValueError("Choose a master direction")
             p.accept_master(args["id"], args["direction"])
-        elif method == "image.generate":
-            kind = args.get("kind", "concept")
-            letters = args.get("directions", []) if kind == "direction" else [None]
-            if not letters or len(letters) > 8 or len(letters) != len(set(letters)):
-                raise ValueError("Choose distinct image directions")
-            if not self.codex.status()["signed_in"]:
-                raise Notice("error.codexSignIn", "Sign in to Codex in Settings first")
-            jobs = []
-            for letter in letters:
-                asked, refs = self.image_prompt(p, kind, letter)
-                jobs.append(("image", dict(label=f"{letter} master candidate" if letter else "Concept candidate",
-                            direction=letter, prompt=asked, refs=refs, design=refs[0]["id"] if letter else None), None))
-            p.enqueue(jobs)
+        elif method == "h3.details":
+            task = p.job(args["job"])
+            if task["kind"] != "h3":
+                raise ValueError("Choose an H3 motion task")
+            attempt = p.owned("runs", task["id"])
+            prompt = task["spec"].get("final_prompt")
+            direction_input = None
+            receipt = attempt / "job.json"
+            if receipt.is_file():
+                receipt = install.read_json(receipt)
+                prompt_path = attempt / "prompt.txt"
+                if not prompt_path.is_file() or core.digest(prompt_path) != receipt["prompt_sha256"]:
+                    raise ValueError("The recorded H3 prompt has changed")
+                prompt = prompt_path.read_bytes().decode("utf-8")
+                if "direction_input_sha256" in receipt:
+                    path = attempt / "direction-input.png"
+                    if core.digest(path) != receipt["direction_input_sha256"]:
+                        raise ValueError("The recorded H3 canvas has changed")
+                    direction_input = {"path": pixels.relative(p.root, path), "sha256": receipt["direction_input_sha256"]}
+            return {"spec": task["spec"], "prompt": prompt, "detail": task["detail"], "direction_input": direction_input}
         elif method == "h3.recipe":
             if bool(args.get("job")) == bool(args.get("source")):
                 raise ValueError("Choose one H3 task or bundled sample")
@@ -392,7 +492,7 @@ class Studio:
                     raise ValueError("Choose distinct actions and directions")
                 seen.add(key)
                 if spec["auto_pixels"]:
-                    spec["pixel_options"] = pixels.freeze_options({"mode": "toonout"}, {}, new_job=True)
+                    spec["pixel_options"] = pixels.freeze_options({"mode": "toonout"}, {"loop": spec.get("loop", True)}, new_job=True)
                 specs.append(("h3", spec, None))
             self.runtime.layout()
             self.models.paths()
@@ -425,7 +525,7 @@ class Studio:
                 (target / "workflow.json").write_bytes(work.read_bytes())
                 if core.digest(target / "workflow.json") != origin["workflow_sha256"]:
                     raise ValueError("ComfyUI graph changed during import")
-            p.put("source", source, entry)
+            return {"source": p.put("source", source, entry)["id"]}
         elif method == "pixels.enqueue":
             source = p.artifact(args["source"], "source")
             options = pixels.freeze_options(source, args.get("options", {}), new_job=True)
@@ -437,13 +537,15 @@ class Studio:
                 return None
             return pixels.edge_failure(p.owned("runs", job["id"]), job["spec"].get("options", {}))
         elif method == "sprites.export":
-            return p.export(args["folder"], args["ids"])
+            return p.export(args["folder"], args["ids"], args.get("sizes", (128, 256)))
         elif method == "queue.pause":
             p.set("paused", args["paused"] is True)
         elif method == "queue.cancel":
             p.cancel(p.job(args["id"])["id"])
         elif method == "queue.retry":
             job = p.job(args["id"])
+            if job["kind"] == "image":
+                raise ValueError("Image generation is no longer available")
             if job["state"] == "unknown" and job["kind"] == "h3":
                 p.update(job["id"], "reconcile")
             elif job["state"] in ("failed", "interrupted", "cancelled"):
@@ -469,7 +571,8 @@ class Studio:
         recipe = {"source": [f["sha256"] for f in source["frames"]], "background": origin.get("background", "auto"),
                   "master": master["sha256"], "model": model["sha256"],
                   "max_edge_fit_error": max_edge_fit_error,
-                  "core": core.digest(workflow.DATA / "desktop-pixel-source.json")}
+                  # Export-only changes do not invalidate a compatible foreground cache.
+                  "core": install.read_json(workflow.DATA / "desktop-pixel-source.json")["matte_cache_revision"]}
         fingerprint = hashlib.sha256(json.dumps(recipe, sort_keys=True).encode()).hexdigest()
         legacy_key, key = "recovery-" + fingerprint, "recovery-masks-" + fingerprint
         for candidate in (key, legacy_key):
@@ -554,15 +657,6 @@ class Studio:
         def progress(update):
             self.job_progress = (id, update)
             p.progress(id, update.detail)
-        if kind == "image":
-            receipt = self.codex.generate(spec["prompt"], pixels.verified(p.root, spec["refs"]), attempt,
-                                          cancelled=cancelled, send_gate=send_gate)
-            result = []
-            for row in receipt["images"]:
-                result.append(p.import_png(attempt / row["path"], name=spec["label"],
-                    provenance={**row, "provider": receipt["backend"], "direction": spec["direction"],
-                                "design": spec.get("design"), "job": id}))
-            return {"images": [item["id"] for item in result]}
         if kind == "h3":
             with self.gpu:
                 source = runtime.h3(self.runtime, p.root, attempt, spec, cancelled=cancelled, progress=progress,
@@ -664,12 +758,11 @@ class Studio:
             self.admission.notify_all()
         self.wake.set()
         self.scheduler.join(timeout=1)
-        for cleanup in (self.codex.shutdown, lambda: self.runtime.close(studio_exit=True, legacy_confirmed=legacy_confirmed)):
-            try:
-                if cleanup() is False:
-                    print("A legacy ComfyUI instance did not accept shutdown", file=sys.stderr)
-            except Exception:
-                traceback.print_exc(file=sys.stderr)
+        try:
+            if self.runtime.close(studio_exit=True, legacy_confirmed=legacy_confirmed) is False:
+                print("A legacy ComfyUI instance did not accept shutdown", file=sys.stderr)
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
         self.scheduler.join(timeout=1)
         # In the desktop worker, dispatch threads can still be reading a
         # project after stop was set. Drain them before releasing SQLite.
@@ -688,7 +781,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--home", required=True)
     parser.add_argument("--sample", required=True)
-    parser.add_argument("--codex")
+    parser.add_argument("--presets", type=Path)
     parser.add_argument("--runtime-pin", type=Path)
     parser.add_argument("--dev-runtime", type=Path)
     parser.add_argument("--owned-process-tree", action="store_true")
@@ -699,7 +792,7 @@ def main():
         info = install.read_json(args.dev_runtime)
         dev = runtime.Layout(*[Path(info[key]).resolve(strict=True) for key in ("python", "comfy", "birefnet")])
     pin = args.runtime_pin.read_text(encoding="utf-8").strip() if args.runtime_pin and args.runtime_pin.is_file() else None
-    app = Studio(args.home, args.sample, args.codex, dev, pin)
+    app = Studio(args.home, args.sample, development=dev, manifest_sha256=pin, preset_folder=args.presets)
     writing = threading.Lock()
 
     def reply(message, **body):

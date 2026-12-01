@@ -401,6 +401,8 @@ def action_settings(data):
 
 
 def generation_prompt(spec, background):
+    if "final_prompt" in spec:
+        return spec["final_prompt"]
     mode = spec.get("prompt_mode", "studio")
     if mode == "verbatim":
         prompt = spec["prompt"]
@@ -416,9 +418,10 @@ def generation_prompt(spec, background):
                                  notes=spec["prompt"], whale=spec.get("prompt_profile") == "whale-girl")
 
 
-def safe_background(master):
+def safe_background(master, *, prefer_green=False):
     palette = chroma.master_colors(master)
-    for color, rgb in (("#ff00ff", [255, 0, 255]), ("#00ff00", [0, 255, 0])):
+    choices = (("#ff00ff", [255, 0, 255]), ("#00ff00", [0, 255, 0]))
+    for color, rgb in reversed(choices) if prefer_green else choices:
         try:
             chroma.validate_palette(palette, rgb)
             # The final contamination check is more sensitive than the basic
@@ -499,7 +502,15 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: Fal
             raise ValueError("Frozen H3 generation reference has changed")
         core.replace_bytes(attempt / "prompt.txt", prompt.encode("utf-8"))
         core.replace_bytes(attempt / "master.png", frozen)
-        image = generation.upload(service["url"], attempt / "master.png", run_id + ".png")
+        upload = attempt / "master.png"
+        layout = spec.get("reference_layout")
+        if layout:
+            from ..reference import frame_motion_reference
+            with read_png(upload) as original:
+                fitted = frame_motion_reference(original, tuple(layout["source_bounds"]), layout)
+            upload = attempt / "direction-input.png"
+            core.replace_bytes(upload, core.canonical_png(fitted))
+        image = generation.upload(service["url"], upload, run_id + ".png")
         identity = spec.get("identity_reference")
         identity_image = None
         if identity:
@@ -535,6 +546,9 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: Fal
                      graph_sha256=core.digest(attempt / "workflow.api.json"))
         if identity:
             state["identity_reference_sha256"] = identity["sha256"]
+        if layout:
+            state["direction_input_sha256"] = core.digest(upload)
+            state["reference_layout"] = layout
         core.write_json(job, state)
         if cancelled():
             raise InterruptedError("H3 generation cancelled before submission")
@@ -586,6 +600,7 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: Fal
                         expected=[row["sha256"] for row in manifest["frames"]], provenance=dict(provider="minimax-h3",
                         master=spec["master"], generation_reference_sha256=state["master_sha256"],
                         background=state["background"], prompt_id=state.get("prompt_id"), action=spec["action"],
+                        **{key: spec[key] for key in ("action_id", "name", "loop") if key in spec},
                         workflow=relative(root, attempt / "workflow.json"), api_graph_sha256=state["graph_sha256"],
                         **({"identity_reference_sha256": state["identity_reference_sha256"]}
                            if "identity_reference_sha256" in state else {})))

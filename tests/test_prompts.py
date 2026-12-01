@@ -63,7 +63,7 @@ class StructuredPromptsTest(unittest.TestCase):
         text = runtime.generation_prompt(dict(action="walk", direction="S", prompt=custom,
                         identity_reference={"path": "identity.png"}, settings=runtime.action_settings({})), "#00ff00")
         self.assertIn(custom, text)
-        self.assertIn("完成下文描述的动作", text)
+        self.assertIn("在固定镜头中站稳后整理原有发饰，再放下手。", text)
         self.assertNotIn(prompts.action_description("walk", "S"), text)
         self.assertEqual(fields(text), REFERENCE_FIELDS)
         exact = "  Existing take.\r\n原样保存。\n"

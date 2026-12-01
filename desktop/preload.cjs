@@ -4,6 +4,13 @@ contextBridge.exposeInMainWorld('studio', Object.freeze({
   call: (method, params = {}) => ipcRenderer.invoke('studio:read', method, params),
   choose: kind => ipcRenderer.invoke('studio:choose', kind),
   preferences: change => ipcRenderer.invoke('studio:preferences', change),
+  confirmEdits: () => ipcRenderer.invoke('studio:confirm-edits'),
+  pendingEdits: draft => ipcRenderer.send('studio:pending-edits', draft),
+  onSavedOnClose: callback => {
+    const listener = () => callback();
+    ipcRenderer.on('studio:saved-on-close', listener);
+    return () => ipcRenderer.removeListener('studio:saved-on-close', listener);
+  },
   onClosing: callback => {
     const listener = () => callback();
     ipcRenderer.on('studio:closing', listener);

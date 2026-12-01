@@ -20,17 +20,17 @@ export function Queue({trigger,project,state,run}:{trigger:ReactElement;project:
       <div className="queue-body">
         {state?.native_active&&<p className="notice">{t('queue.nativeNotice')} <Button size="sm" onClick={()=>void run('native.resume')}>{t('native.resume')}</Button></p>}
         {project&&<Button variant="outline" onClick={()=>void run('queue.pause',{paused:!project.paused})}>{t(project.paused?'queue.resume':'queue.pause')}</Button>}
-        {project?.jobs.length?project.jobs.map(job=><article className="task" key={job.id}>
+        {project?.jobs.length?project.jobs.filter((job,index)=>index<200||['queued','running','reconcile','cancelling','unknown'].includes(job.state)).map(job=><article className="task" key={job.id}>
           <div className="inline spread"><b>{job.kind==='pixels'?clipTitle(t,job.label,project.sources.find(s=>s.id===job.source)):jobTitle(t,job)}</b>
             <Badge variant="secondary" className={`job-${job.state}`}>{t(`job.${job.state}`)}</Badge></div>
-          <small>{t(`job.${job.kind}`)}</small>
+          <small>{t(job.kind==='image'?'job.retiredImage':`job.${job.kind}`)}{job.version&&<> · #{job.version.number}</>}</small>
           {job.kind==='pixels'&&<small>{t(finished.has(job.id)?`pixel.finish.${finished.get(job.id)??'nearest'}`
             :job.edge_finish?'pixel.boxSampling':'pixel.finish.nearest')}</small>}
           {job.max_edge_fit_error!==undefined&&<small>{t('pixel.edgeFitUsed',{limit:job.max_edge_fit_error})}</small>}
           {job.progress ? <small>{translate(t,job.progress)}</small>
             : job.detail&&<details className="diagnostics"><summary>{t('error.details')}</summary><p>{job.detail}</p></details>}
           {['queued','running','reconcile'].includes(job.state)&&<Button variant="outline" size="sm" onClick={()=>void run('queue.cancel',{id:job.id})}>{t('queue.cancel')}</Button>}
-          {['failed','cancelled','interrupted','unknown'].includes(job.state)&&<Button variant="outline" size="sm" onClick={()=>void run('queue.retry',{id:job.id})}>{t(job.state==='unknown'?'queue.find':'queue.retry')}</Button>}
+          {job.kind!=='image'&&['failed','cancelled','interrupted','unknown'].includes(job.state)&&<Button variant="outline" size="sm" onClick={()=>void run('queue.retry',{id:job.id})}>{t(job.state==='unknown'?'queue.find':'queue.retry')}</Button>}
         </article>):<p className="muted">{t('queue.empty')}</p>}
       </div>
     </SheetContent>

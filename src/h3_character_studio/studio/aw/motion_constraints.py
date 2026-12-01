@@ -1,12 +1,9 @@
 """Explicit pixel regions retain generated motion; all other pixels are fixed."""
 import json
 import hashlib
-from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageFilter
-
-from . import core
 
 
 def parse_regions(value, sizes):
@@ -79,28 +76,3 @@ def constrain(frames, spec):
                          'outside_rgba_exact': True, 'inside_generated_rgba_exact': True,
                          'unique_inside_rgba_frames': len(inside_states),
                          'frame_count': len(frames), 'canvas': [width, height]}
-
-
-def export_constrained(worker, destination, spec, *, fps, loop):
-    """Read the sealed worker bundle and export a separate constrained derivative."""
-    worker, destination = Path(worker), Path(destination)
-    metadata = json.loads((worker / 'animation.json').read_text())
-    report = json.loads((worker / 'report.json').read_text())
-    frames = [Image.open(worker / frame['path']).convert('RGBA') for frame in metadata['frames']]
-    frames, evidence = constrain(frames, spec)
-    report['loop'] = loop
-    report['processing']['motion_constraints'] = evidence
-    report['checks']['outside_motion_regions_rgba_exact'] = True
-    report['checks']['inside_motion_regions_rgba_exact'] = True
-    core.export_frames(frames, report, destination)
-    candidate = core.save_candidate(destination / 'candidate', frames, fps=fps,
-                                    sources=report['sources'], effective_size=report['effective_source_size'],
-                                    provenance={'parent_worker': str(worker),
-                                                'parent_animation_sha256': core.digest(worker / 'animation.json'),
-                                                'motion_constraints': evidence})
-    edit = core.make_edit(candidate, list(range(len(frames))), report['durations_ms'])
-    edit['loop'] = loop
-    core.save_edit(candidate, edit)
-    core.write_json(destination / 'motion-constraints.json', evidence)
-    assert [frame['duration_ms'] for frame in metadata['frames']] == report['durations_ms']
-    return evidence

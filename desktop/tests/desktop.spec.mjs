@@ -6,10 +6,12 @@ import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-function launch(data) {
+async function launch(data) {
   const executablePath = process.env.H3_TEST_EXECUTABLE;
-  return electron.launch({args:[...(executablePath?[]:['.']),`--user-data-dir=${data}`],
+  const app=await electron.launch({args:[...(executablePath?[]:['.']),`--user-data-dir=${data}`],
     ...(executablePath?{executablePath}:{}),timeout:45_000});
+  await expect.poll(()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0]?.isVisible())).toBe(true);
+  return app;
 }
 
 async function preset(data, locale='en', theme='light') {
@@ -17,311 +19,185 @@ async function preset(data, locale='en', theme='light') {
   await writeFile(path.join(data,'studio-preferences.json'),JSON.stringify({locale,theme}));
 }
 
-test('installed desktop opens offline, scrubs verified frames and exports after a rework', async ({}, testInfo) => {
-  const root = await mkdtemp(path.join(tmpdir(), 'h3-studio-smoke-'));
-  const folder = path.join(root, '匯出 folder');
-  const data = path.join(root, 'studio data');
+async function pickFolder(app, folder) {
+  await app.evaluate(({dialog},target)=>{
+    dialog.showOpenDialog=async()=>({canceled:false,filePaths:[target]});
+  },folder);
+}
+const state=page=>page.evaluate(async()=>(await window.studio.call('state')).result);
+const stage=(page,name)=>page.locator('.stage-tabs').getByRole('button',{name,exact:true});
+const closeWindow=app=>app.evaluate(({BrowserWindow})=>{setImmediate(()=>BrowserWindow.getAllWindows()[0].close());});
+async function cleanupDesktop(app) {
+  if(!app)return;
+  await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1});}).catch(()=>{});
+  await app.close().catch(()=>{});
+}
+
+test('installed desktop opens offline, renders a new version and exports one size', async ({}, testInfo) => {
+  const root=await mkdtemp(path.join(tmpdir(),'h3-workbench-sample-'));
+  const data=path.join(root,'studio data');
+  const folder=path.join(root,'匯出 folder');
   await mkdir(folder);
   await preset(data);
-  let application;
+  let app;
   try {
-    application = await launch(data);
-    let page = await application.firstWindow();
-    const errors = [];
-    page.on('pageerror', error => errors.push(String(error)));
-    await page.getByRole('button', {name: /Open offline sample/}).click();
-    await expect(page.getByRole('heading', {name: 'Project library'})).toBeVisible();
-    const original = page.getByRole('img', {name: 'Original source frame'});
-    const sprite = page.getByRole('img', {name: 'Rendered sprite frame'});
-    const version = page.getByLabel('Preview version');
-    await expect(version.locator('option')).toHaveCount(16, {timeout: 25_000});
-    const clips = await page.evaluate(async () => {
-      const {result} = await window.studio.call('state');
-      return result.project.sources.map(s => ({id:s.id, action:s.provenance.action, direction:s.direction,
-        thirdDuration:s.frames[2].duration}));
-    });
-    for (const action of ['walk', 'idle-tail'])
-      expect(clips.filter(s => s.action === action).map(s => s.direction).sort()).toEqual(['E','N','NE','NW','S','SE','SW','W']);
-    const south = clips.find(s => s.action === 'walk' && s.direction === 'S');
-    await expect.poll(() => sprite.evaluate(img => img.naturalWidth)).toBe(128);
-    await expect.poll(() => original.evaluate(img => img.naturalWidth)).toBe(512);
-    const prior = await sprite.getAttribute('src');
-    await page.getByRole('button', {name: 'Next frame'}).click();
-    await expect(sprite).not.toHaveAttribute('src', prior);
+    app=await launch(data);
+    let page=await app.firstWindow();
+    const errors=[];
+    page.on('pageerror', error=>errors.push(String(error)));
+    await page.getByRole('button',{name:'Open offline sample',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
+    await expect.poll(async()=>(await state(page)).project.renders.length).toBe(16);
+    const before=(await state(page)).project;
+    for(const action of ['walk','idle-tail'])expect(before.sources.filter(s=>s.provenance.action===action).length).toBe(8);
+    const south=before.sources.find(s=>s.provenance.action==='walk'&&s.direction==='S');
+    await page.getByLabel('Filter by motion').selectOption('walk');
+    await page.getByLabel('Filter by direction').selectOption('S');
+    await expect(page.getByRole('button',{name:'Raw footage',exact:true})).toBeVisible();
+    const sprite=page.getByRole('img',{name:'Rendered sprite frame'});
+    await expect.poll(()=>sprite.evaluate(img=>img.naturalWidth)).toBe(128);
+    const frame=await sprite.getAttribute('src');
+    await page.getByRole('button',{name:'Next frame'}).click();
+    await expect(sprite).not.toHaveAttribute('src',frame);
     await page.getByLabel('Sprite size').selectOption('256');
-    await expect.poll(() => sprite.evaluate(img => img.naturalWidth)).toBe(256);
+    await expect.poll(()=>sprite.evaluate(img=>img.naturalWidth)).toBe(256);
     await page.getByLabel('Sprite size').selectOption('128');
-    await page.getByRole('button', {name: /Pixel finishing/}).click();
-    await page.getByLabel('Source animation').selectOption(south.id);
-    await page.locator('summary').filter({hasText: 'Crop, pivot and timing'}).click();
+    await page.getByRole('button',{name:'Raw footage',exact:true}).click();
+    await expect(page.getByRole('img',{name:'Original source frame'})).toBeVisible();
+    await page.getByRole('button',{name:'Process raw',exact:true}).click();
+    await expect(page.getByLabel('Maximum edge fit error')).toBeHidden();
     await page.getByLabel('First frame (zero-based)').fill('2');
     await page.getByLabel('End frame (exclusive)').fill('8');
-    await page.getByRole('button', {name: 'Render pixel version'}).click();
-    await expect(version.locator('option')).toHaveCount(17);
-    await version.selectOption({index:16});
+    await page.getByRole('button',{name:'Render pixel version'}).click();
+    await expect(page.getByRole('button',{name:'Finish v2',exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'Finish v2',exact:true}).click();
     await page.getByLabel('Compare processing version').selectOption({index:1});
     await expect.poll(()=>page.getByRole('img',{name:'Matched comparison frame'}).evaluate(img=>img.naturalWidth)).toBe(128);
-    await page.getByRole('button', {name: /H3 motion/}).click();
-    await page.getByLabel('Motion', {exact:true}).selectOption('idle-tail');
-    await expect(page.getByRole('button', {name:'Queue Tail idle · S'})).toBeDisabled();
-    await expect(page.getByRole('button', {name:'Load recipe into editor'})).toBeEnabled();
-    await page.getByLabel('Motion', {exact:true}).selectOption('walk');
-    await page.locator('summary').filter({hasText:'Save a branch or queue a pack'}).click();
-    await page.getByRole('button', {name: 'Add action branch'}).click();
-    await expect(page.locator('.stage-badge').filter({hasText:'Action branch'})).toBeVisible();
-    await page.getByLabel('Action branch', {exact:true}).selectOption({index:1});
-    await page.getByRole('button', {name:'Remove branch'}).click();
-    await expect(page.locator('.stage-badge').filter({hasText:'Action branch'})).toHaveCount(0);
-    await page.getByRole('button', {name: /Sprite export/}).click();
-    await application.evaluate(({dialog}, directory) => {
-      dialog.showOpenDialog = async () => ({canceled: false, filePaths: [directory]});
-    }, folder);
-    await page.getByRole('button', {name: 'Export all versions'}).click();
-    await expect(page.getByRole('status').filter({hasText: 'Saved to'})).toBeVisible();
-    const [directory] = await readdir(folder);
-    const manifest = JSON.parse(await readFile(path.join(folder, directory, 'character.json'), 'utf8'));
-    expect(manifest.clips.length).toBe(17);
-    const rework = manifest.clips.find(clip => clip.label === 'Walk · S' && clip.variants[0].frames.length === 6);
-    expect(rework.variants[0].frames[0].source_index).toBe(2);
-    expect(rework.variants[1].frames[0].duration).toBe(south.thirdDuration);
-    await page.getByRole('button', {name: 'Dismiss notice'}).click();
-    await page.screenshot({path: testInfo.outputPath('workshop.png')});
+    await page.locator('.result-toolbar').getByRole('button',{name:'Export',exact:true}).click();
+    await page.getByRole('checkbox',{name:'128 × 128'}).uncheck();
+    await pickFolder(app,folder);
+    await page.getByRole('button',{name:/^Export selected/}).click();
+    await expect(page.getByRole('status').filter({hasText:'Saved to'})).toBeVisible();
+    const [dir]=await readdir(folder);
+    const manifest=JSON.parse(await readFile(path.join(folder,dir,'character.json'),'utf8'));
+    expect(manifest.clips).toHaveLength(1);
+    expect(manifest.clips[0].variants.map(v=>v.size)).toEqual([256]);
+    expect(manifest.clips[0].variants[0].frames[0].source_index).toBe(2);
+    expect(manifest.clips[0].variants[0].frames[0].duration).toBe(south.frames[2].duration);
+    await page.getByRole('button',{name:'Dismiss notice'}).click();
+    await page.getByRole('button',{name:'Save Project',exact:true}).click();
     expect(errors).toEqual([]);
-    await application.close();
-    application = await launch(data);
-    page = await application.firstWindow();
-    await expect(page.getByRole('heading', {name: 'Project library'})).toBeVisible();
-    await expect(page.getByLabel('Preview version').locator('option')).toHaveCount(17);
+    await page.screenshot({path:testInfo.outputPath('offline-versions.png'),animations:'disabled'});
+    await app.close();
+    app=await launch(data);
+    page=await app.firstWindow();
+    await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
+    expect((await state(page)).project.renders.length).toBe(17);
   } finally {
-    if (application) await application.close().catch(() => {});
-    await rm(root, {recursive:true,force:true,maxRetries:3});
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
   }
 });
 
-test('H3 recipe inputs can be swapped and saved without starting the provider', async ({}, testInfo) => {
-  const data=await mkdtemp(path.join(tmpdir(),'h3-motion-editor-'));
+test('three complete offline presets, direction overrides, save and reopen', async ({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-workbench-character-'));
+  const data=path.join(root,'studio');
   await preset(data);
-  let application;
+  let app;
   try {
-    application=await launch(data);
-    const page=await application.firstWindow();
-    page.setDefaultTimeout(12_000);
-    await page.getByRole('button',{name:'Open offline sample'}).click();
-    await expect(page.getByRole('heading',{name:'Project library'})).toBeVisible();
-    await expect(page.getByLabel('Preview version').locator('option')).toHaveCount(16);
-    await page.getByRole('button',{name:/H3 motion/}).click();
-    await page.getByRole('button',{name:'Load recipe into editor'}).click();
-    await expect(page.getByLabel('Sampling steps')).toHaveValue('26');
-    await expect(page.getByLabel('Prompt mode')).toHaveValue('verbatim');
-    const promptBox=page.getByRole('textbox',{name:'H3 prompt',exact:true});
-    await expect(promptBox).toHaveValue(/integrated_multimodal_description: \[Shot 1\][\s\S]*唇线始终轻闭/);
-    await expect(page.getByRole('status').filter({hasText:'4 intermediate guides'})).toBeVisible();
-    const view=page.getByRole('img',{name:'Direction reference',exact:true});
-    await expect.poll(()=>view.evaluate(im=>im.naturalWidth)).toBe(1254);
-    const firstView=await page.getByLabel('Direction reference',{exact:true}).inputValue();
-
-    const replacement=path.resolve('branding','reference-copper-courier.png');
-    await application.evaluate(({dialog}, file)=>{
-      dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});
-    },replacement);
-    await page.getByRole('button',{name:'Choose direction reference PNG'}).click();
-    await expect(page.getByLabel('Direction reference',{exact:true})).not.toHaveValue(firstView);
-    const address=await page.getByLabel('Direction reference',{exact:true}).inputValue();
-    await page.getByRole('button',{name:'Choose global character PNG'}).click();
-    await expect(page.getByText('Choose two different images, or clear the global reference.')).toBeVisible();
-    await page.getByLabel('Direction reference',{exact:true}).selectOption(firstView);
-    await expect(page.getByText('Choose two different images, or clear the global reference.')).toHaveCount(0);
-    await expect(page.getByRole('img',{name:'Global character reference',exact:true})).toBeVisible();
-
-    const prompt='The exact test prompt.\nKeep the hands relaxed.';
-    await promptBox.fill(prompt);
-    await page.getByLabel('Sampling steps').fill('44');
-    await page.getByLabel('Width (px)').selectOption('640');
-    await page.getByLabel('Height (px)').selectOption('512');
-    await page.getByLabel('Frames',{exact:true}).selectOption('56');
-    await page.getByLabel('Seed',{exact:true}).fill('18446744073709551615');
-    await page.locator('summary').filter({hasText:'Sampling, output and background'}).click();
-    await page.getByLabel('Sampler',{exact:true}).selectOption('euler');
-    await page.getByLabel('Scheduler',{exact:true}).selectOption('normal');
-    await page.getByLabel('Output FPS',{exact:true}).fill('30');
-    await page.getByRole('button',{name:'Green',exact:true}).click();
-    await page.getByLabel('Reuse the direction image at the end').uncheck();
-    await page.locator('summary').filter({hasText:'Save a branch or queue a pack'}).click();
-    await page.getByRole('button',{name:'Add action branch'}).click();
-    const branches=page.getByLabel('Action branch',{exact:true});
-    await expect(branches.locator('option')).toHaveCount(2);
-    await branches.selectOption({index:1});
-    await expect(page.getByLabel('Sampling steps')).toHaveValue('44');
-    await expect(promptBox).toHaveValue(prompt);
-    const saved=await page.evaluate(async()=>{
-      const {result}=await window.studio.call('state');
-      return {recipe:result.project.branches[0],h3:result.project.jobs.filter(j=>j.kind==='h3').length};
-    });
-    expect(saved.h3).toBe(0);
-    expect(saved.recipe).toMatchObject({view_id:firstView,width:640,height:512,frames:56,steps:44,seed:'18446744073709551615',
-      prompt,prompt_mode:'verbatim',background:'#00ff00',sampler:'euler',scheduler:'normal',fps:30,anchor_end:false,allow_upscale:false});
-    expect(saved.recipe.identity_id).toBeTruthy();
-    expect(saved.recipe.identity_id).not.toBe(address);
-    await page.locator('.inspector').evaluate(e=>e.scrollTop=0);
-    await page.screenshot({path:testInfo.outputPath('motion-editor.png'),animations:'disabled'});
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-
-    const paths=['frame0.png','frame1.png'].map(name=>path.join(data,name));
-    const image=await readFile(replacement);
-    await Promise.all(paths.map(file=>writeFile(file,image)));
-    const imported=await page.evaluate(async paths=>{
-      const {result}=await window.studio.call('state');
-      return window.studio.call('source.import',{
-        project:result.project.id,paths,direction:'S',mode:'toonout',label:'Editor raw take',fps:'24',
-      });
-    },paths);
-    expect(imported.ok).toBe(true);
-    const version=page.getByLabel('Preview version');
-    await expect(version.locator('option').filter({hasText:'Original · Editor raw take'})).toHaveCount(1);
-    const raw=page.getByRole('img',{name:'Original source frame'});
-    await expect.poll(()=>raw.evaluate(im=>im.naturalWidth)).toBeGreaterThan(0);
-    const first=await raw.getAttribute('src');
-    await page.getByRole('button',{name:'Next frame'}).click();
-    await expect(raw).not.toHaveAttribute('src',first);
-    await expect(page.getByRole('img',{name:'Rendered sprite frame'})).toHaveCount(0);
-
-    const {project}=imported.result;
-    const opaque=project.sources.find(s=>s.label==='Editor raw take');
-    const prepared=project.sources.find(s=>s.mode==='rgba');
-    const paused=await page.evaluate(project=>window.studio.call('queue.pause',{project,paused:true}),project.id);
-    expect(paused.ok).toBe(true);
-    await page.getByRole('button',{name:/Pixel finishing/}).click();
-    const source=page.getByLabel('Source animation');
-    const edgeQuality=page.locator('summary').filter({hasText:'ToonOut edge quality'});
-    await source.selectOption(prepared.id);
-    await expect(edgeQuality).toHaveCount(0);
-    await expect(page.getByRole('checkbox',{name:'BOX sampling',exact:true})).not.toBeChecked();
-    await source.selectOption(opaque.id);
-    const box=page.getByRole('checkbox',{name:'Edge protection + BOX',exact:true});
-    await expect(box).toBeChecked();
-    const dark=page.getByLabel('Near-black RGB ceiling');
-    await expect(dark).not.toBeVisible();
-    await page.getByText('Advanced dark-edge settings',{exact:true}).click();
-    await expect(dark).toHaveValue('75');
-    await dark.fill('76');
-    await edgeQuality.click();
-    const limit=page.getByLabel('Maximum edge fit error');
-    await expect(limit).toHaveValue('0.04');
-    const render=page.getByRole('button',{name:'Render pixel version'});
-    await limit.fill('-0.1');
-    await expect(render).toBeDisabled();
-    await page.getByRole('button',{name:'Restore default limit'}).click();
-    await expect(limit).toHaveValue('0.04');
-    await limit.fill('0.05');
-    await render.click();
-    const pixelJobs=()=>page.evaluate(async source=>{
-      const {result}=await window.studio.call('state');
-      return result.project.jobs.filter(j=>j.kind==='pixels'&&j.source===source)
-        .map(j=>[j.edge_finish,j.max_edge_fit_error]);
-    },opaque.id);
-    await expect.poll(pixelJobs).toEqual([[true,.05]]);
-    await box.uncheck();
-    await expect(dark).not.toBeVisible();
-    await render.click();
-    await expect.poll(pixelJobs).toEqual([[false,.05],[true,.05]]);
-  } finally {
-    if(application){
-      await application.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1});}).catch(()=>{});
-      await application.close().catch(()=>{});
+    app=await launch(data);
+    let page=await app.firstWindow();
+    const presets=page.getByRole('button',{name:/8 views/});
+    await expect(presets).toHaveCount(3);
+    await expect.poll(()=>page.locator('.preset-art img').first().evaluate(e=>e.naturalWidth)).toBeGreaterThan(300);
+    await page.screenshot({path:testInfo.outputPath('welcome-presets.png'),animations:'disabled'});
+    for(const [id,title] of [['acheng','A-Cheng'],['moon','Moon Charm Girl'],['deepseek','DeepSeek Whale Girl']]){
+      const dest=path.join(root,id);
+      await mkdir(dest);
+      await pickFolder(app,dest);
+      if(id!=='acheng') await page.getByRole('button',{name:'New project',exact:true}).click();
+      await page.getByRole('button',{name:new RegExp(title+' .*8 views')}).click();
+      await expect.poll(async()=>(await state(page)).project?.preset).toBe(id);
+      const snapshot=(await state(page)).project;
+      expect(Object.keys(snapshot.masters)).toHaveLength(8);
+      expect(snapshot.identity).toBeTruthy();
     }
-    await rm(data,{recursive:true,force:true,maxRetries:3});
+    await expect(page.getByRole('button',{name:'View full design sheet'})).toBeVisible();
+    await page.getByRole('button',{name:'View full design sheet'}).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await stage(page,'Motion').click();
+    await expect(page.getByLabel('Motion node',{exact:true}).locator('option').filter({hasText:/Eat white rice|Wear a steel basin/})).toHaveCount(2);
+    await page.getByRole('button',{name:'Duplicate',exact:true}).click();
+    await page.getByLabel('Motion name').fill('步态测试');
+    await page.getByLabel('Direction to edit or generate').selectOption('N');
+    await page.locator('summary').filter({hasText:'Direction overrides · N'}).click();
+    await page.getByLabel('Direction-specific seed').fill('20261202');
+    await page.getByLabel('Direction-specific prompt').fill('背对镜头，自然迈步。');
+    await expect(page.getByLabel('Sampling steps',{exact:true})).toBeHidden();
+    await page.locator('summary').filter({hasText:/^Sampling/}).click();
+    await expect(page.getByLabel('Sampling steps',{exact:true})).toHaveValue('40');
+    await page.getByLabel('Sampling steps',{exact:true}).fill('41');
+    await page.keyboard.press('Control+s');
+    await expect.poll(async()=>(await state(page)).project.action_nodes.find(n=>n.name==='步态测试')?.overrides.N.seed).toBe('20261202');
+    expect((await state(page)).project.jobs).toHaveLength(0);
+    await page.screenshot({path:testInfo.outputPath('action-node.png'),animations:'disabled'});
+    await app.close();
+    app=await launch(data);
+    page=await app.firstWindow();
+    await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
+    await stage(page,'Motion').click();
+    await page.getByLabel('Motion node',{exact:true}).selectOption({label:'步态测试'});
+    await expect(page.getByLabel('Motion name')).toHaveValue('步态测试');
+    const saved=(await state(page)).project.action_nodes.find(n=>n.name==='步态测试');
+    expect(saved.common.steps).toBe(41);
+    expect(saved.overrides).toEqual({N:{seed:'20261202',prompt:'背对镜头，自然迈步。'}});
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
   }
 });
 
-test('one Settings dialog switches both languages and themes without losing work', async ({}, testInfo) => {
-  const data=await mkdtemp(path.join(tmpdir(),'h3-studio-preferences-'));
+test('one Settings dialog changes theme and language without losing a draft',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-workbench-theme-'));
+  const data=path.join(root,'studio');
+  const target=path.join(root,'test');
+  await mkdir(target);
   await preset(data);
-  let application;
+  let app;
   try {
-    application=await launch(data);
-    let page=await application.firstWindow();
-    await application.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1040,720));
-    await expect.poll(()=>application.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isVisible())).toBe(true);
-    await expect(page.getByRole('button',{name:'Settings',exact:true})).toHaveCount(1);
-    await expect(page.getByRole('button',{name:/Quick Settings|Setup/,exact:true})).toHaveCount(0);
-    await page.screenshot({path:testInfo.outputPath('welcome-light-en.png'),animations:'disabled'});
-    await page.getByRole('button',{name:'Open offline sample'}).click();
-    await expect(page.getByRole('heading',{name:'Project library'})).toBeVisible();
-    await expect(page.getByLabel('Preview version').locator('option')).toHaveCount(16);
-    await page.getByRole('button',{name:'Next frame'}).click();
-    const frame=await page.getByRole('img',{name:'Rendered sprite frame'}).getAttribute('src');
-    const draft='A draft not yet saved · 尚未保存的草稿';
-    await page.getByLabel('Role',{exact:true}).fill(draft);
-    const node=page.locator('.react-flow__node[data-id=design]');
-    const box=await node.boundingBox();
-    expect(box).toBeTruthy();
-    await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
-    await page.mouse.down();
-    await page.mouse.move(box.x+box.width/2+17,box.y+box.height/2+20,{steps:5});
-    await page.mouse.up();
-    await expect.poll(()=>page.evaluate(async()=>{
-      const state=await window.studio.call('state');
-      return state.result?.project?.positions?.design?.x;
-    })).not.toBeUndefined();
-    const position=await node.evaluate(e=>e.style.transform);
-    const viewport=await page.locator('.react-flow__viewport').evaluate(e=>e.style.transform);
-    const english=page.getByRole('button',{name:'Settings',exact:true});
-    const chinese=page.getByRole('button',{name:'设置',exact:true});
-    const modal=page.getByRole('dialog');
-
-    const screenshot=async name=>{
-      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-      expect(await page.locator('.stage-card').first().evaluate(card=>getComputedStyle(card).boxShadow)).toBe('none');
-      await expect(modal).toBeHidden();
-      await page.screenshot({path:testInfo.outputPath(name),animations:'disabled'});
-    };
-    await screenshot('workbench-light-en.png');
-    await english.click();
-    await expect(modal.getByRole('heading',{name:'Appearance & language'})).toBeVisible();
-    await expect(modal.getByRole('heading',{name:/H3 runtime/})).toBeVisible();
-    expect(await modal.getByRole('radio',{name:'Light',exact:true}).getAttribute('data-state')).toBe('checked');
-    await modal.getByRole('radio',{name:'Dark',exact:true}).click();
-    await expect(page.locator('html')).toHaveClass(/dark/);
-    await page.keyboard.press('Escape');
-    await expect(english).toBeFocused();
-    await screenshot('workbench-dark-en.png');
-    await english.click();
-    await modal.getByRole('radio',{name:'简体中文',exact:true}).click();
+    app=await launch(data);
+    let page=await app.firstWindow();
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1040,720));
+    await pickFolder(app,target);
+    await page.getByRole('button',{name:/A-Cheng .*8 views/}).click();
+    await page.getByLabel('Project name',{exact:true}).fill('同步验证 · draft');
+    await page.getByRole('button',{name:'Settings',exact:true}).click();
+    const dialog=page.getByRole('dialog');
+    await expect(dialog.getByText('Codex · ImageGen')).toHaveCount(0);
+    await dialog.getByRole('radio',{name:'Dark',exact:true}).click();
+    await dialog.getByRole('radio',{name:'简体中文',exact:true}).click();
     await expect(page.locator('html')).toHaveAttribute('lang','zh-CN');
-    await expect(modal.getByRole('heading',{name:'外观与语言'})).toBeVisible();
-    await page.screenshot({path:testInfo.outputPath('settings-dark-zh.png'),animations:'disabled'});
-    await modal.getByRole('button',{name:'关闭设置'}).click();
-    await expect(page.getByLabel('角色定位',{exact:true})).toHaveValue(draft);
-    await expect(page.getByRole('img',{name:'渲染后的精灵图帧'})).toHaveAttribute('src',frame);
-    await expect(page.getByRole('button',{name:'放大',exact:true})).toBeVisible();
-    expect(await node.evaluate(e=>e.style.transform)).toBe(position);
-    expect(await page.locator('.react-flow__viewport').evaluate(e=>e.style.transform)).toBe(viewport);
-    await screenshot('workbench-dark-zh.png');
-    await chinese.click();
-    await modal.getByRole('radio',{name:'明亮',exact:true}).click();
-    await expect(page.locator('html')).not.toHaveClass(/dark/);
-    await page.keyboard.press('Escape');
-    await screenshot('workbench-light-zh.png');
-
-    await chinese.click();
-    await modal.getByRole('radio',{name:'跟随系统',exact:true}).click();
-    await page.emulateMedia({colorScheme:'dark'});
     await expect(page.locator('html')).toHaveClass(/dark/);
-    await page.emulateMedia({colorScheme:'light'});
-    await expect(page.locator('html')).not.toHaveClass(/dark/);
-    await modal.getByRole('radio',{name:'暗黑',exact:true}).click();
     await page.keyboard.press('Escape');
-    await page.getByRole('button',{name:'Q 版吉祥物',exact:true}).click();
-    await expect(page.getByLabel('角色定位',{exact:true})).toHaveValue('小小的提灯守护者');
-    await application.close();
-    application=await launch(data);
-    page=await application.firstWindow();
+    await expect(page.getByLabel('项目名称',{exact:true})).toHaveValue('同步验证 · draft');
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    expect(await page.locator('.stage-card').first().evaluate(card=>getComputedStyle(card).boxShadow)).toBe('none');
+    await page.screenshot({path:testInfo.outputPath('workbench-dark-zh.png'),animations:'disabled'});
+    await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:2});});
+    await closeWindow(app);
+    await expect(page.getByLabel('项目名称',{exact:true})).toHaveValue('同步验证 · draft');
+    await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:0});});
+    const exiting=app.waitForEvent('close');
+    await closeWindow(app);
+    await exiting;
+    app=await launch(data);
+    page=await app.firstWindow();
+    await expect(page.getByLabel('项目名称',{exact:true})).toHaveValue('同步验证 · draft');
     await expect(page.locator('html')).toHaveClass(/dark/);
-    await expect(page.getByRole('button',{name:'设置',exact:true})).toBeVisible();
-    await expect(page.getByLabel('角色定位',{exact:true})).toHaveValue('小小的提灯守护者');
   } finally {
-    if(application)await application.close().catch(()=>{});
-    await rm(data,{recursive:true,force:true,maxRetries:3});
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
   }
 });
 

@@ -1,8 +1,9 @@
 """Editable H3 recipes and the boundary between project images and submitted inputs."""
 import re
 
-from .. import core
-from . import runtime
+from .. import core, reference
+from . import pixels, runtime
+from .aw import chroma
 from .install import read_json
 from .messages import Notice
 
@@ -59,13 +60,105 @@ def compile_take(p, data):
     background = None if edit["background"] == "auto" else edit["background"]
     if edit["prompt_mode"] == "verbatim":
         runtime.generation_prompt(edit, background)
-    spec = dict(label=runtime.ACTIONS[action] + " · " + direction, action=action, direction=direction,
+    if action == "custom" and not edit["prompt"].strip():
+        raise Notice("error.actionPrompt", "Describe the custom motion before generating")
+    name = data.get("name") or runtime.ACTIONS[action]
+    if not isinstance(name, str) or not 0 < len(name.strip()) <= 80:
+        raise Notice("error.actionName", "Give the motion a name of at most 80 characters")
+    spec = dict(label=name + " · " + direction, name=name, action=action, direction=direction,
                 prompt=edit["prompt"], prompt_mode=edit["prompt_mode"], seed=edit["seed"], background=background,
                 settings=runtime.action_settings(edit), generation_reference=view, master=master,
                 auto_pixels=edit["auto_pixels"], poses=[])
+    for key in ("action_id", "prompt_profile", "loop"):
+        if key in data:
+            spec[key] = data[key]
     if identity:
         spec["identity_reference"] = identity
     return spec
+
+
+def node(p, data):
+    from .project import assert_id
+
+    name = data.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name) > 80:
+        raise Notice("error.actionName", "Give the motion a name of at most 80 characters")
+    directions = data.get("directions")
+    if (not isinstance(directions, list) or not directions or len(directions) > 8
+            or any(not isinstance(d, str) or d not in runtime.DIRECTIONS for d in directions)
+            or len(set(directions)) != len(directions)):
+        raise ValueError("Select one or more distinct directions")
+    common = draft({**data["common"], "direction": directions[0], "view_id": ""})
+    common.pop("direction")
+    common.pop("view_id")
+    loop = data.get("loop", True)
+    if type(loop) is not bool:
+        raise ValueError("Invalid loop option")
+    profile = data.get("prompt_profile")
+    if profile not in (None, "whale-girl"):
+        raise ValueError("Unknown animation prompt profile")
+    if common["identity_id"]:
+        checked_reference(p, common["identity_id"])
+    overrides = data.get("overrides", {})
+    if not isinstance(overrides, dict) or set(overrides) - set(runtime.DIRECTIONS):
+        raise ValueError("Invalid direction overrides")
+    cleaned = {}
+    for direction, override in overrides.items():
+        if not isinstance(override, dict) or set(override) - {"prompt", "seed", "view_id"}:
+            raise ValueError("Only the prompt, seed and reference can be overridden by direction")
+        value = draft({**common, "direction": direction, **override})
+        if value["view_id"]:
+            checked_reference(p, value["view_id"])
+        cleaned[direction] = {key: value[key] for key in override}
+    use_identity = data.get("use_identity", True)
+    if type(use_identity) is not bool:
+        raise ValueError("Invalid global design reference option")
+    return dict(id=assert_id(data["id"]), name=name.strip(), directions=directions, common=common,
+                loop=loop, overrides=cleaned, use_identity=use_identity, prompt_profile=profile)
+
+
+def compile_node(p, action):
+    identity = (action["common"]["identity_id"] or p.get("identity")) if action["use_identity"] else ""
+    takes = []
+    common = action["common"]
+    bounds = {}
+    for direction, id in p.get("masters").items():
+        master = p.artifact(id, "image")
+        view = checked_reference(p, action["overrides"].get(direction, {}).get("view_id") or
+                                 master["provenance"].get("source")) or master
+        path = core.contained(p.root, view["path"])
+        if core.digest(path) != view["sha256"]:
+            raise ValueError("The recorded direction reference has changed")
+        with pixels.read_png(path) as image:
+            if box := reference.subject_bounds(image):
+                bounds[direction] = box
+    layout = reference.shared_motion_layout(bounds.values(), common["width"], common["height"],
+                                            upscale=common["allow_upscale"])
+    for direction in action["directions"]:
+        spec = compile_take(p, {**action["common"], **action["overrides"].get(direction, {}),
+                               "direction": direction, "identity_id": identity or "",
+                               "name": action["name"], "action_id": action["id"], "loop": action["loop"],
+                               "prompt_profile": action["prompt_profile"]})
+        if not spec["background"] or spec["auto_pixels"]:
+            master = core.contained(p.root, spec["master"]["path"])
+            with pixels.read_png(master) as image:
+                rgba = image.convert("RGBA")
+                if not spec["background"]:
+                    spec["background"] = runtime.safe_background(rgba, prefer_green=True)
+                elif key := chroma.configured_key(spec["background"]):
+                    try:
+                        chroma.validate_palette(chroma.master_colors(rgba), key)
+                    except chroma.ChromaError as error:
+                        if error.code != "background_palette_conflict":
+                            raise
+                        raise Notice("error.chromaConflict", f"{direction}: {error}") from error
+        spec["final_prompt"] = runtime.generation_prompt(spec, spec["background"])
+        if direction in bounds:
+            spec["reference_layout"] = {**layout, "source_bounds": bounds[direction]}
+        if spec["auto_pixels"]:
+            spec["pixel_options"] = pixels.freeze_options({"mode": "toonout"}, {"loop": action["loop"]}, new_job=True)
+        takes.append(spec)
+    return takes
 
 
 def editor_image(p, reference, name):
@@ -104,4 +197,5 @@ def from_take(p, spec, *, attempt=None):
     omitted = set(spec["settings"].get("extra_guide_frames", [])) | {row["frame"] for row in spec.get("poses", [])}
     if spec["settings"].get("mid_guide_frame", -1) != -1:
         omitted.add(spec["settings"]["mid_guide_frame"])
-    return {"draft": edit, "omitted_guides": len(omitted)}
+    return {"draft": edit, "omitted_guides": len(omitted), "loop": spec.get("loop", True),
+            "name": spec.get("name") or runtime.ACTIONS.get(action, spec["label"])}

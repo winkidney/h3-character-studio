@@ -17,6 +17,7 @@ ACTION_LABELS = {
     "idle-look": "Curious idle",
     "idle-tail": "Tail idle",
     "dance": "Short dance",
+    "custom": "Custom motion",
 }
 ACTION_TEXT = {
     "walk": "原地交替迈短步，节奏均匀",
@@ -24,6 +25,7 @@ ACTION_TEXT = {
     "idle-look": "站定，留意身旁动静后复位",
     "idle-tail": "保持站姿，尾鳍在身后小幅摆动",
     "dance": "在原地做两拍轻快的侧步舞",
+    "custom": "从参考站姿开始，完成单镜头动作",
 }
 
 
@@ -58,7 +60,7 @@ def action_description(action, direction, *, whale=False):
                      "长发和裙摆以小幅度跟着步态回落。")
         return body
     if action == "idle-breathe":
-        body = "双脚踏实，脚跟保持原位。随着一次缓慢呼吸，肩胸轻抬后回落，双手、衣摆和下盘保持放松。"
+        body = "双脚踏实，脚跟保持原位。膝盖放松，重心在双脚之间微移，躯干、肩和头随呼吸整体轻轻起伏，衣摆滞后一拍回落。"
         return body if direction in ("N", "NE", "NW") else body + "面部沿用参考图表情，在呼气时自然眨一次眼。"
     if action == "idle-look":
         body = "双脚踏实，躯干和胯部保持原朝向。"
@@ -71,6 +73,8 @@ def action_description(action, direction, *, whale=False):
     if action == "dance":
         return ("第一拍侧迈一小步并把重心交给落地脚，双手随重心轻抬。第二拍换脚收回，双手落回身侧。"
                 "两脚依次触地，膝盖轻屈缓冲，身体保持参考图的朝向并在原来脚位附近完成动作。")
+    if action == "custom":
+        return "以方向参考图的站姿开始，保持角色朝向和原来的脚底基准。"
     raise ValueError("Unknown H3 motion")
 
 
@@ -78,12 +82,12 @@ def motion_prompt(action, direction, background, *, frames, anchor_end, with_ide
     """Write a new take from the actual reference roles, not from archived text."""
     notes = notes.strip()
     motion = notes or action_description(action, direction, whale=whale)
-    summary = "完成下文描述的动作" if notes else ACTION_TEXT[action]
+    summary = notes.split("。", 1)[0].splitlines()[0][:72].rstrip("，。；") if notes else ACTION_TEXT[action]
     character = "像素鲸鱼少女" if whale else "像素角色"
     keep = "保留参考图中的比例、原生像素色块、描边和服装配色"
     if whale:
         keep += "，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾"
-        if direction == "S":
+        if direction == "S" and action in ("walk", "idle-tail"):
             keep += "，唇线始终轻闭"
     framing = (f"固定全身镜头，保持{DIRECTION_TEXT[direction]}。"
                "全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。"

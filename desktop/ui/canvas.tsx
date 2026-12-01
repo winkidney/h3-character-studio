@@ -1,82 +1,77 @@
 import {useCallback, useEffect} from 'react';
-import {Background, Controls, Handle, MarkerType, Position, ReactFlow, useNodesState,
-  type Node, type NodeProps} from '@xyflow/react';
+import {ArrowDownToLineIcon, ClapperboardIcon, ImageIcon, ScanLineIcon} from 'lucide-react';
+import {Background, Controls, Handle, MarkerType, Position, ReactFlow, useNodesState, type Node, type NodeProps} from '@xyflow/react';
 import {Badge} from '@/components/ui/badge';
 import {Card} from '@/components/ui/card';
+import {Button} from '@/components/ui/button';
 import {useI18n} from './i18n';
-import {asset, stages, type Invoke, type NodeId, type Project} from './types';
+import {stages, type ActionNode, type Invoke, type Project} from './types';
 
-type Stage = Node<{index:string; title:string; caption:string; image?:string; icons?:string[]; badge:string; active:boolean; branch?:boolean}, 'stage'>;
-
-function StageCard({data}: NodeProps<Stage>) {
-  return <Card className={'stage-card' + (data.active?' current':'') + (data.branch?' branch-card':'')}>
-    {data.index!=='01' && <Handle type="target" position={Position.Left} isConnectable={false}/>}
-    <div className="stage-head"><span>{data.index}</span><b>{data.title}</b></div>
-    {!data.branch && <div className="stage-art checker" aria-hidden="true">{data.image
-      ? <img src={data.image} alt="" draggable={false}/>
-      : <div className="stage-symbol">{data.icons?.map((symbol,i)=><span key={i}>{symbol}</span>)}</div>}
-    </div>}
-    <div className="stage-caption">{data.caption}</div><Badge variant="secondary" className="stage-badge">{data.badge}</Badge>
-    {data.index!=='05' && <Handle type="source" position={Position.Right} isConnectable={false}/>}
+const icons=[ImageIcon,ClapperboardIcon,ScanLineIcon,ArrowDownToLineIcon];
+type Stage=Node<{title:string;index:number;caption:string;status:string;active:boolean;action?:boolean},'stage'>;
+function StageCard({data}:NodeProps<Stage>) {
+  const Icon=icons[data.index];
+  return <Card className={`stage-card${data.active?' current':''}${data.action?' branch-card':''}`}>
+    {(data.index>0||data.action)&&<Handle type="target" position={data.action?Position.Top:Position.Left} isConnectable={false}/>}
+    <div className="stage-head"><Icon/><b>{data.title}</b></div>
+    <p className="stage-caption">{data.caption}</p>
+    <Badge variant="secondary" className="stage-badge">{data.status}</Badge>
+    {!data.action&&data.index<3&&<Handle type="source" position={Position.Right} id="next" isConnectable={false}/>}
+    {!data.action&&data.index===1&&<Handle type="source" position={Position.Bottom} id="branches" isConnectable={false}/>}
   </Card>;
 }
 
-const nodeTypes = {stage: StageCard};
-const flowEdge = {stroke:'var(--canvas-edge)', strokeWidth:2};
-const branchEdge = {stroke:'var(--accent-ink)', strokeWidth:2};
-const edges = stages.slice(1).map((target,i)=>({id:`flow-${target}`,source:stages[i],target,
-  markerEnd:{type:MarkerType.ArrowClosed,color:flowEdge.stroke},style:flowEdge}));
+const nodeTypes={stage:StageCard};
+const edgeStyle={stroke:'var(--canvas-edge)',strokeWidth:2};
+const stageEdges=stages.slice(1).map((id,i)=>({id:`flow-${id}`,source:stages[i],sourceHandle:'next',target:id,
+  markerEnd:{type:MarkerType.ArrowClosed,color:edgeStyle.stroke},style:edgeStyle}));
+const branchStyle={stroke:'var(--canvas-edge)',strokeDasharray:'4 4'};
 
-export function Canvas({project,selected,branch,select,run,dark}:{project:Project; selected:NodeId; branch:string;
-  select:(id:string)=>void; run:Invoke; dark:boolean}) {
-  const {t} = useI18n();
-  const makeNodes = useCallback(()=>{
-    const hero=project.images.find(a=>a.id===project.selected) ?? project.images[0];
-    const latest=project.renders.at(-1);
-    const currentSource=project.sources.at(-1);
-    const thumbs=[hero?.path,project.images.find(a=>a.id===project.masters.S)?.path,
-      currentSource?.frames[0]?.path,latest?.variants[0]?.frames[0]?.path,latest?.variants[0]?.atlas];
-    const badges=[t(project.selected?'stage.selected':'stage.template'), t('stage.approved',{count:Object.keys(project.masters).length}),
-      t('stage.sources',{count:project.sources.length}),t('stage.versions',{count:project.renders.length}),latest?'128 + 256 px':t('stage.awaiting')];
-    const icons=[['✦'],['↖','↑','↗','←','⊕','→','↙','↓','↘'],['▷','▷','▷'],['▦'],['⇥']];
-    const base=stages.map((id,i):Stage=>({id,type:'stage',ariaLabel:t(`stage.${id}`),
-      position:project.positions[id] || {x:i*270,y:[55,15,78,28,68][i]},
-      data:{active:id===selected,index:String(i+1).padStart(2,'0'),title:t(`stage.${id}`),caption:t(`stage.caption.${id}`),
-        image:thumbs[i]?asset(project.id,thumbs[i]!):undefined,badge:badges[i],icons:icons[i]}}));
-    return [...base,...project.branches.map((b,i):Stage=>({id:b.id,type:'stage',
-      ariaLabel:`${t(`motion.${b.action}`)} · ${t(`direction.${b.direction}`)}`,
-      position:project.positions[b.id] || {x:386+i%3*236,y:379+Math.floor(i/3)*155},
-      data:{index:`B${i+1}`,title:`${t(`motion.${b.action}`)} · ${b.direction}`,
-        caption:`${t('unit.px',{size:b.width})} · ${t('unit.frames',{count:b.frames})}`,
-        badge:t('stage.branch'),active:branch===b.id,branch:true}}))];
-  },[project,selected,branch,t]);
-  const [nodes,setNodes,onNodesChange] = useNodesState<Stage>(makeNodes());
+export function Canvas({project,actions,selected,select,add,run,dark}:{project:Project;actions:ActionNode[];selected:string;
+  select:(id:string)=>void;add:()=>void;run:Invoke;dark:boolean}) {
+  const {t}=useI18n();
+  const makeNodes=useCallback(()=>{
+    const statuses=[t('stage.approved',{count:Object.keys(project.masters).length}),
+      t('action.count',{count:actions.length}),t('stage.sources',{count:project.sources.length}),
+      project.renders.length?t('stage.versions',{count:project.renders.length}):t('stage.awaiting')];
+    const first=stages.map((id,i):Stage=>({id,type:'stage',ariaLabel:t(`stage.${id}`),
+      position:project.positions[id]??{x:224*i,y:0},
+      data:{index:i,active:selected===id,title:t(`stage.${id}`),caption:t(`stage.caption.${id}`),status:statuses[i]}}));
+    return [...first,...actions.map((action,i):Stage=>({id:action.id,type:'stage',ariaLabel:action.name,
+      position:project.positions[action.id]??{x:96+i%4*192,y:156+Math.floor(i/4)*108},
+      data:{index:1,active:selected===action.id,title:action.name||t('action.newName'),
+        caption:action.directions.join(' · '),status:t('unit.frames',{count:action.common.frames}),action:true}}))];
+  },[project,actions,selected,t]);
+  const [nodes,setNodes,onNodesChange]=useNodesState(makeNodes());
   useEffect(()=>setNodes(previous=>makeNodes().map(node=>{
     const local=previous.find(n=>n.id===node.id);
-    return local ? {...node,dragging:local.dragging,position:local.position} : node;
+    return local?{...node,position:local.position,dragging:local.dragging,selected:local.selected}:node;
   })),[makeNodes,setNodes]);
-
-  return <div className="canvas" aria-label={t('canvas.label')}>
-    <div className="canvas-tab">{t('canvas.title')} <span className="muted">/ {project.name}</span></div>
-    <ReactFlow nodes={nodes} edges={[...edges,...project.branches.flatMap(b=>[
-      {id:`in-${b.id}`,source:'actions',target:b.id,style:branchEdge},
-      {id:`out-${b.id}`,source:b.id,target:'pixel',style:branchEdge},
-    ])]} nodeTypes={nodeTypes} onNodesChange={onNodesChange}
-      onNodeClick={(_,n)=>select(n.id)} onNodeDragStop={(_,n)=>{void run('project.position',{id:n.id,...n.position});}}
-      onNodeDoubleClick={(_,n)=>select(n.id)} nodesConnectable={false} edgesFocusable={false}
-      onSelectionChange={({nodes:s})=>{if(s[0])select(s[0].id);}} forceColorMode={dark?'dark':'light'} fitView zoomOnDoubleClick={false}
-      minZoom={.2} maxZoom={1.6} fitViewOptions={{padding:.16,maxZoom:.9}} deleteKeyCode={null}
-      ariaLabelConfig={{
-        'node.a11yDescription.default':t('canvas.nodeHelp'),
-        'node.a11yDescription.keyboardDisabled':t('canvas.nodeHelp'),
-        'node.a11yDescription.ariaLiveMessage':({direction,x,y})=>t('canvas.nodeMoved',{direction,x,y}),
-        'edge.a11yDescription.default':t('canvas.edgeHelp'),
-        'controls.ariaLabel':t('canvas.controls'),
-        'controls.zoomIn.ariaLabel':t('canvas.zoomIn'),
-        'controls.zoomOut.ariaLabel':t('canvas.zoomOut'),
-        'controls.fitView.ariaLabel':t('canvas.fitView'),
-      }}>
-      <Background color="var(--canvas-dot)" gap={22} size={1.25}/><Controls showInteractive={false}/>
-    </ReactFlow>
-  </div>;
+  return <section className="canvas" aria-label={t('canvas.label')}>
+    <header className="canvas-toolbar"><div><div className="eyebrow">02 <span> / </span> {t('canvas.title')}</div>
+      <strong>{t('workbench.flow')}</strong></div>
+      <div className="stage-tabs" aria-label={t('canvas.title')}>
+        {stages.map(id=><Button key={id} size="sm" variant="ghost"
+          aria-current={selected===id||id==='actions'&&actions.some(a=>a.id===selected)?'step':undefined}
+          onClick={()=>select(id)}>{t(`stage.${id}`)}</Button>)}
+      </div>
+      <Button size="sm" variant="outline" disabled={actions.length>=32} onClick={add}>{t('action.new')}</Button>
+    </header>
+    <div className="canvas-flow">
+      <ReactFlow nodes={nodes} edges={[...stageEdges,...actions.map(({id})=>({id:`action-${id}`,source:'actions',sourceHandle:'branches',target:id,style:branchStyle}))]}
+        nodeTypes={nodeTypes} onNodesChange={onNodesChange} onNodeClick={(_,n)=>select(n.id)} onNodeDoubleClick={(_,n)=>select(n.id)}
+        onNodeDragStop={(_,n)=>void run('project.position',{id:n.id,...n.position})}
+        onSelectionChange={({nodes:items})=>{if(items[0])select(items[0].id);}} nodesConnectable={false} edgesFocusable={false}
+        forceColorMode={dark?'dark':'light'} fitView zoomOnDoubleClick={false} minZoom={.2} maxZoom={1.5}
+        fitViewOptions={{padding:.14,maxZoom:1}} deleteKeyCode={null}
+        ariaLabelConfig={{
+          'node.a11yDescription.default':t('canvas.nodeHelp'),'node.a11yDescription.keyboardDisabled':t('canvas.nodeHelp'),
+          'node.a11yDescription.ariaLiveMessage':({direction,x,y})=>t('canvas.nodeMoved',{direction,x,y}),
+          'controls.ariaLabel':t('canvas.controls'),'controls.zoomIn.ariaLabel':t('canvas.zoomIn'),
+          'controls.zoomOut.ariaLabel':t('canvas.zoomOut'),'controls.fitView.ariaLabel':t('canvas.fitView'),
+        }}>
+        <Background color="var(--canvas-dot)" gap={18} size={1}/><Controls showInteractive={false}/>
+      </ReactFlow>
+    </div>
+  </section>;
 }

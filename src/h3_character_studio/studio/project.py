@@ -68,7 +68,38 @@ class Project:
             self.db.close()
             raise ValueError("Unsupported Studio project version")
         with self.transaction() as db:
-            db.executemany("INSERT OR IGNORE INTO project VALUES (?,?)", (("branches", "[]"), ("masters_by_design", "{}")))
+            db.executemany("INSERT OR IGNORE INTO project VALUES (?,?)", (
+                ("branches", "[]"), ("masters_by_design", "{}"), ("identity", json.dumps(self.get("selected"))),
+                ("preset", "null"), ("action_nodes", "null"), ("pixel_draft", "{}"),
+            ))
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='version'").fetchone():
+                db.execute("""CREATE TABLE version(id TEXT PRIMARY KEY, scope TEXT NOT NULL,
+                              number INTEGER NOT NULL, created REAL NOT NULL, UNIQUE(scope, number))""")
+                self.backfill_versions(db)
+
+    @staticmethod
+    def add_version(db, id, scope, created):
+        db.execute("""INSERT OR IGNORE INTO version SELECT ?,?,COALESCE(MAX(number),0)+1,?
+                   FROM version WHERE scope=?""", (id, scope, created, scope))
+
+    @staticmethod
+    def version_scope(kind, spec):
+        if kind in ("pixels", "render"):
+            source = spec.get("source", "unknown")
+            return "pixels:" + str(source.get("id") if isinstance(source, dict) else source)
+        if kind in ("h3", "source"):
+            origin = spec.get("provenance", spec)
+            return "take:" + str(origin.get("action_id") or origin.get("action") or spec.get("label", "Imported")) + ":" + str(spec.get("direction", ""))
+        return None
+
+    def backfill_versions(self, db):
+        rows = db.execute("""SELECT id,kind,spec AS data,created FROM job WHERE kind IN ('h3','pixels')
+                             UNION ALL
+                             SELECT id,kind,data,created FROM artifact WHERE kind IN ('source','render')
+                               AND id NOT IN (SELECT id FROM job)
+                             ORDER BY created,id""")
+        for row in rows:
+            self.add_version(db, row["id"], self.version_scope(row["kind"], json.loads(row["data"])), row["created"])
 
     def owned(self, group, id):
         assert_id(id)
@@ -99,6 +130,15 @@ class Project:
         with self.transaction() as db:
             db.execute("UPDATE project SET data=? WHERE key=?", (json.dumps(value), key))
 
+    @staticmethod
+    def store_workspace(db, workspace):
+        db.executemany("UPDATE project SET data=? WHERE key=?",
+                       ((json.dumps(value), key) for key, value in workspace.items()))
+
+    def save_workspace(self, workspace):
+        with self.transaction() as db:
+            self.store_workspace(db, workspace)
+
     def artifact(self, id, kind=None):
         with self.lock:
             row = self.db.execute("SELECT kind,data FROM artifact WHERE id=?", (id,)).fetchone()
@@ -110,7 +150,11 @@ class Project:
         id = id or uid()
         record = {**record, "id": id}
         with self.transaction() as db:
-            db.execute("INSERT OR IGNORE INTO artifact VALUES (?,?,?,?)", (id, kind, time.time(), json.dumps(record)))
+            created = time.time()
+            db.execute("INSERT OR IGNORE INTO artifact VALUES (?,?,?,?)", (id, kind, created, json.dumps(record)))
+            scope = self.version_scope(kind, record)
+            if scope is not None:
+                self.add_version(db, id, scope, created)
             return self.artifact(id, kind)
 
     def cache_recovery(self, key, record):
@@ -198,15 +242,24 @@ class Project:
             values = {"masters_by_design": scopes, "masters": scopes.get(id, {}), "selected": id}
             db.executemany("UPDATE project SET data=? WHERE key=?", ((json.dumps(v), k) for k, v in values.items()))
 
-    def enqueue(self, rows):
+    def enqueue(self, rows, *, workspace=None):
         result = []
         with self.transaction() as db:
             for kind, spec, prior in rows:
                 job_id = uid()
-                db.execute("INSERT INTO job(id,kind,created,spec,state,retry_of) VALUES (?,?,?,?,?,?)",
-                           (job_id, kind, time.time(), json.dumps(spec), "queued", prior))
+                self.insert_job(db, job_id, kind, spec, prior)
                 result.append(job_id)
+            if workspace is not None:
+                self.store_workspace(db, workspace)
         return result
+
+    def insert_job(self, db, job_id, kind, spec, prior):
+        created = time.time()
+        db.execute("INSERT INTO job(id,kind,created,spec,state,retry_of) VALUES (?,?,?,?,?,?)",
+                   (job_id, kind, created, json.dumps(spec), "queued", prior))
+        scope = self.version_scope(kind, spec)
+        if scope is not None:
+            self.add_version(db, job_id, scope, created)
 
     @staticmethod
     def decode_job(row):
@@ -221,6 +274,8 @@ class Project:
 
     def recover(self):
         with self.transaction() as db:
+            db.execute("UPDATE job SET state='cancelled', detail='Image generation retired; existing results are retained' "
+                       "WHERE kind='image' AND state IN ('queued','running','cancelling','reconcile','unknown','interrupted')")
             db.execute("UPDATE job SET state='reconcile', detail='Checking original ComfyUI task' "
                        "WHERE state='running' AND kind='h3'")
             db.execute("UPDATE job SET state='unknown', detail='Interrupted while cancelling; check original task' "
@@ -246,12 +301,13 @@ class Project:
     def complete_h3(self, id, source, auto_pixels, *, pixel_options=None):
         source = {**source, "id": assert_id(id)}
         with self.transaction() as db:
-            db.execute("INSERT OR IGNORE INTO artifact VALUES (?,?,?,?)", (id, "source", time.time(), json.dumps(source)))
+            created = time.time()
+            db.execute("INSERT OR IGNORE INTO artifact VALUES (?,?,?,?)", (id, "source", created, json.dumps(source)))
+            self.add_version(db, id, self.version_scope("source", source), created)
             exists = db.execute("SELECT 1 FROM job WHERE kind='pixels' AND retry_of=?", (id,)).fetchone()
             if auto_pixels and not exists:
                 spec = dict(label=source["label"], source=source, options=freeze_options(source, pixel_options or {}))
-                db.execute("INSERT INTO job(id,kind,created,spec,state,retry_of) VALUES (?,?,?,?,?,?)",
-                           (uid(), "pixels", time.time(), json.dumps(spec), "queued", id))
+                self.insert_job(db, uid(), "pixels", spec, id)
             db.execute("UPDATE job SET state='done', detail='', result=? WHERE id=?", (json.dumps({"source": id}), id))
 
     def progress(self, id, detail):
@@ -266,12 +322,16 @@ class Project:
     def snapshot(self):
         with self.lock:
             profile = {row["key"]: json.loads(row["data"]) for row in self.db.execute("SELECT * FROM project")}
-            jobs = [self.decode_job(row) for row in self.db.execute("SELECT * FROM job ORDER BY created DESC LIMIT 200")]
+            versions = {row["id"]: {"number": row["number"], "created": row["created"]}
+                        for row in self.db.execute("SELECT id,number,created FROM version")}
+            jobs = [self.decode_job(row) for row in self.db.execute(
+                """SELECT * FROM job WHERE kind='h3' OR state IN ('queued','running','reconcile','cancelling','unknown')
+                   OR id IN (SELECT id FROM job ORDER BY created DESC,id LIMIT 200) ORDER BY created DESC,id""")]
             # Job receipts are kept in SQLite and on disk, not pushed through the renderer on every poll.
             for row in jobs:
                 spec = row.pop("spec")
                 row["label"] = spec.get("label", row["kind"])
-                for key in ("action", "direction"):
+                for key in ("action", "direction", "action_id", "name"):
                     if key in spec:
                         row[key] = spec[key]
                 if row["kind"] == "pixels" and "source" in spec:
@@ -281,8 +341,11 @@ class Project:
                     if spec["source"].get("mode") == "toonout":
                         row["max_edge_fit_error"] = options.get("max_edge_fit_error", DEFAULT_MAX_EDGE_FIT_ERROR)
                 row.pop("result", None)
-        return {**profile, "root": str(self.root), "images": self.items("image"), "sources": self.items("source"),
-                "renders": self.items("render"), "jobs": jobs}
+                row["version"] = versions.get(row["id"])
+            sources = [dict(item, version=versions.get(item["id"])) for item in self.items("source")]
+            renders = [dict(item, version=versions.get(item["id"])) for item in self.items("render")]
+        return {**profile, "root": str(self.root), "images": self.items("image"), "sources": sources,
+                "renders": renders, "jobs": jobs}
 
     def asset_path(self, name):
         if not isinstance(name, str) or len(name) > 500 or "\\" in name or ":" in name:
@@ -292,7 +355,9 @@ class Project:
             raise ValueError("Only project-owned preview images can be opened")
         return str(path)
 
-    def export(self, folder, ids):
+    def export(self, folder, ids, sizes=(128, 256)):
+        if not isinstance(sizes, (list, tuple)) or not sizes or any(type(s) is not int or s not in (128, 256) for s in sizes):
+            raise ValueError("Choose 128 px, 256 px or both export sizes")
         folder = Path(folder).resolve(strict=True)
         if not ids or not folder.is_dir():
             raise ValueError("Select a finished animation and an export folder")
@@ -310,6 +375,8 @@ class Project:
                 for variant in render["variants"]:
                     if type(variant["size"]) is not int or variant["size"] not in (128, 256):
                         raise ValueError("Unknown export size")
+                    if variant["size"] not in sizes:
+                        continue
                     path = core.contained(self.root, variant["manifest"])
                     if core.digest(path) != variant["sha256"]:
                         raise ValueError("Export manifest was modified")
@@ -332,6 +399,8 @@ class Project:
                     clip["variants"].append(dict(size=variant["size"], pivot=manifest["pivot"], loop=manifest["loop"],
                         manifest=relative(stage, destination / "animation.json"), atlas=relative(stage, destination / manifest["atlas"]),
                         frames=[{**frame, "path": relative(stage, destination / frame["path"])} for frame in manifest["frames"]]))
+                if not clip["variants"]:
+                    raise ValueError("This version does not contain the requested export size")
                 clips.append(clip)
             core.write_json(stage / "character.json", dict(schema_version=1, format="h3-studio-character",
                             name=self.get("name"), clips=clips))

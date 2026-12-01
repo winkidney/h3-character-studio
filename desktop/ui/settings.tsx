@@ -1,5 +1,5 @@
-import {useState, type ReactElement} from 'react';
-import {ArrowUpRightIcon, XIcon} from 'lucide-react';
+import {type ReactElement} from 'react';
+import {XIcon} from 'lucide-react';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger} from '@/components/ui/dialog';
@@ -47,17 +47,7 @@ export function Settings({trigger,preferences,setPreferences,state,run}: {trigge
 
 function Backends({state,run}:{state:State;run:Invoke}) {
   const {t} = useI18n();
-  const [signedIn,setSignedIn] = useState<boolean>();
   return <>
-    <section><div className="eyebrow">{t('settings.design')}</div><h3>Codex · ImageGen</h3>
-      <p>{t('settings.codex',{version:state.codex_version})}</p>
-      <div className="inline"><Button variant="outline" onClick={()=>void run('codex.login')}>{t('settings.signIn')}<ArrowUpRightIcon/></Button>
-      <Button variant="outline" onClick={async()=>{
-        const result=await run('codex.status') as {signed_in?:boolean}|undefined;
-        if(result)setSignedIn(Boolean(result.signed_in));
-      }}>{t('settings.checkSignIn')}</Button></div>
-      {signedIn!==undefined&&<p className="notice" role="status">{t(signedIn?'settings.signedIn':'settings.signedOut')}</p>}
-    </section>
     <section><div className="eyebrow">{t('settings.motion')}</div>
       <h3>{t('settings.runtime')} <Badge variant="secondary">{t(state.pack.ready?'settings.ready':'settings.notInstalled')}</Badge></h3>
       <p>{t('settings.runtimeDescription',{platform:state.pack.platform})}</p>
