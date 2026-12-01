@@ -119,9 +119,10 @@ class Project:
         directory.mkdir(parents=True, exist_ok=False)
         path = directory / "original.png"
         shutil.copyfile(source, path)
-        read_png(path)
+        with read_png(path) as image:
+            size = list(image.size)
         return self.put("image", dict(path=relative(self.root, path), sha256=core.digest(path), label=name or source.stem,
-                                      provenance=provenance or {"provider": "imported-png"}), image_id)
+                                      size=size, provenance=provenance or {"provider": "imported-png"}), image_id)
 
     def accept_master(self, artifact_id, direction, *, preserve_canvas=False):
         asset = self.artifact(artifact_id, "image")

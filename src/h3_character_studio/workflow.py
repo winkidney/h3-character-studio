@@ -7,6 +7,7 @@ DATA = Path(__file__).with_name("data")
 COMFY_REVISION = "a8686f2b33fc540f137df50c0f0719953830a5e7"
 NODE_REVISION = "5443a2aa16cfbd98bb2f7dcc8bdcb70439e08529"
 IDENTITY_LOADER = "16"
+DECODE_DEFAULTS = dict(tile_size=256, overlap=64, temporal_size=64, temporal_overlap=8)
 
 
 def pose_loader(frame):
@@ -15,13 +16,21 @@ def pose_loader(frame):
 
 
 def graph(image, run_id, settings, prompt, seed, *, poses=None, background="#ff00ff", identity_reference=None):
-    g = copy.deepcopy(json.loads((DATA / "h3.api.json").read_text()))
+    g = copy.deepcopy(json.loads((DATA / "h3.api.json").read_text(encoding="utf-8")))
     g["1"]["inputs"]["image"] = image
     g["2"]["class_type"] = "H3CharacterReference"
     g["2"]["inputs"].update(background=background, width=settings["width"], height=settings["height"])
+    if "allow_upscale" in settings:
+        g["2"]["inputs"]["allow_upscale"] = settings["allow_upscale"]
     g["6"]["inputs"].update(prompt=prompt, width=settings["width"], height=settings["height"], length=settings["frames"])
-    g["8"]["inputs"]["steps"] = settings["steps"]
+    anchor_end = settings.get("anchor_end", True)
+    if not anchor_end:
+        g["6"]["inputs"].pop("last_frame", None)
+    g["8"]["inputs"].update(steps=settings["steps"], scheduler=settings.get("scheduler", "simple"),
+                            denoise=settings.get("denoise", 1.0))
+    g["9"]["inputs"]["sampler_name"] = settings.get("sampler", "res_multistep")
     g["10"]["inputs"]["noise_seed"] = seed
+    g["12"]["inputs"].update({key: settings.get(key, value) for key, value in DECODE_DEFAULTS.items()})
     poses = poses or {}
     guides = sorted(set(settings.get("extra_guide_frames", []) +
                         ([settings["mid_guide_frame"]] if settings["mid_guide_frame"] != -1 else [])) | poses.keys())
@@ -33,7 +42,7 @@ def graph(image, run_id, settings, prompt, seed, *, poses=None, background="#ff0
             "clip": ["4", 0], "prompt": prompt, "width": settings["width"], "height": settings["height"],
             "length": settings["frames"], "ref_image_size": "match",
             "ref_images.ref_image_0": ["2", 0], "ref_images.ref_image_1": [IDENTITY_LOADER, 0]}}
-        guides = [0, *guides, settings["frames"] - 1]
+        guides = [0, *guides, *([settings["frames"] - 1] if anchor_end else [])]
     conditioning = ["6", 0]
     for index, frame in enumerate(guides, 17):
         key = str(index)

@@ -72,7 +72,7 @@ def prepare(path, direction, output, url):
     reference = references[direction]
     shutil.copy2(reference["master"], output / "master.png")
     (output / "character.yaml").write_bytes(Path(path).read_bytes())
-    (output / "prompt.txt").write_text(reference["prompt"] + "\n")
+    (output / "prompt.txt").write_bytes(reference["prompt"].encode("utf-8"))
     identifier = f'{spec["id"]}-{direction}-{uuid.uuid4().hex[:12]}'
     state = dict(schema_version=1, run_id=identifier, character_id=spec["id"], direction=direction,
                  status="preparing", url=url, settings=settings, seed=reference["seed"],

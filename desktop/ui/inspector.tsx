@@ -1,19 +1,15 @@
-import {cloneElement, useEffect, useId, useState, type ReactElement} from 'react';
+import {useEffect, useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {Checkbox} from '@/components/ui/checkbox';
 import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {NativeSelect} from '@/components/ui/native-select';
 import {Textarea} from '@/components/ui/textarea';
-import {clipTitle, imageTitle, jobTitle, useI18n} from './i18n';
-import {asset, directions, fields, stages, type Direction, type Invoke, type Motion, type NodeId, type Project, type State, type Template} from './types';
+import {clipTitle, imageTitle, useI18n} from './i18n';
+import {Field} from './field';
+import {MotionEditor} from './motion-editor';
+import {asset, directions, fields, stages, type Branch, type Direction, type Invoke, type MotionDraft, type NodeId, type Project, type State, type Template} from './types';
 
-function Field({label,children}:{label:string;children:ReactElement<{id?:string}>}) {
-  const id=useId();
-  return <div className="inspector-field"><Label htmlFor={id}>{label}</Label>{cloneElement(children,{id})}</div>;
-}
-
-const motions: Motion[] = ['walk','idle-breathe','idle-look','dance'];
 const numberList = (text:string) => text.split(',').map(v=>Number(v.trim()));
 
 export function Inspector({project,panel,branchId,run,state,onStage,onPick,chooseBranch}:{project:Project;panel:NodeId;branchId:string;run:Invoke;state:State;
@@ -22,14 +18,9 @@ export function Inspector({project,panel,branchId,run,state,onStage,onPick,choos
   const [draft,setDraft]=useState(project.draft);
   const [name,setName]=useState(project.name);
   const [copy,setCopy]=useState('');
-  const [direction,setDirection]=useState<Direction>('S');
-  const [motion,setMotion]=useState<Motion>('walk');
-  const [prompt,setPrompt]=useState('');
-  const [width,setWidth]=useState(768);
-  const [count,setCount]=useState(56);
-  const [steps,setSteps]=useState(40);
-  const [seed,setSeed]=useState('41');
-  const [background,setBackground]=useState('auto');
+  const [motionDraft,setMotionDraft]=useState(state.h3_options.defaults);
+  const direction=motionDraft.direction;
+  const setDirection=(value:Direction)=>setMotionDraft(previous=>previous.direction===value?previous:{...previous,direction:value,view_id:''});
   const [sourceId,setSourceId]=useState('');
   const [sourceLabel,setSourceLabel]=useState('');
   const [sourceMode,setSourceMode]=useState('rgba');
@@ -44,32 +35,23 @@ export function Inspector({project,panel,branchId,run,state,onStage,onPick,choos
   const [regions,setRegions]=useState('');
   const [loop,setLoop]=useState(true);
   const [exports,setExports]=useState<string[]>([]);
-  const [native,setNative]=useState('');
   const snapshot=JSON.stringify(project.draft);
   useEffect(()=>{setDraft(JSON.parse(snapshot) as Template);},[snapshot]);
   useEffect(()=>{setName(project.name);},[project.name]);
   const branch=project.branches.find(b=>b.id===branchId);
   const branchSnapshot=JSON.stringify(branch||null);
+  const defaultsSnapshot=JSON.stringify(state.h3_options.defaults);
   useEffect(()=>{
-    const entry=JSON.parse(branchSnapshot);
-    if(entry){setMotion(entry.action);setDirection(entry.direction);setPrompt(entry.prompt);setWidth(entry.width);
-      setCount(entry.frames);setSteps(entry.steps);setSeed(entry.seed);setBackground(entry.background||'auto');}
-  },[branchSnapshot]);
+    const entry=JSON.parse(branchSnapshot) as Branch|null;
+    if(entry){const {id,...saved}=entry;
+      setMotionDraft({...JSON.parse(defaultsSnapshot) as MotionDraft,...saved,height:entry.height??entry.width,
+        background:entry.background==='neutral'?'#808080':entry.background||'auto'});}
+  },[branchSnapshot,defaultsSnapshot]);
   const source=project.sources.find(s=>s.id===sourceId) ?? project.sources.at(-1);
-  const candidates=project.images.filter(i=>i.provenance.provider!=='approved-master' && !project.references.includes(i.id));
-  const doneH3=project.jobs.filter(j=>j.kind==='h3'&&j.state==='done');
-  const usable=state.models.ready&&state.pack.ready;
-  const tailAvailable=project.sources.some(s=>s.provenance.sample_recipe&&s.provenance.action==='idle-tail');
-  const sampleTake=project.sources.find(s=>s.provenance.sample_recipe&&s.provenance.action===motion&&s.direction===direction);
-  const approvedMaster=project.images.find(i=>i.id===project.masters[direction]);
-  const sampleTakeReady=!!approvedMaster&&approvedMaster.sha256===sampleTake?.provenance.master?.sha256;
+  const candidates=project.images.filter(i=>!['approved-master','motion-reference'].includes(i.provenance.provider) && !project.references.includes(i.id));
   const openFile=async(kind:'png'|'graph')=>(await window.studio.choose(kind))[0];
   const importPng=async(role:string)=>{const path=await openFile('png'); if(path)await run('image.import',{path,role,direction});};
   const save=()=>run('project.edit',{name,draft});
-  const queue=async(all:boolean)=>{
-    const clips=all?[...directions.map(d=>({action:'walk',direction:d})),...motions.slice(1).map(action=>({action,direction}))]:[{action:motion,direction,prompt}];
-    await run('h3.enqueue',{clips,width,frames:count,steps,seed,background});
-  };
   const importFrames=async()=>{
     const paths=(await window.studio.choose('frames')).sort(new Intl.Collator(locale,{numeric:true}).compare);
     if(paths.length)await run('source.import',{paths,direction,mode:sourceMode,label:sourceLabel.trim()||t('pixel.imported'),fps,
@@ -115,47 +97,8 @@ export function Inspector({project,panel,branchId,run,state,onStage,onPick,choos
         onClick={()=>void run('image.master',{id:img.id,direction})}><img src={asset(project.id,img.path)} alt=""/><span>{t('masters.approve',{direction})}</span></Button>)}</div>
       <Button onClick={()=>onStage('actions')}>{t('masters.toMotion')}</Button>
     </>}
-    {panel==='actions'&&<>
-      <p>{t('h3.description')}</p>
-      <Field label={t('h3.branch')}><NativeSelect aria-label={t('h3.branch')} value={branchId} onChange={e=>chooseBranch(e.target.value)}>
-        <option value="">{t('h3.default')}</option>{project.branches.map(b=><option value={b.id} key={b.id}>{t(`motion.${b.action}`)} · {b.direction}</option>)}
-      </NativeSelect></Field>
-      {!usable&&<p className="notice">{t('h3.setupRequired')}</p>}
-      <Field label={t('h3.motion')}><NativeSelect value={motion} onChange={e=>setMotion(e.target.value as Motion)}>
-        {motions.map(m=><option key={m} value={m}>{t(`motion.${m}`)}</option>)}
-        {tailAvailable&&<option value="idle-tail">{t('motion.idle-tail')}</option>}
-      </NativeSelect></Field>
-      {chooseDirection}
-      <Field label={t('h3.notes')}><Textarea rows={2} placeholder={t('h3.notesPlaceholder')} value={prompt} onChange={e=>setPrompt(e.target.value)}/></Field>
-      <details><summary>{t('h3.parameters')}</summary>
-        <Field label={t('h3.canvas')}><NativeSelect value={width} onChange={e=>setWidth(+e.target.value)}>{[256,384,512,640,768,896,1024].map(n=><option key={n}>{n}</option>)}</NativeSelect></Field>
-        <Field label={t('h3.frames')}><NativeSelect value={count} onChange={e=>setCount(+e.target.value)}>{Array.from({length:15},(_,i)=>22+i*17).map(n=><option key={n}>{n}</option>)}</NativeSelect></Field>
-        <Field label={t('h3.steps')}><Input type="number" min={1} max={100} value={steps} onChange={e=>setSteps(+e.target.value)}/></Field>
-        <Field label={t('h3.seed')}><Input inputMode="numeric" value={seed} onChange={e=>setSeed(e.target.value)}/></Field>
-        <Field label={t('h3.background')}><NativeSelect value={background} onChange={e=>setBackground(e.target.value)}>
-          <option value="auto">{t('h3.backgroundAuto')}</option><option value="neutral">{t('h3.backgroundNeutral')}</option>
-        </NativeSelect></Field>
-      </details>
-      <div className="inline">
-        <Button variant="outline" onClick={()=>void run('project.branch',{action:motion,direction,prompt,width,frames:count,steps,seed,background})}>{t('h3.addBranch')}</Button>
-        {branch&&<><Button variant="outline" onClick={()=>void run('project.branch',{id:branch.id,action:motion,direction,prompt,width,frames:count,steps,seed,background})}>{t('h3.saveBranch')}</Button>
-          <Button variant="outline" onClick={async()=>{await run('project.branch',{id:branch.id,remove:true});chooseBranch('');}}>{t('h3.removeBranch')}</Button></>}
-      </div>
-      {motion!=='idle-tail'&&<Button disabled={!usable||!project.masters[direction]} onClick={()=>void queue(false)}>{t('h3.enqueue',{motion:t(`motion.${motion}`),direction})}</Button>}
-      {sampleTake&&<>
-        <Button variant={motion==='idle-tail'?'default':'outline'} disabled={!usable||!sampleTakeReady}
-          onClick={()=>void run('sample.regenerate',{source:sampleTake.id})}>{t('h3.sampleTake')}</Button>
-        <small>{t(sampleTakeReady?'h3.sampleTakeHint':'error.sampleMaster')}</small>
-      </>}
-      <Button variant="outline" disabled={!usable||Object.keys(project.masters).length!==8} onClick={()=>void queue(true)}>{t('h3.enqueuePack')}</Button>
-      <details><summary>{t('native.advanced')}</summary>
-        <p>{t('native.description')}</p>
-        <NativeSelect aria-label={t('native.source')} value={native} onChange={e=>setNative(e.target.value)}>
-          <option value="">{t('native.empty')}</option>{doneH3.map(j=><option key={j.id} value={j.id}>{jobTitle(t,j)}</option>)}
-        </NativeSelect><Button variant="outline" disabled={!usable} onClick={()=>void run('native.open',{job:native||null})}>{t('native.open')}</Button>
-        {state.native_active&&<Button variant="outline" onClick={()=>void run('native.resume')}>{t('native.resume')}</Button>}
-      </details>
-    </>}
+    {panel==='actions'&&<MotionEditor draft={motionDraft} onDraft={setMotionDraft} project={project} state={state}
+      branchId={branchId} chooseBranch={chooseBranch} run={run}/>}
     {panel==='pixel'&&<>
       <p>{t('pixel.description')}</p>
       <Field label={t('pixel.animation')}><NativeSelect aria-label={t('pixel.animation')} value={source?.id||''} onChange={e=>setSourceId(e.target.value)}>

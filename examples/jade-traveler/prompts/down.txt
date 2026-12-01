@@ -1,1 +1,13 @@
-The exact jade-green twin-ponytail traveler from this direction reference. Preserve her warm brown eyes, face shape, adult-chibi proportions, two high unbraided dark-brown ponytails, engraved silver hair cuffs with jade leaf pendants, cream short capelet and geometric woven border, jade-green wrap blouse and wide cream patterned cuffs, teal pleated layered skirt with cream bands and inserts, plum sash and ties, charcoal leggings, brown wrapped boots and silver buckles. Preserve the silver cape brooch, wrist cuffs, curved waist ornament and its three separate attached jade/silver pendants, leather satchel on anatomical right hip and its strap from anatomical left shoulder. Keep garment layers, woven motifs, hardware and attachment points consistent in every frame. Fixed mildly elevated orthographic DIRECT FRONT view, screen DOWN. BOTH eyes, chest, pelvis and shoes face the viewer throughout; arms and feet swing forward/back in depth with mild foreshortening; never turn sideways. Walking IN PLACE continuously at constant moderate cadence from first to last frame. Two complete walking cycles in 2.33 seconds. Alternate feet through grounded contact, weight support, passing and push-off; one foot supports the body. Arms swing opposite the corresponding legs and complete forward/back movement. Stable pelvis root and ground reference, small vertical bob. No start, stop, idle pause, running, turning or movement across the canvas. Both ponytails have separate gravity-driven delayed sway; silver root cuffs stay attached and rigid. Capelet and skirt have restrained hip-driven folds and hem motion. The three waist pendants swing separately with slight delay while staying connected. Satchel has small delayed swing on the existing strap. Silver cuffs, brooch and boot buckles never bend or melt. Preserve crisp dimensional pixel-art outlines, coherent cel-shading clusters and stable teal, cream, plum, brown, jade and silver colors. No invented ornaments, lost patterns, body morphing, smeared contour, blurry edges or extra limbs. Flat uniform solid #ff00ff magenta background, no ground drawing, shadow, environment, camera motion, zoom, cuts, captions or extra objects.
+How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot 1) aligns with the 2.33-second mark of the target video.
+
+integrated_multimodal_description: [Shot 1] 从 Picture 1 的姿势开始。银饰少女保持方向图里的成熟女孩 Q 版比例、棕色高双马尾、雕花银发箍与玉叶。保持米色短披肩的织纹、玉绿色交襟上衣、层叠青裙、梅色腰带、棕靴和银扣。可见的胸针、腕饰和腰间三枚独立玉银坠保持原位。固定略俯的正交全身镜头，人物居中、尺寸固定，鞋底基准稳定。整个方形画幅的背景始终是均匀的 #FF00FF 纯洋红。正面朝画面下方，双眼对称，头、胸口、胯部和脚尖都朝向镜头。手脚沿画面深度前后交替。皮包保持在角色自身右髋，背带仍从左肩延伸。
+
+从参考姿势进入原地步态，以均匀的节奏完成两轮左右交替。前脚着地承重，后脚蹬离后低抬经过支撑脚。髋部随换脚轻微起伏，手臂在身体两侧与对侧腿交替前后摆动。双马尾分别随重心稍晚一点回摆，披肩、裙边和玉银坠只做受力带来的小幅跟随。原有背带与配件保持连接，银箍、胸针和鞋扣维持硬质轮廓，色块和织纹清晰稳定。
+
+最后一步随着换重自然接回 Picture 2 的起始姿势和构图。
+
+overall_soundscape:
+N/A
+
+non_diegetic_music:
+N/A

@@ -4,25 +4,11 @@
 
 银饰少女流程的参数基线是 768×768、56 帧、24 FPS、40 步、simple scheduler、res_multistep sampler；首尾使用同一方向母版，27 帧处可加入同一母版作为中间引导。H3 合法帧数为 `17k+5`，最少 22。新角色先测试 right 方向，确认运动和设计后逐方向串行制作。
 
-动画提示词同时写明身份、朝向、步态、附属物和排除项。例如：
-
-```text
-The exact traveler from this direction reference. Preserve face, proportions,
-two high unbraided ponytails, jade ornaments, cream capelet, green garment layers and woven borders,
-plum sash, silver hair cuffs, cape brooch, wrist cuffs, waist pendants, strap route and leather satchel attachment.
-Fixed mildly elevated orthographic [DIRECTION VIEW]; pelvis, knees and shoes face [DIRECTION].
-Walk IN PLACE continuously from first to last frame, constant moderate cadence,
-two complete walking cycles in 2.33 seconds. Alternate grounded contact, support,
-passing and push-off; arms swing opposite the legs. Keep root and ground reference stable.
-No starts, stops, idle pauses, running, turning or movement across the canvas.
-Both ponytails, capelet, skirt and waist pendants follow the step with small gravity-driven delay.
-The satchel remains attached, with restrained swing; rigid silver cuffs and brooch do not bend.
-Stable crisp pixel contours, woven motifs and colors. No morphing or invented ornaments.
-Uniform solid #ff00ff magenta background, no ground drawing, shadow, environment,
-camera motion, zoom, cuts, captions, extra limbs or objects.
-```
+银饰少女的现行提示词使用 H3 首尾帧三段结构，关键帧对齐行沿用官方格式，动作正文为中文。[四个方向与背向变体](../../examples/jade-traveler/prompts/)保留各自的朝向、配件遮挡、步态和洋红背景。只用首帧时改用 I2VA 格式，加了全局人设图的桌面动作使用 Ref2VA 六段格式。[MiniMax H3 关键帧指南](https://github.com/MiniMax-AI/MiniMax-H3/blob/main/.agents/skills/h3-prompt-writing/references/base-en.txt)
 
 正面强调双眼和胸口朝观察者，手脚在深度方向摆动；背面强调不露脸、不出现胸饰；侧向强调髋、膝和鞋朝对应侧。提示词不是循环已经无缝的证明。
+
+下面是历史实验，不是当前中文稿的验收。原英文示例可在本轮改写前的 `8de85bf099` 中查到，已提交任务以各自冻结的 `prompt.txt` 为准。
 
 背面首轮 `up-001` 失败：原提示词前段包含眼睛、脸型和胸前饰物，后段虽排除正面，模型仍把大多数中间帧生成正面。保留完整作业和联系图，禁止从少数背面引导帧拼成假动画。修订 `prompts/up-v2.txt` 只描述后脑、背披肩、后裙与背向步态，移除正面身份词；`character-up-v2.yaml` 使用新种子 442，并在 13、27、41 帧串联背面母版引导。额外引导可能造成停顿，生成后必须重新检查连续步态；提交成功不表示修订通过。实际最终结果另记制作状态。
 

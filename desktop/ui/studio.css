@@ -146,6 +146,7 @@ textarea {resize:vertical}
 .welcome-art strong {font-size:.84rem}
 
 .desk {display:grid; grid-template-columns:210px minmax(0,1fr) 300px; flex:1; min-height:0}
+.desk[data-stage="actions"] {grid-template-columns:210px minmax(0,1fr) 356px}
 .library, .inspector, .settings-body, .queue-body {overflow:auto; scrollbar-color:var(--input) transparent; scrollbar-width:thin}
 .library, .inspector {background:var(--panel)}
 .library {border-right:1px solid var(--border); padding:16px 12px}
@@ -185,6 +186,34 @@ textarea {resize:vertical}
 .inspector [data-slot=native-select-wrapper] {max-width:100%; width:100%}
 .inspector>button, .inspector details>button {width:100%; margin:4px 0}
 .inspector small, .task small, .export-row small {display:block; color:var(--muted-ink); line-height:1.45; font-size:.77rem; overflow-wrap:anywhere}
+.motion-editor {display:grid; gap:9px}
+.motion-editor > p {margin:0}
+.motion-editor > .inspector-field {margin:0}
+.motion-editor .motion-reader, .motion-section {min-width:0; border:1px solid var(--border); border-radius:7px; padding:10px;}
+.motion-reader .inspector-field {margin-top:0}
+.motion-reader button {width:100%}
+.motion-reader small {margin-top:6px}
+.motion-section h3 {display:flex; align-items:center; gap:7px; margin:0 0 5px; font-size:.88rem; font-weight:650;}
+.motion-section h3 svg {width:14px; height:14px; color:var(--muted-ink)}
+.motion-grid {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:8px}
+.motion-grid .inspector-field {min-width:0; margin:5px 0}
+.motion-grid select {max-width:100%; min-width:0; text-overflow:ellipsis}
+.motion-grid input, .motion-ref-size {font-variant-numeric:tabular-nums}
+.motion-ref {min-width:0; padding-top:7px}
+.motion-ref + .motion-ref {margin-top:10px; padding-top:11px; border-top:1px solid var(--border)}
+.motion-ref-header {display:grid; grid-template-columns:42px minmax(0,1fr); gap:8px; align-items:center; margin-bottom:7px}
+.motion-ref-meta strong {font-size:.83rem; font-weight:650}
+.motion-ref-meta small {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.motion-ref-thumb {display:grid; place-items:center; width:42px; height:42px; border:1px solid var(--border); border-radius:5px; overflow:hidden; color:var(--muted-ink)}
+.motion-ref-thumb img {width:100%; height:100%; object-fit:contain}
+.motion-ref-thumb svg {width:16px; height:16px}
+.motion-ref-controls {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px; margin-bottom:4px}
+.motion-ref-controls select {max-width:100%; min-width:0; text-overflow:ellipsis}
+.motion-colors {display:flex; flex-wrap:wrap; gap:4px; margin:5px 0 7px}
+.motion-colors button[aria-pressed="true"] {border-color:var(--ring); background:var(--muted)}
+.motion-toggle {padding:4px 0}
+.motion-prompt {resize:vertical; overflow-wrap:anywhere}
+.motion-submit {width:100%}
 .notice, .inspector .notice, .settings-body .notice {background:var(--alert-fill); color:var(--alert-ink); padding:8px 9px; border-radius:6px; display:block}
 .picker-grid, .compass {display:grid; gap:5px; margin:8px 0}
 .picker-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -243,6 +272,7 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 
 @media (max-width:1190px) {
   .desk {grid-template-columns:177px minmax(0,1fr) 267px}
+  .desk[data-stage="actions"] {grid-template-columns:177px minmax(0,1fr) 312px}
   .inspector {padding:13px 10px}
   .topbar {grid-template-columns:190px minmax(0,1fr) auto}
   .preview-top [data-slot=native-select-wrapper] {max-width:146px}

@@ -15,7 +15,7 @@ from urllib.parse import quote
 
 import yaml
 
-from .. import core, generation, setup, workflow
+from .. import core, generation, prompts, setup, workflow
 from .install import interpreter, read_json
 from .messages import Notice, Progress
 from .pixels import read_png, relative, ingest
@@ -23,19 +23,26 @@ from .aw import chroma
 
 FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 LEGACY_CONNECT_LIMIT = 2.5
+CANVAS_SIZES = (256, 384, 512, 640, 768, 896, 1024)
+FRAME_COUNTS = tuple(range(22, 261, 17))
+# Names from the pinned ComfyUI KSamplerSelect/BasicScheduler schemas.
+SAMPLERS = (
+    "res_multistep", "euler", "euler_cfg_pp", "euler_ancestral", "euler_ancestral_cfg_pp", "heun", "heunpp2",
+    "exp_heun_2_x0", "exp_heun_2_x0_sde", "dpm_2", "dpm_2_ancestral", "lms", "dpm_fast", "dpm_adaptive",
+    "dpmpp_2s_ancestral", "dpmpp_2s_ancestral_cfg_pp", "dpmpp_sde", "dpmpp_sde_gpu", "dpmpp_2m", "dpmpp_2m_cfg_pp",
+    "dpmpp_2m_sde", "dpmpp_2m_sde_gpu", "dpmpp_2m_sde_heun", "dpmpp_2m_sde_heun_gpu", "dpmpp_3m_sde",
+    "dpmpp_3m_sde_gpu", "ddpm", "lcm", "ipndm", "ipndm_v", "deis", "cfgpp_ud10_ab", "res_multistep_cfg_pp",
+    "res_multistep_ancestral", "res_multistep_ancestral_cfg_pp", "gradient_estimation", "gradient_estimation_cfg_pp",
+    "er_sde", "seeds_2", "seeds_3", "sa_solver", "sa_solver_pece", "ddim", "uni_pc", "uni_pc_bh2",
+)
+SCHEDULERS = ("simple", "sgm_uniform", "karras", "exponential", "ddim_uniform", "beta", "normal", "linear_quadratic", "kl_optimal")
 DIRECTIONS = {
     "N": "directly away from camera, back view facing screen up", "NE": "rear three-quarter, facing screen up-right",
     "E": "profile facing screen right", "SE": "front three-quarter, facing screen down-right",
     "S": "directly toward the camera, front view facing screen down", "SW": "front three-quarter, facing screen down-left",
     "W": "profile facing screen left", "NW": "rear three-quarter, facing screen up-left",
 }
-ACTIONS = {
-    "walk": ("Walk", "Walk in place with natural alternate grounded foot contacts, alternating stride and opposite arm swing."),
-    "idle-breathe": ("Breathing idle", "Stand planted. Gentle breathing, a light shoulder rise and a blink, then return to neutral."),
-    "idle-look": ("Curious idle", "Stay planted. Glance sideways and back, with slight head and shoulder motion and no torso turn."),
-    "idle-tail": ("Tail idle", "Hold the original pose motionless. Only the tip of the attached tail sways gently from side to side."),
-    "dance": ("Short dance", "Perform a two-beat cute side-step dance in place, alternate feet and lift both hands briefly, then return to the exact stance."),
-}
+ACTIONS = prompts.ACTION_LABELS
 
 
 class PendingSubmission(RuntimeError):
@@ -363,22 +370,34 @@ class Runtime:
 
 
 def action_settings(data):
-    side, frames, steps = data.get("width", 768), data.get("frames", 56), data.get("steps", 40)
-    if type(side) is not int or side not in (256, 384, 512, 640, 768, 896, 1024):
-        raise ValueError("Use a supported square H3 canvas (256–1024)")
-    if type(frames) is not int or frames not in range(22, 261, 17):
+    width, frames, steps = data.get("width", 768), data.get("frames", 56), data.get("steps", 40)
+    height = data.get("height", width)
+    if any(type(side) is not int or side not in CANVAS_SIZES for side in (width, height)):
+        raise ValueError("Use a supported H3 width and height (256–1024 px)")
+    if type(frames) is not int or frames not in FRAME_COUNTS:
         raise ValueError("H3 frame count must be 17k+5, from 22 to 260")
     if type(steps) is not int or not 1 <= steps <= 100:
         raise ValueError("H3 steps must be 1 to 100")
-    return dict(width=side, height=side, frames=frames, steps=steps, fps=24.0, mid_guide_frame=-1)
-
-
-def action_prompt(kind, direction, background, custom):
-    motion = custom.strip() or ACTIONS[kind][1]
-    return (f"The exact same single character as in the image. {DIRECTIONS[direction]}. Keep that fixed direction, "
-            "identity, clothes, scale and floor anchor throughout. Fixed full-body mildly elevated orthographic camera. "
-            f"{motion} Keep small contiguous pixel colors and a crisp silhouette. Fixed square framing. Flat uniform "
-            f"{background} background with no drawn floor, shadows, cuts, text, zoom, extra limbs or props.")
+    fps, denoise = data.get("fps", 24.0), data.get("denoise", 1.0)
+    if type(fps) not in (int, float) or not 1 <= fps <= 60:
+        raise ValueError("Output FPS must be 1 to 60")
+    if type(denoise) not in (int, float) or not 0 < denoise <= 1:
+        raise ValueError("Denoise must be greater than 0 and at most 1")
+    sampler, scheduler = data.get("sampler", "res_multistep"), data.get("scheduler", "simple")
+    if sampler not in SAMPLERS or scheduler not in SCHEDULERS:
+        raise ValueError("Choose a supported sampler and scheduler")
+    limits = {"tile_size": (64, 32), "overlap": (0, 32), "temporal_size": (8, 4), "temporal_overlap": (4, 4)}
+    decode = {k: data.get(k, default) for k, default in workflow.DECODE_DEFAULTS.items()}
+    if any(type(decode[k]) is not int or not minimum <= decode[k] <= 4096 or decode[k] % step
+           for k, (minimum, step) in limits.items()):
+        raise ValueError("Use valid VAE tile distances in multiples of 32 px or 4 frames")
+    if decode["overlap"] * 4 > decode["tile_size"] or decode["temporal_overlap"] * 2 > decode["temporal_size"]:
+        raise ValueError("VAE overlap must fit within a quarter of the spatial tile and half of the temporal tile")
+    flags = {k: data.get(k, default) for k, default in (("anchor_end", True), ("allow_upscale", True))}
+    if any(type(v) is not bool for v in flags.values()):
+        raise ValueError("Invalid H3 input processing option")
+    return dict(width=width, height=height, frames=frames, steps=steps, fps=float(fps), mid_guide_frame=-1,
+                sampler=sampler, scheduler=scheduler, denoise=float(denoise), **decode, **flags)
 
 
 def generation_prompt(spec, background):
@@ -390,7 +409,11 @@ def generation_prompt(spec, background):
         return prompt
     if mode != "studio":
         raise ValueError("Unknown H3 prompt mode")
-    return action_prompt(spec["action"], spec["direction"], background, spec["prompt"])
+    settings = spec["settings"]
+    return prompts.motion_prompt(spec["action"], spec["direction"], background, frames=settings["frames"],
+                                 anchor_end=settings.get("anchor_end", True),
+                                 with_identity=bool(spec.get("identity_reference")),
+                                 notes=spec["prompt"], whale=spec.get("prompt_profile") == "whale-girl")
 
 
 def safe_background(master):

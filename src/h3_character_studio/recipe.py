@@ -20,7 +20,7 @@ def identifier(value):
 
 def load(path):
     path = Path(path).resolve(strict=True)
-    spec = yaml.safe_load(path.read_text())
+    spec = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(spec, dict) or spec.get("schema_version") != 1:
         raise ValueError("Expected character YAML schema_version: 1")
     identifier(spec.get("id"))
@@ -63,7 +63,7 @@ def load(path):
                 raise ValueError("Masters must be nonempty square RGBA PNGs at least 256 pixels")
         if row.get("prompt_file"):
             prompt_path = core.contained(path.parent, row["prompt_file"])
-            prompt = prompt_path.read_text().strip()
+            prompt = prompt_path.read_text(encoding="utf-8").strip()
         else:
             prompt = row.get("prompt", "").strip()
         if not prompt:

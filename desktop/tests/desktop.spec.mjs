@@ -63,8 +63,10 @@ test('installed desktop opens offline, scrubs verified frames and exports after 
     await expect.poll(()=>page.getByRole('img',{name:'Matched comparison frame'}).evaluate(img=>img.naturalWidth)).toBe(128);
     await page.getByRole('button', {name: /H3 motion/}).click();
     await page.getByLabel('Motion', {exact:true}).selectOption('idle-tail');
-    await expect(page.getByRole('button', {name:'Regenerate sample take'})).toBeDisabled();
+    await expect(page.getByRole('button', {name:'Queue Tail idle · S'})).toBeDisabled();
+    await expect(page.getByRole('button', {name:'Load recipe into editor'})).toBeEnabled();
     await page.getByLabel('Motion', {exact:true}).selectOption('walk');
+    await page.locator('summary').filter({hasText:'Save a branch or queue a pack'}).click();
     await page.getByRole('button', {name: 'Add action branch'}).click();
     await expect(page.locator('.stage-badge').filter({hasText:'Action branch'})).toBeVisible();
     await page.getByLabel('Action branch', {exact:true}).selectOption({index:1});
@@ -93,6 +95,101 @@ test('installed desktop opens offline, scrubs verified frames and exports after 
   } finally {
     if (application) await application.close().catch(() => {});
     await rm(root, {recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('H3 recipe inputs can be swapped and saved without starting the provider', async ({}, testInfo) => {
+  const data=await mkdtemp(path.join(tmpdir(),'h3-motion-editor-'));
+  await preset(data);
+  let application;
+  try {
+    application=await launch(data);
+    const page=await application.firstWindow();
+    page.setDefaultTimeout(12_000);
+    await page.getByRole('button',{name:'Open offline sample'}).click();
+    await expect(page.getByRole('heading',{name:'Project library'})).toBeVisible();
+    await expect(page.getByLabel('Preview version').locator('option')).toHaveCount(16);
+    await page.getByRole('button',{name:/H3 motion/}).click();
+    await page.getByRole('button',{name:'Load recipe into editor'}).click();
+    await expect(page.getByLabel('Sampling steps')).toHaveValue('26');
+    await expect(page.getByLabel('Prompt mode')).toHaveValue('verbatim');
+    const promptBox=page.getByRole('textbox',{name:'H3 prompt',exact:true});
+    await expect(promptBox).toHaveValue(/integrated_multimodal_description: \[Shot 1\][\s\S]*唇线始终轻闭/);
+    await expect(page.getByRole('status').filter({hasText:'4 intermediate guides'})).toBeVisible();
+    const view=page.getByRole('img',{name:'Direction reference',exact:true});
+    await expect.poll(()=>view.evaluate(im=>im.naturalWidth)).toBe(1254);
+    const firstView=await page.getByLabel('Direction reference',{exact:true}).inputValue();
+
+    const replacement=path.resolve('branding','reference-copper-courier.png');
+    await application.evaluate(({dialog}, file)=>{
+      dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});
+    },replacement);
+    await page.getByRole('button',{name:'Choose direction reference PNG'}).click();
+    await expect(page.getByLabel('Direction reference',{exact:true})).not.toHaveValue(firstView);
+    const address=await page.getByLabel('Direction reference',{exact:true}).inputValue();
+    await page.getByRole('button',{name:'Choose global character PNG'}).click();
+    await expect(page.getByText('Choose two different images, or clear the global reference.')).toBeVisible();
+    await page.getByLabel('Direction reference',{exact:true}).selectOption(firstView);
+    await expect(page.getByText('Choose two different images, or clear the global reference.')).toHaveCount(0);
+    await expect(page.getByRole('img',{name:'Global character reference',exact:true})).toBeVisible();
+
+    const prompt='The exact test prompt.\nKeep the hands relaxed.';
+    await promptBox.fill(prompt);
+    await page.getByLabel('Sampling steps').fill('44');
+    await page.getByLabel('Width (px)').selectOption('640');
+    await page.getByLabel('Height (px)').selectOption('512');
+    await page.getByLabel('Frames',{exact:true}).selectOption('56');
+    await page.getByLabel('Seed',{exact:true}).fill('18446744073709551615');
+    await page.locator('summary').filter({hasText:'Sampling, output and background'}).click();
+    await page.getByLabel('Sampler',{exact:true}).selectOption('euler');
+    await page.getByLabel('Scheduler',{exact:true}).selectOption('normal');
+    await page.getByLabel('Output FPS',{exact:true}).fill('30');
+    await page.getByRole('button',{name:'Green',exact:true}).click();
+    await page.getByLabel('Reuse the direction image at the end').uncheck();
+    await page.locator('summary').filter({hasText:'Save a branch or queue a pack'}).click();
+    await page.getByRole('button',{name:'Add action branch'}).click();
+    const branches=page.getByLabel('Action branch',{exact:true});
+    await expect(branches.locator('option')).toHaveCount(2);
+    await branches.selectOption({index:1});
+    await expect(page.getByLabel('Sampling steps')).toHaveValue('44');
+    await expect(promptBox).toHaveValue(prompt);
+    const saved=await page.evaluate(async()=>{
+      const {result}=await window.studio.call('state');
+      return {recipe:result.project.branches[0],h3:result.project.jobs.filter(j=>j.kind==='h3').length};
+    });
+    expect(saved.h3).toBe(0);
+    expect(saved.recipe).toMatchObject({view_id:firstView,width:640,height:512,frames:56,steps:44,seed:'18446744073709551615',
+      prompt,prompt_mode:'verbatim',background:'#00ff00',sampler:'euler',scheduler:'normal',fps:30,anchor_end:false,allow_upscale:false});
+    expect(saved.recipe.identity_id).toBeTruthy();
+    expect(saved.recipe.identity_id).not.toBe(address);
+    await page.locator('.inspector').evaluate(e=>e.scrollTop=0);
+    await page.screenshot({path:testInfo.outputPath('motion-editor.png'),animations:'disabled'});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+
+    const paths=['frame0.png','frame1.png'].map(name=>path.join(data,name));
+    const image=await readFile(replacement);
+    await Promise.all(paths.map(file=>writeFile(file,image)));
+    const imported=await page.evaluate(async paths=>{
+      const {result}=await window.studio.call('state');
+      return window.studio.call('source.import',{
+        project:result.project.id,paths,direction:'S',mode:'toonout',label:'Editor raw take',fps:'24',
+      });
+    },paths);
+    expect(imported.ok).toBe(true);
+    const version=page.getByLabel('Preview version');
+    await expect(version.locator('option').filter({hasText:'Original · Editor raw take'})).toHaveCount(1);
+    const raw=page.getByRole('img',{name:'Original source frame'});
+    await expect.poll(()=>raw.evaluate(im=>im.naturalWidth)).toBeGreaterThan(0);
+    const first=await raw.getAttribute('src');
+    await page.getByRole('button',{name:'Next frame'}).click();
+    await expect(raw).not.toHaveAttribute('src',first);
+    await expect(page.getByRole('img',{name:'Rendered sprite frame'})).toHaveCount(0);
+  } finally {
+    if(application){
+      await application.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1});}).catch(()=>{});
+      await application.close().catch(()=>{});
+    }
+    await rm(data,{recursive:true,force:true,maxRetries:3});
   }
 });
 

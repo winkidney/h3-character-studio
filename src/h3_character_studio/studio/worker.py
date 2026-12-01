@@ -14,7 +14,7 @@ import time
 import traceback
 
 from .. import core, generation, workflow
-from . import install, pixels, project, runtime
+from . import install, motion, pixels, project, runtime
 from .codex import Codex
 from .messages import Notice, Progress
 from .process_tree import OwnedTree
@@ -125,7 +125,7 @@ class Studio:
                 staging.replace(target)
             return self.open(target)
 
-    def sample_recipe(self, p, source_id):
+    def sample_recipe(self, p, source_id, *, editable=False):
         """Resolve an authored take against the currently approved direction master."""
         origin = p.artifact(source_id, "source")["provenance"]
         meta = install.read_json(self.sample / "sample.json")
@@ -136,7 +136,9 @@ class Studio:
         direction, action, recipe = clip["direction"], clip["action"], clip["recipe"]
         master_id = p.get("masters").get(direction)
         master = p.artifact(master_id, "image") if master_id else None
-        if master is None or master["sha256"] != recipe["master_sha256"]:
+        if editable:
+            master = origin["master"]
+        elif master is None or master["sha256"] != recipe["master_sha256"]:
             raise Notice("error.sampleMaster", "Use the original sample master with this motion recipe")
         poses = origin.get("sample_poses", [])
         if [(r["frame"], r["sha256"]) for r in poses] != sorted((r["frame"], r["sha256"]) for r in recipe.get("poses", [])):
@@ -144,9 +146,12 @@ class Studio:
         reference = origin.get("sample_generation_reference", {})
         if reference.get("sha256") != recipe.get("generation_reference", {}).get("sha256"):
             raise ValueError("The sample H3 reference does not match this recipe")
+        settings = {"allow_upscale": not editable, **recipe["settings"]}
+        # The bundled recipe text is a record of the original result, not a
+        # template for the next take.
         return dict(label=clip["label"], action=action, direction=direction, master=master, poses=poses,
-                    prompt=recipe["prompt"], seed=recipe["seed"], background=recipe["background"],
-                    settings=runtime.action_settings(recipe["settings"]), auto_pixels=True,
+                    prompt="", prompt_profile="whale-girl", seed=recipe["seed"], background=recipe["background"],
+                    settings=runtime.action_settings(settings), auto_pixels=True,
                     pixel_options={**clip["pixel_options"], **recipe["selection"]},
                     **({"generation_reference": reference} if reference else {}))
 
@@ -164,7 +169,10 @@ class Studio:
                 job["progress"] = progress[1].message()
         return dict(project=snapshot, recent=self.recent,
                     templates=project.TEMPLATES, directions=runtime.DIRECTIONS,
-                    actions={k: v[0] for k, v in runtime.ACTIONS.items()},
+                    actions=runtime.ACTIONS,
+                    h3_options=dict(defaults=motion.draft(dict(action="walk", direction="S")),
+                                    canvas=runtime.CANVAS_SIZES, frames=runtime.FRAME_COUNTS,
+                                    samplers=runtime.SAMPLERS, schedulers=runtime.SCHEDULERS),
                     pack={"ready": bool(self.runtime.development or self.pack.ready()), "platform": install.platform_id()},
                     models=self.models.inspect(), setup_progress=self.setup_progress,
                     codex_version="0.170.0", native_active=self.runtime.native_active(),
@@ -312,16 +320,9 @@ class Studio:
                     positions.pop(branch_id, None)
                     p.set("positions", positions)
                 else:
-                    action, direction = args.get("action"), args.get("direction")
-                    if action not in runtime.ACTIONS or direction not in runtime.DIRECTIONS:
-                        raise ValueError("Choose an action and direction for the branch")
-                    settings = runtime.action_settings(args)
-                    background = args.get("background", "auto")
-                    if background not in ("auto", "neutral"):
-                        raise ValueError("Unknown background mode")
-                    value = dict(id=branch_id or project.uid(), action=action, direction=direction,
-                                 prompt=str(args.get("prompt", ""))[:4000], seed=str(args.get("seed", "41")),
-                                 background=background, **settings)
+                    value = dict(id=branch_id or project.uid(), **motion.draft(args))
+                    for reference_id in (value["view_id"], value["identity_id"]):
+                        motion.checked_reference(p, reference_id)
                     if index is None:
                         if len(branches) >= 32:
                             raise ValueError("Use at most 32 action branches")
@@ -330,10 +331,14 @@ class Studio:
                         branches[index] = value
                 p.set("branches", branches)
         elif method == "image.import":
+            role = args.get("role")
+            if role == "motion-reference":
+                image = p.import_png(args["path"], provenance={"provider": "motion-reference"})
+                return {"image": image["id"]}
             image = p.import_png(args["path"])
-            if args.get("role") == "reference":
+            if role == "reference":
                 self.attach_reference(p, image)
-            elif args.get("role") == "master":
+            elif role == "master":
                 if args["direction"] not in runtime.DIRECTIONS:
                     raise ValueError("Choose a master direction")
                 p.accept_master(image["id"], args["direction"])
@@ -356,36 +361,34 @@ class Studio:
                 jobs.append(("image", dict(label=f"{letter} master candidate" if letter else "Concept candidate",
                             direction=letter, prompt=asked, refs=refs, design=refs[0]["id"] if letter else None), None))
             p.enqueue(jobs)
+        elif method == "h3.recipe":
+            if bool(args.get("job")) == bool(args.get("source")):
+                raise ValueError("Choose one H3 task or bundled sample")
+            if args.get("job"):
+                task = p.job(args["job"])
+                if task["kind"] != "h3":
+                    raise ValueError("Choose an H3 motion task")
+                return motion.from_take(p, task["spec"], attempt=p.owned("runs", task["id"]))
+            return motion.from_take(p, self.sample_recipe(p, args["source"], editable=True))
         elif method == "sample.regenerate":
             spec = self.sample_recipe(p, args["source"])
             self.runtime.layout()
             self.models.paths()
             self.start_job(p, "h3", spec)
         elif method == "h3.enqueue":
-            self.runtime.layout()
-            self.models.paths()
             tasks = args.get("clips", [])
-            if not 1 <= len(tasks) <= 32:
+            if not isinstance(tasks, list) or not 1 <= len(tasks) <= 32:
                 raise ValueError("Choose 1–32 actions")
-            settings = runtime.action_settings(args)
-            background = str(args.get("background", "auto"))
-            if background not in ("auto", "neutral"):
-                raise ValueError("Choose Automatic or Neutral ToonOut background")
-            seed = str(args.get("seed", "41"))
-            if not seed.isascii() or not seed.isdecimal() or len(seed) > 20 or int(seed) >= 2**64:
-                raise ValueError("Seed must be an unsigned 64-bit integer")
-            masters = p.get("masters")
             specs, seen = [], set()
             for row in tasks:
-                action, direction = row.get("action"), row.get("direction")
-                key = (action, direction)
-                if action not in runtime.ACTIONS or direction not in masters or key in seen:
-                    raise Notice("error.masterRequired", "Each distinct action requires an approved direction master")
+                spec = motion.compile_take(p, {**args, **row})
+                key = spec["action"], spec["direction"]
+                if key in seen:
+                    raise ValueError("Choose distinct actions and directions")
                 seen.add(key)
-                specs.append(("h3", dict(label=runtime.ACTIONS[action][0] + " · " + direction, action=action,
-                    direction=direction, prompt=str(row.get("prompt", ""))[:4000], seed=seed, settings=settings,
-                    background="#808080" if background == "neutral" else None,
-                    master=p.artifact(masters[direction], "image"), auto_pixels=args.get("auto_pixels", True) is True), None))
+                specs.append(("h3", spec, None))
+            self.runtime.layout()
+            self.models.paths()
             p.enqueue(specs)
         elif method == "source.import":
             direction = args.get("direction", "S")

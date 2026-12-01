@@ -131,7 +131,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       <Card className="welcome-art"><div className="checker"><img src={sample} alt={t('welcome.sampleName')}/></div>
         <div className="inline spread"><strong>{t('welcome.sampleName')}</strong><span className="eyebrow">{t('welcome.sampleClips')}</span></div>
       </Card>
-    </main>:<main className="desk">
+    </main>:<main className="desk" data-stage={panel}>
       <aside className="library"><div className="eyebrow">{t('library.eyebrow')}</div><h2>{t('library.title')}</h2>
         <div className="shelf-caption">{t('library.workflow')}</div>{stages.map((id,i)=><Button variant="ghost" key={id}
           className="nav-item" aria-current={panel===id?'step':undefined} onClick={()=>setStage(id)}>
