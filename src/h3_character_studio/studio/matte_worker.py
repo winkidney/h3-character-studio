@@ -18,7 +18,8 @@ def run(request):
     paths = verified(root, source["frames"])
     master = verified(root, [config["master"]])[0]
     palette = chroma.master_colors(read_png(master).convert("RGBA"))
-    guard = chroma.Guard(config["background"], palette)
+    guard = chroma.Guard(config["background"], palette,
+                         max_edge_fit_error=config.get("max_edge_fit_error", chroma.DEFAULT_MAX_EDGE_FIT_ERROR))
     guard.inspect(read_png(paths[0]), 0)
     target.mkdir(parents=True, exist_ok=False)
     model = Path(config["model"])
@@ -39,7 +40,8 @@ def run(request):
         output = target / "rgba-hard" / f"{i:05d}.png"
         rows.append(dict(path=relative(root, output), sha256=digest(output)))
         print(f"ToonOut {i + 1}/{len(paths)}", flush=True)
-    write_json(target / "recovered.json", dict(frames=rows, source=source["id"], model_sha256=config["model_sha256"]))
+    write_json(target / "recovered.json", dict(frames=rows, source=source["id"], model_sha256=config["model_sha256"],
+                                               max_edge_fit_error=guard.max_edge_fit_error))
 
 
 if __name__ == "__main__":

@@ -13,6 +13,8 @@ Windows x64 下载 NSIS 的 `.exe`。Linux x64 下载 AppImage，赋予执行权
 3. 要从 prompt 生图，打开 **Settings → Sign in with ChatGPT**，完成官方浏览器登录。Studio 使用自己的 Codex 设置目录和随包 CLI，不覆盖现有 `~/.codex`。返回后点 **Check sign-in**。生图需要联网和该账号的 ImageGen 能力。
 4. 在 **Direction masters** 确认八个独立透明视角。原图保留，首次确认时规范画布和足底；生成帧不会分别重新对心。**H3 motion** 可以提交单项，也可一次提交八向行走、两种待机和短舞步。
 5. **Pixel finishing** 接受已抠图的 RGBA 序列，或用现有方向母版保护前景色、对 RGB 序列执行 ToonOut。导入按文件名自然排序，至少两帧，FPS 可替换为逐帧有理数秒。只在需要时显式选连续区间、设每帧时长或输入保留运动的区域。改设置会创建新版本。
+
+   对 ToonOut 原片，可在 **边缘质检** 中调节 **边缘拟合误差上限**，默认 `0.04`。它只改变已验证绿底或洋红底的颜色拟合误差判断，不改变远边缘距离、色板冲突或残色检查。选好源片，调整后点 **渲染像素版本**，不用再跑 H3。任务队列中的 **重试** 仍使用该任务冻结的设置。
 6. 高级用户可从 **H3 motion → Advanced** 打开本机原生 ComfyUI，并从 Workflows 选 Studio 导出的副本。原生会话暂停 Studio 派发，原生队列清空后点 **Return to Studio dispatch**。未知自订节点在自有 ComfyUI 环境安装。把自订图和无损 PNG 带回 **Pixel finishing**，Studio 不会执行导入的图或替换默认流程。
 
 ## 从已有动作开始调参

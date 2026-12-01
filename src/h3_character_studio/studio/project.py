@@ -15,7 +15,8 @@ from PIL import Image
 from .. import core, reference, workflow
 from .install import read_json
 from .messages import Notice
-from .pixels import read_png, relative
+from .aw.chroma import DEFAULT_MAX_EDGE_FIT_ERROR
+from .pixels import freeze_edge_quality, read_png, relative
 
 TEMPLATES = read_json(workflow.DATA / "desktop-templates.json")
 TEMPLATES_ZH = read_json(workflow.DATA / "desktop-templates.zh-CN.json")
@@ -235,7 +236,7 @@ class Project:
             db.execute("INSERT OR IGNORE INTO artifact VALUES (?,?,?,?)", (id, "source", time.time(), json.dumps(source)))
             exists = db.execute("SELECT 1 FROM job WHERE kind='pixels' AND retry_of=?", (id,)).fetchone()
             if auto_pixels and not exists:
-                spec = dict(label=source["label"], source=source, options=pixel_options or {})
+                spec = dict(label=source["label"], source=source, options=freeze_edge_quality(source, pixel_options or {}))
                 db.execute("INSERT INTO job(id,kind,created,spec,state,retry_of) VALUES (?,?,?,?,?,?)",
                            (uid(), "pixels", time.time(), json.dumps(spec), "queued", id))
             db.execute("UPDATE job SET state='done', detail='', result=? WHERE id=?", (json.dumps({"source": id}), id))
@@ -262,6 +263,8 @@ class Project:
                         row[key] = spec[key]
                 if row["kind"] == "pixels" and "source" in spec:
                     row["source"] = spec["source"].get("id")
+                    if spec["source"].get("mode") == "toonout":
+                        row["max_edge_fit_error"] = spec["options"].get("max_edge_fit_error", DEFAULT_MAX_EDGE_FIT_ERROR)
                 row.pop("result", None)
         return {**profile, "root": str(self.root), "images": self.items("image"), "sources": self.items("source"),
                 "renders": self.items("render"), "jobs": jobs}

@@ -12,7 +12,8 @@
       "source": "src/asset_workbench/animation/chroma.py",
       "source_sha256": "521394b8cd3b259a10ce0174d64436250e0fd8c5130a907c8ccaa3445eee2277",
       "target": "src/h3_character_studio/studio/aw/chroma.py",
-      "target_sha256": "521394b8cd3b259a10ce0174d64436250e0fd8c5130a907c8ccaa3445eee2277"
+      "target_sha256": "8928ac0ba195095507ba2f864c1e48e40c032e973100e903374c4170db04f813",
+      "adaptation": "Expose the maximum composite-fit residual per Studio pixel job. The upstream default is unchanged."
     },
     {
       "source": "src/asset_workbench/animation/errors.py",

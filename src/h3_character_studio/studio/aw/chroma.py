@@ -12,6 +12,15 @@ from PIL import Image
 
 from .errors import ChromaError, VERSION, ERROR_CODES
 
+DEFAULT_MAX_EDGE_FIT_ERROR = .04
+MAX_EDGE_FIT_ERROR = 3.0  # Squared Euclidean residual in normalized RGB.
+
+
+def edge_fit_limit(value=DEFAULT_MAX_EDGE_FIT_ERROR):
+    if type(value) not in (int, float) or not 0 <= value <= MAX_EDGE_FIT_ERROR:
+        raise ValueError('Maximum edge fit error must be a finite number from 0 to 3')
+    return float(value)
+
 
 def background(value):
     if value == 'auto':
@@ -107,11 +116,12 @@ def preflight(master, palette, value):
 
 
 class Guard:
-    def __init__(self, value='auto', palette=()):
+    def __init__(self, value='auto', palette=(), *, max_edge_fit_error=DEFAULT_MAX_EDGE_FIT_ERROR):
         self.background=background(value)
         self.palette=np.asarray(palette)
         self.key=configured_key(value)
         self.resolved=False
+        self.max_edge_fit_error=edge_fit_limit(max_edge_fit_error)
         validate_palette(palette,self.key)
 
     def inspect(self, image, frame=None):
@@ -132,7 +142,8 @@ class Guard:
             raise ChromaError('background_unverified','Chroma background is not uniform at the canvas boundary',frame=frame)
         validate_palette(self.palette,self.key,stage='processing',frame=frame)
         return {'algorithm_version':VERSION,'mode':'neural-plus-verified-chroma','background_prior_verified':True,
-                'background_rgb':actual,'detection_rgb':self.key,'no_blanket_erosion':True}
+                'background_rgb':actual,'detection_rgb':self.key,'no_blanket_erosion':True,
+                'max_edge_fit_error':self.max_edge_fit_error}
 
     def mask(self, image, alpha, frame=None):
         report=self.inspect(image,frame)
@@ -148,7 +159,8 @@ class Guard:
 
     def recover(self, image, alpha, foreground, report, frame=None):
         if self.key is None:return np.asarray(foreground).copy(),np.asarray(alpha).copy(),report
-        fg,a,stats=recover_edges(image,alpha,foreground,key=self.key,actual=report['background_rgb'],palette=self.palette,frame=frame)
+        fg,a,stats=recover_edges(image,alpha,foreground,key=self.key,actual=report['background_rgb'],
+                                 palette=self.palette,frame=frame,max_edge_fit_error=self.max_edge_fit_error)
         return fg,a,{**report,**stats}
 
     def validate(self, image, alpha, foreground, frame=None, *, threshold=.5):
@@ -165,7 +177,8 @@ class Guard:
         return report
 
 
-def recover_edges(image, alpha, foreground, *, key, actual, palette, frame=None):
+def recover_edges(image, alpha, foreground, *, key, actual, palette, frame=None,
+                  max_edge_fit_error=DEFAULT_MAX_EDGE_FIT_ERROR):
     rgb=normalized(np.asarray(image.convert('RGB')))
     fg=normalized(foreground).copy();a=np.asarray(alpha,np.float64).copy()
     colors=normalized(palette);bg=np.asarray(actual,np.float64)/255
@@ -189,12 +202,13 @@ def recover_edges(image, alpha, foreground, *, key, actual, palette, frame=None)
         local=fg[indices[0,y,x],indices[1,y,x]]
         cost=error+.01*((colors[None]-local[:,None])**2).sum(-1)+.002*(weights-a[y,x,None])**2
         choice=cost.argmin(-1);n=np.arange(len(y));scale=rgb.shape[1]/256
-        uncertain=(distance[y,x]>8*scale)|((distance[y,x]>3*scale)&(error[n,choice]>.01))|(error[n,choice]>.04)
+        fit=error[n,choice]
+        uncertain=(distance[y,x]>8*scale)|((distance[y,x]>3*scale)&(fit>.01))|(fit>max_edge_fit_error)
         if uncertain.any():
             points=[dict(x=int(px),y=int(py),fit_error=float(e),interior_distance=float(d))
-                    for px,py,e,d in zip(x[uncertain],y[uncertain],error[n,choice][uncertain],distance[y,x][uncertain])]
+                    for px,py,e,d in zip(x[uncertain],y[uncertain],fit[uncertain],distance[y,x][uncertain])]
             raise ChromaError('edge_recovery_ambiguous','Ambiguous edge requires review; no fallback or erosion applied',frame=frame,
-                              details={'uncertain_count':len(points),'pixels':points})
+                              details={'uncertain_count':len(points),'pixels':points,'max_edge_fit_error':max_edge_fit_error})
         a[y,x]=weights[n,choice];repaired[y,x]=colors[choice]
         removed+=int((a[y,x]<.5).sum())
     return repaired,a,{'despilled_pixels':len(xs),'removed_subthreshold_edge_pixels':removed,'mode':'raw-composite-fit-to-shared-palette'}

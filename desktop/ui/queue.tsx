@@ -23,6 +23,7 @@ export function Queue({trigger,project,state,run}:{trigger:ReactElement;project:
           <div className="inline spread"><b>{job.kind==='pixels'?clipTitle(t,job.label,project.sources.find(s=>s.id===job.source)):jobTitle(t,job)}</b>
             <Badge variant="secondary" className={`job-${job.state}`}>{t(`job.${job.state}`)}</Badge></div>
           <small>{t(`job.${job.kind}`)}</small>
+          {job.max_edge_fit_error!==undefined&&<small>{t('pixel.edgeFitUsed',{limit:job.max_edge_fit_error})}</small>}
           {job.progress ? <small>{translate(t,job.progress)}</small>
             : job.detail&&<details className="diagnostics"><summary>{t('error.details')}</summary><p>{job.detail}</p></details>}
           {['queued','running','reconcile'].includes(job.state)&&<Button variant="outline" size="sm" onClick={()=>void run('queue.cancel',{id:job.id})}>{t('queue.cancel')}</Button>}

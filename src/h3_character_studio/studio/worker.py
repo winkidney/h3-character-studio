@@ -15,12 +15,13 @@ import traceback
 
 from .. import core, generation, workflow
 from . import install, motion, pixels, project, runtime
+from .aw import chroma
 from .codex import Codex
 from .messages import Notice, Progress
 from .process_tree import OwnedTree
 
 
-BACKGROUND_READS = {"state", "asset.path", "project.position"}
+BACKGROUND_READS = {"state", "asset.path", "project.position", "pixels.edge_failure"}
 
 
 class Studio:
@@ -173,6 +174,8 @@ class Studio:
                     h3_options=dict(defaults=motion.draft(dict(action="walk", direction="S")),
                                     canvas=runtime.CANVAS_SIZES, frames=runtime.FRAME_COUNTS,
                                     samplers=runtime.SAMPLERS, schedulers=runtime.SCHEDULERS),
+                    pixel_options={"max_edge_fit_error": dict(default=chroma.DEFAULT_MAX_EDGE_FIT_ERROR,
+                                                              min=0, max=chroma.MAX_EDGE_FIT_ERROR)},
                     pack={"ready": bool(self.runtime.development or self.pack.ready()), "platform": install.platform_id()},
                     models=self.models.inspect(), setup_progress=self.setup_progress,
                     codex_version="0.170.0", native_active=self.runtime.native_active(),
@@ -421,9 +424,14 @@ class Studio:
             p.put("source", source, entry)
         elif method == "pixels.enqueue":
             source = p.artifact(args["source"], "source")
-            options = args.get("options", {})
+            options = pixels.freeze_edge_quality(source, args.get("options", {}))
             pixels.validate_options(source, options)
             self.start_job(p, "pixels", dict(label=source["label"], source=source, options=options))
+        elif method == "pixels.edge_failure":
+            job = p.job(args["id"])
+            if job["kind"] != "pixels" or job["state"] != "failed":
+                return None
+            return pixels.edge_failure(p.owned("runs", job["id"]), job["spec"].get("options", {}))
         elif method == "sprites.export":
             return p.export(args["folder"], args["ids"])
         elif method == "queue.pause":
@@ -448,7 +456,7 @@ class Studio:
     def update_setup(self, message):
         self.setup_progress = message
 
-    def matte(self, p, attempt, source, cancelled, progress):
+    def matte(self, p, attempt, source, cancelled, progress, *, max_edge_fit_error):
         origin = source["provenance"]
         master = origin.get("master")
         if master is None:
@@ -456,6 +464,7 @@ class Studio:
         model = self.models.paths()["toonout"]
         recipe = {"source": [f["sha256"] for f in source["frames"]], "background": origin.get("background", "auto"),
                   "master": master["sha256"], "model": model["sha256"],
+                  "max_edge_fit_error": max_edge_fit_error,
                   "core": core.digest(workflow.DATA / "desktop-pixel-source.json")}
         key = "recovery-" + hashlib.sha256(json.dumps(recipe, sort_keys=True).encode()).hexdigest()
         try:
@@ -469,7 +478,8 @@ class Studio:
         target = attempt / "foreground"
         conf = attempt / "foreground-request.json"
         core.write_json(conf, dict(root=str(p.root), target=str(target), source=source, master=master, model=model["path"],
-            model_sha256=model["sha256"], birefnet=str(layout.birefnet), comfy=str(layout.comfy), background=recipe["background"]))
+            model_sha256=model["sha256"], birefnet=str(layout.birefnet), comfy=str(layout.comfy), background=recipe["background"],
+            max_edge_fit_error=max_edge_fit_error))
         if self.runtime.state() and runtime.identify(self.runtime.state()):
             status = generation.request(self.runtime.state()["url"], "/queue")
             if status.get("queue_running") or status.get("queue_pending"):
@@ -532,11 +542,12 @@ class Studio:
             return None
         if kind == "pixels":
             source = spec["source"]
+            options = pixels.freeze_edge_quality(source, spec["options"])
             recovered = None
             if source["mode"] == "toonout":
                 with self.gpu:
-                    recovered = self.matte(p, attempt, source, cancelled, progress)
-            render = pixels.process(p.root, attempt / "sprites", source, spec["options"], recovered=recovered,
+                    recovered = self.matte(p, attempt, source, cancelled, progress, max_edge_fit_error=options["max_edge_fit_error"])
+            render = pixels.process(p.root, attempt / "sprites", source, options, recovered=recovered,
                                     cancelled=cancelled, progress=progress)
             return {"render": p.put("render", render, id)["id"]}
         raise ValueError("Unsupported task type")

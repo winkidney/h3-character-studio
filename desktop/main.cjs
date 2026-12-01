@@ -10,7 +10,7 @@ const ops = new Set([
   'state', 'project.open', 'project.new', 'project.sample', 'project.template', 'project.edit', 'project.saveTemplate',
   'project.position', 'project.branch', 'image.import', 'image.select', 'image.master', 'image.generate', 'h3.enqueue',
   'h3.recipe', 'source.import',
-  'pixels.enqueue', 'sprites.export', 'queue.pause', 'queue.cancel', 'queue.retry', 'native.open', 'native.resume', 'codex.status',
+  'pixels.enqueue', 'pixels.edge_failure', 'sprites.export', 'queue.pause', 'queue.cancel', 'queue.retry', 'native.open', 'native.resume', 'codex.status',
   'codex.login', 'models.register', 'models.download', 'pack.install',
 ]);
 

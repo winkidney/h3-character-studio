@@ -184,6 +184,32 @@ test('H3 recipe inputs can be swapped and saved without starting the provider', 
     await page.getByRole('button',{name:'Next frame'}).click();
     await expect(raw).not.toHaveAttribute('src',first);
     await expect(page.getByRole('img',{name:'Rendered sprite frame'})).toHaveCount(0);
+
+    const {project}=imported.result;
+    const opaque=project.sources.find(s=>s.label==='Editor raw take');
+    const prepared=project.sources.find(s=>s.mode==='rgba');
+    const paused=await page.evaluate(project=>window.studio.call('queue.pause',{project,paused:true}),project.id);
+    expect(paused.ok).toBe(true);
+    await page.getByRole('button',{name:/Pixel finishing/}).click();
+    const source=page.getByLabel('Source animation');
+    const edgeQuality=page.locator('summary').filter({hasText:'ToonOut edge quality'});
+    await source.selectOption(prepared.id);
+    await expect(edgeQuality).toHaveCount(0);
+    await source.selectOption(opaque.id);
+    await edgeQuality.click();
+    const limit=page.getByLabel('Maximum edge fit error');
+    await expect(limit).toHaveValue('0.04');
+    const render=page.getByRole('button',{name:'Render pixel version'});
+    await limit.fill('-0.1');
+    await expect(render).toBeDisabled();
+    await page.getByRole('button',{name:'Restore default limit'}).click();
+    await expect(limit).toHaveValue('0.04');
+    await limit.fill('0.05');
+    await render.click();
+    await expect.poll(()=>page.evaluate(async source=>{
+      const {result}=await window.studio.call('state');
+      return result.project.jobs.find(j=>j.kind==='pixels'&&j.source===source)?.max_edge_fit_error;
+    },opaque.id)).toBe(.05);
   } finally {
     if(application){
       await application.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1});}).catch(()=>{});

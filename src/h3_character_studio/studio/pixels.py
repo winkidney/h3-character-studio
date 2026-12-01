@@ -17,6 +17,37 @@ SIZES = (128, 256)
 MAX_FRAMES = 260
 MAX_PNG = 36 * 1024 * 1024
 
+def freeze_edge_quality(source, options):
+    if not isinstance(options, dict):
+        raise ValueError("Pixel options must be an object")
+    if source.get("mode") == "toonout":
+        return {**options, "max_edge_fit_error": chroma.edge_fit_limit(
+            options.get("max_edge_fit_error", chroma.DEFAULT_MAX_EDGE_FIT_ERROR))}
+    if "max_edge_fit_error" in options:
+        raise ValueError("Maximum edge fit error only applies to ToonOut sources")
+    return options
+
+
+def edge_failure(attempt, options):
+    """Return numeric context for the UI without exposing report paths."""
+    target = attempt / "foreground"
+    if target.is_symlink():
+        return None
+    try:
+        report = chroma.read_failure(target)
+        if not report or report["error_code"] != "edge_recovery_ambiguous":
+            return None
+        frame, detail = report["frame"], report["details"]
+        point = max(detail.get("pixels", []), key=lambda p: p["fit_error"], default=None)
+        if not point or any(type(i) is not int or i < 0 for i in (frame, point["x"], point["y"])):
+            return None
+        limit = chroma.edge_fit_limit(detail.get("max_edge_fit_error",
+            options.get("max_edge_fit_error", chroma.DEFAULT_MAX_EDGE_FIT_ERROR)))
+        return dict(frame=frame, x=point["x"], y=point["y"],
+                    fit_error=chroma.edge_fit_limit(point["fit_error"]), limit=limit)
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+
 
 def read_png(path):
     path = Path(path)
@@ -111,6 +142,7 @@ def regions_and_timing(source, options):
 
 
 def validate_options(source, options):
+    freeze_edge_quality(source, options)
     w, h = source["size"]
     side = min(w, h)
     x, y = (w - side) // 2, (h - side) // 2

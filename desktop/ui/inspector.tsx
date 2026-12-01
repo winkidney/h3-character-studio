@@ -8,7 +8,7 @@ import {Textarea} from '@/components/ui/textarea';
 import {clipTitle, imageTitle, useI18n} from './i18n';
 import {Field} from './field';
 import {MotionEditor} from './motion-editor';
-import {asset, directions, fields, stages, type Branch, type Direction, type Invoke, type MotionDraft, type NodeId, type Project, type State, type Template} from './types';
+import {asset, directions, fields, stages, type Branch, type Direction, type Invoke, type MotionDraft, type NodeId, type PixelEdgeFailure, type Project, type State, type Template} from './types';
 
 const numberList = (text:string) => text.split(',').map(v=>Number(v.trim()));
 
@@ -34,6 +34,8 @@ export function Inspector({project,panel,branchId,run,state,onStage,onPick,choos
   const [editTime,setEditTime]=useState('');
   const [regions,setRegions]=useState('');
   const [loop,setLoop]=useState(true);
+  const [edgeFitDrafts,setEdgeFitDrafts]=useState<Record<string,string>>({});
+  const [edgeFailure,setEdgeFailure]=useState<{id:string; detail:PixelEdgeFailure|null}>();
   const [exports,setExports]=useState<string[]>([]);
   const snapshot=JSON.stringify(project.draft);
   useEffect(()=>{setDraft(JSON.parse(snapshot) as Template);},[snapshot]);
@@ -48,6 +50,23 @@ export function Inspector({project,panel,branchId,run,state,onStage,onPick,choos
         background:entry.background==='neutral'?'#808080':entry.background||'auto'});}
   },[branchSnapshot,defaultsSnapshot]);
   const source=project.sources.find(s=>s.id===sourceId) ?? project.sources.at(-1);
+  const toonout=source?.mode==='toonout';
+  const latestPixels=toonout?project.jobs.find(j=>j.kind==='pixels'&&j.source===source.id):undefined;
+  const edgeLimit=state.pixel_options.max_edge_fit_error;
+  const edgeFitInput=(source&&edgeFitDrafts[source.id])??String(latestPixels?.max_edge_fit_error??edgeLimit.default);
+  const edgeFitValue=Number(edgeFitInput);
+  const edgeFitValid=!toonout||(Boolean(edgeFitInput.trim())&&Number.isFinite(edgeFitValue)
+    &&edgeFitValue>=edgeLimit.min&&edgeFitValue<=edgeLimit.max);
+  const setEdgeFitInput=(value:string)=>{if(source)setEdgeFitDrafts(drafts=>({...drafts,[source.id]:value}));};
+  const failureId=panel==='pixel'&&latestPixels?.state==='failed'?latestPixels.id:undefined;
+  const lastEdgeFailure=edgeFailure?.id===failureId?edgeFailure?.detail:null;
+  useEffect(()=>{
+    if(!failureId)return;
+    let active=true;
+    void window.studio.call<PixelEdgeFailure|null>('pixels.edge_failure',{project:project.id,id:failureId})
+      .then(reply=>{if(active&&reply.ok)setEdgeFailure({id:failureId,detail:reply.result});}).catch(()=>{});
+    return()=>{active=false;};
+  },[project.id,failureId]);
   const candidates=project.images.filter(i=>!['approved-master','motion-reference'].includes(i.provenance.provider) && !project.references.includes(i.id));
   const openFile=async(kind:'png'|'graph')=>(await window.studio.choose(kind))[0];
   const importPng=async(role:string)=>{const path=await openFile('png'); if(path)await run('image.import',{path,role,direction});};
@@ -57,9 +76,10 @@ export function Inspector({project,panel,branchId,run,state,onStage,onPick,choos
     if(paths.length)await run('source.import',{paths,direction,mode:sourceMode,label:sourceLabel.trim()||t('pixel.imported'),fps,
       ...(times.trim()?{durations:times.split(',').map(s=>s.trim())}:{}),...(graph?{workflow:graph}:{})});
   };
-  const submitPixels=()=>source&&run('pixels.enqueue',{source:source.id,options:{loop,pivot:numberList(pivot),
+  const submitPixels=()=>source&&edgeFitValid&&run('pixels.enqueue',{source:source.id,options:{loop,pivot:numberList(pivot),
     ...(crop.trim()?{crop:numberList(crop)}:{}),...(start?{start:Number(start)}:{}),...(stop?{stop:Number(stop)}:{}),
-    ...(editTime.trim()?{durations_ms:numberList(editTime)}:{}),...(regions.trim()?{motion_regions:regions}:{})}});
+    ...(editTime.trim()?{durations_ms:numberList(editTime)}:{}),...(regions.trim()?{motion_regions:regions}:{}),
+    ...(toonout?{max_edge_fit_error:edgeFitValue}:{})}});
   const chooseDirection=<Field label={t('masters.direction')}><NativeSelect value={direction} onChange={e=>setDirection(e.target.value as Direction)}>
     {directions.map(d=><option key={d} value={d}>{d} · {t(`direction.${d}`)}</option>)}
   </NativeSelect></Field>;
@@ -122,7 +142,21 @@ export function Inspector({project,panel,branchId,run,state,onStage,onPick,choos
         <Field label={t('pixel.regions')}><Textarea placeholder='{"canvas":[128,128],"rectangles":[[32,32,96,118]]}' value={regions} onChange={e=>setRegions(e.target.value)}/></Field>
         <Label className="toggle"><Checkbox checked={loop} onCheckedChange={value=>setLoop(value===true)}/>{t('pixel.loop')}</Label>
       </details>
-      <Button disabled={!source} onClick={()=>void submitPixels()}>{t('pixel.render')}</Button>
+      {toonout&&<details open={Boolean(lastEdgeFailure)}><summary>{t('pixel.edgeQuality')}</summary>
+        {lastEdgeFailure&&<p className="notice">{t('pixel.edgeFailure',{
+          frame:lastEdgeFailure.frame+1,x:lastEdgeFailure.x,y:lastEdgeFailure.y,
+          error:lastEdgeFailure.fit_error.toFixed(5),limit:lastEdgeFailure.limit,
+        })}</p>}
+        <Field label={t('pixel.edgeFitLimit')}><Input type="number" inputMode="decimal" step="0.001"
+          min={edgeLimit.min} max={edgeLimit.max} value={edgeFitInput} onChange={e=>setEdgeFitInput(e.target.value)}
+          aria-describedby="pixel-edge-fit-help" aria-invalid={!edgeFitValid}/></Field>
+        <small id="pixel-edge-fit-help">{t('pixel.edgeFitHelp',{value:edgeLimit.default})}</small>
+        {!edgeFitValid&&<small className="notice" role="status">{t('pixel.edgeFitInvalid',edgeLimit)}</small>}
+        <Button variant="outline" size="sm" disabled={edgeFitInput===String(edgeLimit.default)}
+          onClick={()=>setEdgeFitInput(String(edgeLimit.default))}>{t('pixel.edgeFitReset')}</Button>
+        <small>{t('pixel.edgeFitRetry')}</small>
+      </details>}
+      <Button disabled={!source||!edgeFitValid} onClick={()=>void submitPixels()}>{t('pixel.render')}</Button>
     </>}
     {panel==='export'&&<>
       <p>{t('export.description')}</p>
