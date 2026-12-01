@@ -72,8 +72,18 @@ test('installed desktop opens offline, renders a new version and exports one siz
     page.on('pageerror', error=>errors.push(String(error)));
     await page.getByRole('button',{name:'Open offline sample',exact:true}).click();
     await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
-    await expect.poll(async()=>(await state(page)).project.renders.length).toBe(16);
-    const before=(await state(page)).project;
+    const before=await test.step('Finish all 16 bundled clips on cold start',async()=>{
+      let sample;
+      // This is a full CPU render batch, not a normal UI interaction.
+      await expect.poll(async()=>{
+        sample=(await state(page)).project;
+        return {
+          renders:sample.renders.length,
+          unfinished:sample.jobs.filter(job=>job.state!=='done').map(({label,state,detail})=>({label,state,detail})),
+        };
+      },{timeout:60_000,message:'The offline sample should produce all 16 pixel versions'}).toEqual({renders:16,unfinished:[]});
+      return sample;
+    });
     for(const action of ['walk','idle-tail'])expect(before.sources.filter(s=>s.provenance.action===action).length).toBe(8);
     const south=before.sources.find(s=>s.provenance.action==='walk'&&s.direction==='S');
     await page.getByLabel('Filter by motion').selectOption('walk');
