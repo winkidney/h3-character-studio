@@ -11,6 +11,7 @@ async function launch(data) {
   const app=await electron.launch({args:[...(executablePath?[]:['.']),`--user-data-dir=${data}`],
     ...(executablePath?{executablePath}:{}),timeout:45_000});
   await expect.poll(()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0]?.isVisible())).toBe(true);
+  app.context().setDefaultTimeout(25_000);
   return app;
 }
 
@@ -27,6 +28,30 @@ async function pickFolder(app, folder) {
 const state=page=>page.evaluate(async()=>(await window.studio.call('state')).result);
 const stage=(page,name)=>page.locator('.stage-tabs').getByRole('button',{name,exact:true});
 const closeWindow=app=>app.evaluate(({BrowserWindow})=>{setImmediate(()=>BrowserWindow.getAllWindows()[0].close());});
+const unsaved=page=>page.getByTitle('Unsaved edits', {exact:true});
+
+async function closeSavedDesktop(app,page) {
+  // Clicking Save can return before the renderer has acknowledged the write.
+  await expect(unsaved(page)).toHaveCount(0);
+  const prompts=[];
+  const record=message=>{
+    if(message.text().startsWith('Unexpected close dialog: '))prompts.push(message.text());
+  };
+  app.on('console',record);
+  try {
+    // A native modal in unattended CI would be invisible to Playwright and hang its close call.
+    await app.evaluate(({dialog})=>{
+      dialog.showMessageBox=async(_,options)=>{
+        console.warn(`Unexpected close dialog: ${options.message}`);
+        return {response:1};
+      };
+    });
+    await Promise.all([app.waitForEvent('close',{timeout:20_000}),closeWindow(app)]);
+    expect(prompts).toEqual([]);
+  } finally {
+    app.off('console',record);
+  }
+}
 async function cleanupDesktop(app) {
   if(!app)return;
   await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1});}).catch(()=>{});
@@ -85,14 +110,21 @@ test('installed desktop opens offline, renders a new version and exports one siz
     expect(manifest.clips[0].variants[0].frames[0].source_index).toBe(2);
     expect(manifest.clips[0].variants[0].frames[0].duration).toBe(south.frames[2].duration);
     await page.getByRole('button',{name:'Dismiss notice'}).click();
-    await page.getByRole('button',{name:'Save Project',exact:true}).click();
-    expect(errors).toEqual([]);
-    await page.screenshot({path:testInfo.outputPath('offline-versions.png'),animations:'disabled'});
-    await app.close();
-    app=await launch(data);
-    page=await app.firstWindow();
-    await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
-    expect((await state(page)).project.renders.length).toBe(17);
+    await test.step('Save the crop, then close and reopen the offline project', async()=>{
+      await expect(unsaved(page)).toBeVisible();
+      await page.getByRole('button',{name:'Save Project',exact:true}).click();
+      await expect(unsaved(page)).toHaveCount(0);
+      await expect.poll(async()=>(await state(page)).project.jobs.every(job=>job.state==='done')).toBe(true);
+      expect(errors).toEqual([]);
+      await page.screenshot({path:testInfo.outputPath('offline-versions.png'),animations:'disabled'});
+      await closeSavedDesktop(app,page);
+      app=await launch(data);
+      page=await app.firstWindow();
+      await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
+      const saved=(await state(page)).project;
+      expect(saved.renders).toHaveLength(17);
+      expect(saved.pixel_draft[south.id]).toMatchObject({start:'2',stop:'8'});
+    });
   } finally {
     await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});
@@ -142,7 +174,7 @@ test('three complete offline presets, direction overrides, save and reopen', asy
     await expect.poll(async()=>(await state(page)).project.action_nodes.find(n=>n.name==='步态测试')?.overrides.N.seed).toBe('20261202');
     expect((await state(page)).project.jobs).toHaveLength(0);
     await page.screenshot({path:testInfo.outputPath('action-node.png'),animations:'disabled'});
-    await app.close();
+    await closeSavedDesktop(app,page);
     app=await launch(data);
     page=await app.firstWindow();
     await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
