@@ -91,7 +91,7 @@ class StructuredPromptsTest(unittest.TestCase):
             self.assertEqual(json.loads((folder / "workflow.api.json").read_text())["6"]["inputs"]["prompt"], expected)
             self.assertEqual(receipt["submission_attempts"], 0)
 
-    def test_all_whale_branch_prompts_are_structured_and_accepted_n_is_unchanged(self):
+    def test_whale_branch_prompts_match_background_and_preserve_approved_green_walk(self):
         source = ROOT / "examples" / "authoring" / "whale-girl" / "h3-motion-prompts.zh-CN.json"
         clips = json.loads(source.read_text(encoding="utf-8"))["clips"]
         self.assertEqual(set(clips), {f"{motion}-{d}" for motion in ("walk", "idle-tail") for d in runtime.DIRECTIONS})
@@ -99,13 +99,17 @@ class StructuredPromptsTest(unittest.TestCase):
             with self.subTest(clip=name):
                 text = row["prompt"]
                 self.assertEqual(fields(text), REFERENCE_FIELDS)
-                self.assertEqual(text.count(row["background"].upper()), 1)
+                expected_background = "#00ff00" if name == "walk-N" else "#ff00ff"
+                self.assertEqual(row["background"], expected_background)
+                self.assertEqual(re.findall(r"#[A-Fa-f0-9]{6}", text), [expected_background.upper()])
                 self.assertIn("<Picture 2> 仅用于", text)
                 self.assertNotIn("frame28 guide", text)
                 if name == "walk-N":
+                    self.assertEqual(row["visual_feedback"], "positive")
                     self.assertEqual(sha256(text.encode("utf-8")).hexdigest(),
                                      "267e37f9fc9e4c0fe0dace5eb0db1de1b6a56c4d07c252c05e3a0864ea4f004b")
                 else:
+                    self.assertEqual(row["visual_feedback"], "not-reviewed")
                     self.assertEqual(text, prompts.motion_prompt(row["action"], row["direction"], row["background"],
                         frames=row["frames"], anchor_end=row["anchor_end"], with_identity=True, whale=True))
         self.assertIn("唇线始终轻闭", clips["walk-S"]["prompt"])

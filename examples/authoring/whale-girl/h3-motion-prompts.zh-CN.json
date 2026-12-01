@@ -6,7 +6,7 @@
     "walk-S": {
       "action": "walk",
       "direction": "S",
-      "background": "#00ff00",
+      "background": "#ff00ff",
       "width": 768,
       "height": 768,
       "frames": 56,
@@ -19,7 +19,7 @@
       "identity_sha256": "c7b83908212910ba3ed00ce16631bb4b3c8ed665c8698cfc803cb69e166e17a2",
       "prompt_mode": "verbatim",
       "visual_feedback": "not-reviewed",
-      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中原地交替迈短步，节奏均匀。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾，唇线始终轻闭。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持正面，角色面对镜头，朝画面下方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #00FF00 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n前脚落地承重，后脚蹬离地面，低抬并贴近地面向前经过，再交换支撑脚。髋部在落脚换重时略降，在摆动脚经过支撑脚旁时略升。手臂由肩部带动，在腰线以下小幅前后摆动。右脚前迈时左手向前，下一步左右交换。正面，向前摆的手靠近镜头，向后摆的手自然退到身侧。鲸尾留在原图所在的一侧，尾根随髋部轻动，尾鳍稍后跟随，与脚踝保持间隙。长发和裙摆以小幅度跟着步态回落。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
+      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中原地交替迈短步，节奏均匀。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾，唇线始终轻闭。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持正面，角色面对镜头，朝画面下方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #FF00FF 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n前脚落地承重，后脚蹬离地面，低抬并贴近地面向前经过，再交换支撑脚。髋部在落脚换重时略降，在摆动脚经过支撑脚旁时略升。手臂由肩部带动，在腰线以下小幅前后摆动。右脚前迈时左手向前，下一步左右交换。正面，向前摆的手靠近镜头，向后摆的手自然退到身侧。鲸尾留在原图所在的一侧，尾根随髋部轻动，尾鳍稍后跟随，与脚踝保持间隙。长发和裙摆以小幅度跟着步态回落。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
     },
     "walk-N": {
       "action": "walk",
@@ -42,7 +42,7 @@
     "walk-NE": {
       "action": "walk",
       "direction": "NE",
-      "background": "#808080",
+      "background": "#ff00ff",
       "width": 512,
       "height": 512,
       "frames": 56,
@@ -55,12 +55,12 @@
       "identity_sha256": "c7b83908212910ba3ed00ce16631bb4b3c8ed665c8698cfc803cb69e166e17a2",
       "prompt_mode": "verbatim",
       "visual_feedback": "not-reviewed",
-      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中原地交替迈短步，节奏均匀。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持后方四分之三视角，角色朝画面右上方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #808080 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n前脚落地承重，后脚蹬离地面，低抬并贴近地面向前经过，再交换支撑脚。髋部在落脚换重时略降，在摆动脚经过支撑脚旁时略升。手臂由肩部带动，在腰线以下小幅前后摆动。右脚前迈时左手向前，下一步左右交换。双手沿参考图所示的斜向前后摆动，依原来透视关系在身侧自然显露。鲸尾留在原图所在的一侧，尾根随髋部轻动，尾鳍稍后跟随，与脚踝保持间隙。长发和裙摆以小幅度跟着步态回落。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
+      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中原地交替迈短步，节奏均匀。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持后方四分之三视角，角色朝画面右上方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #FF00FF 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n前脚落地承重，后脚蹬离地面，低抬并贴近地面向前经过，再交换支撑脚。髋部在落脚换重时略降，在摆动脚经过支撑脚旁时略升。手臂由肩部带动，在腰线以下小幅前后摆动。右脚前迈时左手向前，下一步左右交换。双手沿参考图所示的斜向前后摆动，依原来透视关系在身侧自然显露。鲸尾留在原图所在的一侧，尾根随髋部轻动，尾鳍稍后跟随，与脚踝保持间隙。长发和裙摆以小幅度跟着步态回落。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
     },
     "walk-E": {
       "action": "walk",
       "direction": "E",
-      "background": "#808080",
+      "background": "#ff00ff",
       "width": 512,
       "height": 512,
       "frames": 56,
@@ -73,12 +73,12 @@
       "identity_sha256": "c7b83908212910ba3ed00ce16631bb4b3c8ed665c8698cfc803cb69e166e17a2",
       "prompt_mode": "verbatim",
       "visual_feedback": "not-reviewed",
-      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中原地交替迈短步，节奏均匀。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持正侧面，角色朝画面右方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #808080 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n前脚落地承重，后脚蹬离地面，低抬并贴近地面向前经过，再交换支撑脚。髋部在落脚换重时略降，在摆动脚经过支撑脚旁时略升。手臂由肩部带动，在腰线以下小幅前后摆动。右脚前迈时左手向前，下一步左右交换。侧面可见两条腿前后错开，近侧手臂与近侧腿做相反方向的摆动。鲸尾留在原图所在的一侧，尾根随髋部轻动，尾鳍稍后跟随，与脚踝保持间隙。长发和裙摆以小幅度跟着步态回落。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
+      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中原地交替迈短步，节奏均匀。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持正侧面，角色朝画面右方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #FF00FF 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n前脚落地承重，后脚蹬离地面，低抬并贴近地面向前经过，再交换支撑脚。髋部在落脚换重时略降，在摆动脚经过支撑脚旁时略升。手臂由肩部带动，在腰线以下小幅前后摆动。右脚前迈时左手向前，下一步左右交换。侧面可见两条腿前后错开，近侧手臂与近侧腿做相反方向的摆动。鲸尾留在原图所在的一侧，尾根随髋部轻动，尾鳍稍后跟随，与脚踝保持间隙。长发和裙摆以小幅度跟着步态回落。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
     },
     "walk-SE": {
       "action": "walk",
       "direction": "SE",
-      "background": "#00ff00",
+      "background": "#ff00ff",
       "width": 768,
       "height": 768,
       "frames": 56,
@@ -91,12 +91,12 @@
       "identity_sha256": "c7b83908212910ba3ed00ce16631bb4b3c8ed665c8698cfc803cb69e166e17a2",
       "prompt_mode": "verbatim",
       "visual_feedback": "not-reviewed",
-      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中原地交替迈短步，节奏均匀。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持前方四分之三视角，角色朝画面右下方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #00FF00 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n前脚落地承重，后脚蹬离地面，低抬并贴近地面向前经过，再交换支撑脚。髋部在落脚换重时略降，在摆动脚经过支撑脚旁时略升。手臂由肩部带动，在腰线以下小幅前后摆动。右脚前迈时左手向前，下一步左右交换。双手沿参考图所示的斜向前后摆动，依原来透视关系在身侧自然显露。鲸尾留在原图所在的一侧，尾根随髋部轻动，尾鳍稍后跟随，与脚踝保持间隙。长发和裙摆以小幅度跟着步态回落。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
+      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中原地交替迈短步，节奏均匀。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持前方四分之三视角，角色朝画面右下方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #FF00FF 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n前脚落地承重，后脚蹬离地面，低抬并贴近地面向前经过，再交换支撑脚。髋部在落脚换重时略降，在摆动脚经过支撑脚旁时略升。手臂由肩部带动，在腰线以下小幅前后摆动。右脚前迈时左手向前，下一步左右交换。双手沿参考图所示的斜向前后摆动，依原来透视关系在身侧自然显露。鲸尾留在原图所在的一侧，尾根随髋部轻动，尾鳍稍后跟随，与脚踝保持间隙。长发和裙摆以小幅度跟着步态回落。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
     },
     "walk-SW": {
       "action": "walk",
       "direction": "SW",
-      "background": "#00ff00",
+      "background": "#ff00ff",
       "width": 768,
       "height": 768,
       "frames": 56,
@@ -109,12 +109,12 @@
       "identity_sha256": "c7b83908212910ba3ed00ce16631bb4b3c8ed665c8698cfc803cb69e166e17a2",
       "prompt_mode": "verbatim",
       "visual_feedback": "not-reviewed",
-      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中原地交替迈短步，节奏均匀。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持前方四分之三视角，角色朝画面左下方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #00FF00 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n前脚落地承重，后脚蹬离地面，低抬并贴近地面向前经过，再交换支撑脚。髋部在落脚换重时略降，在摆动脚经过支撑脚旁时略升。手臂由肩部带动，在腰线以下小幅前后摆动。右脚前迈时左手向前，下一步左右交换。双手沿参考图所示的斜向前后摆动，依原来透视关系在身侧自然显露。鲸尾留在原图所在的一侧，尾根随髋部轻动，尾鳍稍后跟随，与脚踝保持间隙。长发和裙摆以小幅度跟着步态回落。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
+      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中原地交替迈短步，节奏均匀。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持前方四分之三视角，角色朝画面左下方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #FF00FF 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n前脚落地承重，后脚蹬离地面，低抬并贴近地面向前经过，再交换支撑脚。髋部在落脚换重时略降，在摆动脚经过支撑脚旁时略升。手臂由肩部带动，在腰线以下小幅前后摆动。右脚前迈时左手向前，下一步左右交换。双手沿参考图所示的斜向前后摆动，依原来透视关系在身侧自然显露。鲸尾留在原图所在的一侧，尾根随髋部轻动，尾鳍稍后跟随，与脚踝保持间隙。长发和裙摆以小幅度跟着步态回落。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
     },
     "walk-W": {
       "action": "walk",
       "direction": "W",
-      "background": "#00ff00",
+      "background": "#ff00ff",
       "width": 512,
       "height": 512,
       "frames": 56,
@@ -127,12 +127,12 @@
       "identity_sha256": "c7b83908212910ba3ed00ce16631bb4b3c8ed665c8698cfc803cb69e166e17a2",
       "prompt_mode": "verbatim",
       "visual_feedback": "not-reviewed",
-      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中原地交替迈短步，节奏均匀。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持正侧面，角色朝画面左方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #00FF00 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n前脚落地承重，后脚蹬离地面，低抬并贴近地面向前经过，再交换支撑脚。髋部在落脚换重时略降，在摆动脚经过支撑脚旁时略升。手臂由肩部带动，在腰线以下小幅前后摆动。右脚前迈时左手向前，下一步左右交换。侧面可见两条腿前后错开，近侧手臂与近侧腿做相反方向的摆动。鲸尾留在原图所在的一侧，尾根随髋部轻动，尾鳍稍后跟随，与脚踝保持间隙。长发和裙摆以小幅度跟着步态回落。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
+      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中原地交替迈短步，节奏均匀。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持正侧面，角色朝画面左方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #FF00FF 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n前脚落地承重，后脚蹬离地面，低抬并贴近地面向前经过，再交换支撑脚。髋部在落脚换重时略降，在摆动脚经过支撑脚旁时略升。手臂由肩部带动，在腰线以下小幅前后摆动。右脚前迈时左手向前，下一步左右交换。侧面可见两条腿前后错开，近侧手臂与近侧腿做相反方向的摆动。鲸尾留在原图所在的一侧，尾根随髋部轻动，尾鳍稍后跟随，与脚踝保持间隙。长发和裙摆以小幅度跟着步态回落。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
     },
     "walk-NW": {
       "action": "walk",
       "direction": "NW",
-      "background": "#00ff00",
+      "background": "#ff00ff",
       "width": 512,
       "height": 512,
       "frames": 56,
@@ -145,12 +145,12 @@
       "identity_sha256": "c7b83908212910ba3ed00ce16631bb4b3c8ed665c8698cfc803cb69e166e17a2",
       "prompt_mode": "verbatim",
       "visual_feedback": "not-reviewed",
-      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中原地交替迈短步，节奏均匀。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持后方四分之三视角，角色朝画面左上方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #00FF00 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n前脚落地承重，后脚蹬离地面，低抬并贴近地面向前经过，再交换支撑脚。髋部在落脚换重时略降，在摆动脚经过支撑脚旁时略升。手臂由肩部带动，在腰线以下小幅前后摆动。右脚前迈时左手向前，下一步左右交换。双手沿参考图所示的斜向前后摆动，依原来透视关系在身侧自然显露。鲸尾留在原图所在的一侧，尾根随髋部轻动，尾鳍稍后跟随，与脚踝保持间隙。长发和裙摆以小幅度跟着步态回落。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
+      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中原地交替迈短步，节奏均匀。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持后方四分之三视角，角色朝画面左上方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #FF00FF 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n前脚落地承重，后脚蹬离地面，低抬并贴近地面向前经过，再交换支撑脚。髋部在落脚换重时略降，在摆动脚经过支撑脚旁时略升。手臂由肩部带动，在腰线以下小幅前后摆动。右脚前迈时左手向前，下一步左右交换。双手沿参考图所示的斜向前后摆动，依原来透视关系在身侧自然显露。鲸尾留在原图所在的一侧，尾根随髋部轻动，尾鳍稍后跟随，与脚踝保持间隙。长发和裙摆以小幅度跟着步态回落。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
     },
     "idle-tail-N": {
       "action": "idle-tail",
       "direction": "N",
-      "background": "#808080",
+      "background": "#ff00ff",
       "width": 768,
       "height": 768,
       "frames": 56,
@@ -163,12 +163,12 @@
       "identity_sha256": "c7b83908212910ba3ed00ce16631bb4b3c8ed665c8698cfc803cb69e166e17a2",
       "prompt_mode": "verbatim",
       "visual_feedback": "not-reviewed",
-      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中保持站姿，尾鳍在身后小幅摆动。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持正背面，角色背对镜头，朝画面上方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #808080 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n双脚、躯干、手、发梢和服装都保持参考图里的站姿和轮廓。尾根保持连接且位置稳定。尾鳍从中位轻摆到一侧，经过中位摆向另一侧，幅度平缓，整个动作以一次轻微的侧摆完成。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
+      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中保持站姿，尾鳍在身后小幅摆动。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持正背面，角色背对镜头，朝画面上方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #FF00FF 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n双脚、躯干、手、发梢和服装都保持参考图里的站姿和轮廓。尾根保持连接且位置稳定。尾鳍从中位轻摆到一侧，经过中位摆向另一侧，幅度平缓，整个动作以一次轻微的侧摆完成。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
     },
     "idle-tail-S": {
       "action": "idle-tail",
       "direction": "S",
-      "background": "#808080",
+      "background": "#ff00ff",
       "width": 768,
       "height": 768,
       "frames": 56,
@@ -181,12 +181,12 @@
       "identity_sha256": "c7b83908212910ba3ed00ce16631bb4b3c8ed665c8698cfc803cb69e166e17a2",
       "prompt_mode": "verbatim",
       "visual_feedback": "not-reviewed",
-      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中保持站姿，尾鳍在身后小幅摆动。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾，唇线始终轻闭。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持正面，角色面对镜头，朝画面下方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #808080 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n双脚、躯干、手、发梢和服装都保持参考图里的站姿和轮廓。尾根保持连接且位置稳定。尾鳍从中位轻摆到一侧，经过中位摆向另一侧，幅度平缓，整个动作以一次轻微的侧摆完成。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
+      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中保持站姿，尾鳍在身后小幅摆动。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾，唇线始终轻闭。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持正面，角色面对镜头，朝画面下方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #FF00FF 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n双脚、躯干、手、发梢和服装都保持参考图里的站姿和轮廓。尾根保持连接且位置稳定。尾鳍从中位轻摆到一侧，经过中位摆向另一侧，幅度平缓，整个动作以一次轻微的侧摆完成。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
     },
     "idle-tail-NE": {
       "action": "idle-tail",
       "direction": "NE",
-      "background": "#808080",
+      "background": "#ff00ff",
       "width": 512,
       "height": 512,
       "frames": 56,
@@ -199,12 +199,12 @@
       "identity_sha256": "c7b83908212910ba3ed00ce16631bb4b3c8ed665c8698cfc803cb69e166e17a2",
       "prompt_mode": "verbatim",
       "visual_feedback": "not-reviewed",
-      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中保持站姿，尾鳍在身后小幅摆动。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持后方四分之三视角，角色朝画面右上方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #808080 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n双脚、躯干、手、发梢和服装都保持参考图里的站姿和轮廓。尾根保持连接且位置稳定。尾鳍从中位轻摆到一侧，经过中位摆向另一侧，幅度平缓，整个动作以一次轻微的侧摆完成。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
+      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中保持站姿，尾鳍在身后小幅摆动。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持后方四分之三视角，角色朝画面右上方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #FF00FF 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n双脚、躯干、手、发梢和服装都保持参考图里的站姿和轮廓。尾根保持连接且位置稳定。尾鳍从中位轻摆到一侧，经过中位摆向另一侧，幅度平缓，整个动作以一次轻微的侧摆完成。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
     },
     "idle-tail-E": {
       "action": "idle-tail",
       "direction": "E",
-      "background": "#808080",
+      "background": "#ff00ff",
       "width": 512,
       "height": 512,
       "frames": 56,
@@ -217,12 +217,12 @@
       "identity_sha256": "c7b83908212910ba3ed00ce16631bb4b3c8ed665c8698cfc803cb69e166e17a2",
       "prompt_mode": "verbatim",
       "visual_feedback": "not-reviewed",
-      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中保持站姿，尾鳍在身后小幅摆动。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持正侧面，角色朝画面右方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #808080 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n双脚、躯干、手、发梢和服装都保持参考图里的站姿和轮廓。尾根保持连接且位置稳定。尾鳍从中位轻摆到一侧，经过中位摆向另一侧，幅度平缓，整个动作以一次轻微的侧摆完成。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
+      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中保持站姿，尾鳍在身后小幅摆动。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持正侧面，角色朝画面右方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #FF00FF 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n双脚、躯干、手、发梢和服装都保持参考图里的站姿和轮廓。尾根保持连接且位置稳定。尾鳍从中位轻摆到一侧，经过中位摆向另一侧，幅度平缓，整个动作以一次轻微的侧摆完成。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
     },
     "idle-tail-SE": {
       "action": "idle-tail",
       "direction": "SE",
-      "background": "#808080",
+      "background": "#ff00ff",
       "width": 768,
       "height": 768,
       "frames": 56,
@@ -235,12 +235,12 @@
       "identity_sha256": "c7b83908212910ba3ed00ce16631bb4b3c8ed665c8698cfc803cb69e166e17a2",
       "prompt_mode": "verbatim",
       "visual_feedback": "not-reviewed",
-      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中保持站姿，尾鳍在身后小幅摆动。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持前方四分之三视角，角色朝画面右下方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #808080 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n双脚、躯干、手、发梢和服装都保持参考图里的站姿和轮廓。尾根保持连接且位置稳定。尾鳍从中位轻摆到一侧，经过中位摆向另一侧，幅度平缓，整个动作以一次轻微的侧摆完成。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
+      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中保持站姿，尾鳍在身后小幅摆动。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持前方四分之三视角，角色朝画面右下方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #FF00FF 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n双脚、躯干、手、发梢和服装都保持参考图里的站姿和轮廓。尾根保持连接且位置稳定。尾鳍从中位轻摆到一侧，经过中位摆向另一侧，幅度平缓，整个动作以一次轻微的侧摆完成。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
     },
     "idle-tail-SW": {
       "action": "idle-tail",
       "direction": "SW",
-      "background": "#808080",
+      "background": "#ff00ff",
       "width": 768,
       "height": 768,
       "frames": 56,
@@ -253,12 +253,12 @@
       "identity_sha256": "c7b83908212910ba3ed00ce16631bb4b3c8ed665c8698cfc803cb69e166e17a2",
       "prompt_mode": "verbatim",
       "visual_feedback": "not-reviewed",
-      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中保持站姿，尾鳍在身后小幅摆动。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持前方四分之三视角，角色朝画面左下方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #808080 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n双脚、躯干、手、发梢和服装都保持参考图里的站姿和轮廓。尾根保持连接且位置稳定。尾鳍从中位轻摆到一侧，经过中位摆向另一侧，幅度平缓，整个动作以一次轻微的侧摆完成。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
+      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中保持站姿，尾鳍在身后小幅摆动。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持前方四分之三视角，角色朝画面左下方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #FF00FF 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n双脚、躯干、手、发梢和服装都保持参考图里的站姿和轮廓。尾根保持连接且位置稳定。尾鳍从中位轻摆到一侧，经过中位摆向另一侧，幅度平缓，整个动作以一次轻微的侧摆完成。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
     },
     "idle-tail-W": {
       "action": "idle-tail",
       "direction": "W",
-      "background": "#808080",
+      "background": "#ff00ff",
       "width": 512,
       "height": 512,
       "frames": 56,
@@ -271,12 +271,12 @@
       "identity_sha256": "c7b83908212910ba3ed00ce16631bb4b3c8ed665c8698cfc803cb69e166e17a2",
       "prompt_mode": "verbatim",
       "visual_feedback": "not-reviewed",
-      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中保持站姿，尾鳍在身后小幅摆动。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持正侧面，角色朝画面左方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #808080 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n双脚、躯干、手、发梢和服装都保持参考图里的站姿和轮廓。尾根保持连接且位置稳定。尾鳍从中位轻摆到一侧，经过中位摆向另一侧，幅度平缓，整个动作以一次轻微的侧摆完成。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
+      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中保持站姿，尾鳍在身后小幅摆动。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持正侧面，角色朝画面左方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #FF00FF 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n双脚、躯干、手、发梢和服装都保持参考图里的站姿和轮廓。尾根保持连接且位置稳定。尾鳍从中位轻摆到一侧，经过中位摆向另一侧，幅度平缓，整个动作以一次轻微的侧摆完成。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
     },
     "idle-tail-NW": {
       "action": "idle-tail",
       "direction": "NW",
-      "background": "#808080",
+      "background": "#ff00ff",
       "width": 512,
       "height": 512,
       "frames": 56,
@@ -289,7 +289,7 @@
       "identity_sha256": "c7b83908212910ba3ed00ce16631bb4b3c8ed665c8698cfc803cb69e166e17a2",
       "prompt_mode": "verbatim",
       "visual_feedback": "not-reviewed",
-      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中保持站姿，尾鳍在身后小幅摆动。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持后方四分之三视角，角色朝画面左上方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #808080 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n双脚、躯干、手、发梢和服装都保持参考图里的站姿和轮廓。尾根保持连接且位置稳定。尾鳍从中位轻摆到一侧，经过中位摆向另一侧，幅度平缓，整个动作以一次轻微的侧摆完成。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
+      "prompt": "subject_definitions:\n<Subject 1> 是 <Picture 1> 中的像素鲸鱼少女。画风、比例和朝向以 <Picture 1> 为准。<Picture 2> 仅用于核对同一角色的身份和服装。\n<Picture 1> 是 [Shot 1] 的首帧和末帧参考。\n\nsummary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中保持站姿，尾鳍在身后小幅摆动。\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾。\n<Picture 1> ([Shot 1] first and last frames): fully_preserved - 首尾沿用同一参考姿势和构图。\n\ndetailed_description:\n原生像素画风，画面色块和描边稳定。\n\n[Shot 1] 固定全身镜头，保持后方四分之三视角，角色朝画面左上方。全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。从首帧到末帧，背景始终是均匀的 #FF00FF 纯色。<Subject 1> 从 <Picture 1> 的姿势开始。\n\n双脚、躯干、手、发梢和服装都保持参考图里的站姿和轮廓。尾根保持连接且位置稳定。尾鳍从中位轻摆到一侧，经过中位摆向另一侧，幅度平缓，整个动作以一次轻微的侧摆完成。\n\n末段随着动作自然接回 <Picture 1> 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
     }
   }
 }
