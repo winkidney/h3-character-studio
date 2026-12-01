@@ -8,7 +8,10 @@ import {asset, seconds, type Project} from './types';
 
 export function Preview({project, picked, onPick}: {project:Project; picked:string; onPick:(v:string)=>void}) {
   const {t} = useI18n();
-  const render = project.renders.find(r => r.id === picked) ?? project.renders.at(-1);
+  const sampleStart = project.sources.find(s => s.direction === 'S' &&
+    s.provenance.sample_recipe && s.provenance.action === 'walk');
+  const render = project.renders.find(r => r.id === picked) ??
+    (sampleStart ? project.renders.find(r => r.source === sampleStart.id) : undefined) ?? project.renders.at(-1);
   const source = project.sources.find(s => s.id === render?.source);
   const [size,setSize] = useState(128);
   const [scale,setScale] = useState(1);

@@ -59,6 +59,10 @@ export function Inspector({project,panel,branchId,run,state,onStage,onPick,choos
   const candidates=project.images.filter(i=>i.provenance.provider!=='approved-master' && !project.references.includes(i.id));
   const doneH3=project.jobs.filter(j=>j.kind==='h3'&&j.state==='done');
   const usable=state.models.ready&&state.pack.ready;
+  const tailAvailable=project.sources.some(s=>s.provenance.sample_recipe&&s.provenance.action==='idle-tail');
+  const sampleTake=project.sources.find(s=>s.provenance.sample_recipe&&s.provenance.action===motion&&s.direction===direction);
+  const approvedMaster=project.images.find(i=>i.id===project.masters[direction]);
+  const sampleTakeReady=!!approvedMaster&&approvedMaster.sha256===sampleTake?.provenance.master?.sha256;
   const openFile=async(kind:'png'|'graph')=>(await window.studio.choose(kind))[0];
   const importPng=async(role:string)=>{const path=await openFile('png'); if(path)await run('image.import',{path,role,direction});};
   const save=()=>run('project.edit',{name,draft});
@@ -117,7 +121,10 @@ export function Inspector({project,panel,branchId,run,state,onStage,onPick,choos
         <option value="">{t('h3.default')}</option>{project.branches.map(b=><option value={b.id} key={b.id}>{t(`motion.${b.action}`)} · {b.direction}</option>)}
       </NativeSelect></Field>
       {!usable&&<p className="notice">{t('h3.setupRequired')}</p>}
-      <Field label={t('h3.motion')}><NativeSelect value={motion} onChange={e=>setMotion(e.target.value as Motion)}>{motions.map(m=><option key={m} value={m}>{t(`motion.${m}`)}</option>)}</NativeSelect></Field>
+      <Field label={t('h3.motion')}><NativeSelect value={motion} onChange={e=>setMotion(e.target.value as Motion)}>
+        {motions.map(m=><option key={m} value={m}>{t(`motion.${m}`)}</option>)}
+        {tailAvailable&&<option value="idle-tail">{t('motion.idle-tail')}</option>}
+      </NativeSelect></Field>
       {chooseDirection}
       <Field label={t('h3.notes')}><Textarea rows={2} placeholder={t('h3.notesPlaceholder')} value={prompt} onChange={e=>setPrompt(e.target.value)}/></Field>
       <details><summary>{t('h3.parameters')}</summary>
@@ -134,7 +141,12 @@ export function Inspector({project,panel,branchId,run,state,onStage,onPick,choos
         {branch&&<><Button variant="outline" onClick={()=>void run('project.branch',{id:branch.id,action:motion,direction,prompt,width,frames:count,steps,seed,background})}>{t('h3.saveBranch')}</Button>
           <Button variant="outline" onClick={async()=>{await run('project.branch',{id:branch.id,remove:true});chooseBranch('');}}>{t('h3.removeBranch')}</Button></>}
       </div>
-      <Button disabled={!usable||!project.masters[direction]} onClick={()=>void queue(false)}>{t('h3.enqueue',{motion:t(`motion.${motion}`),direction})}</Button>
+      {motion!=='idle-tail'&&<Button disabled={!usable||!project.masters[direction]} onClick={()=>void queue(false)}>{t('h3.enqueue',{motion:t(`motion.${motion}`),direction})}</Button>}
+      {sampleTake&&<>
+        <Button variant={motion==='idle-tail'?'default':'outline'} disabled={!usable||!sampleTakeReady}
+          onClick={()=>void run('sample.regenerate',{source:sampleTake.id})}>{t('h3.sampleTake')}</Button>
+        <small>{t(sampleTakeReady?'h3.sampleTakeHint':'error.sampleMaster')}</small>
+      </>}
       <Button variant="outline" disabled={!usable||Object.keys(project.masters).length!==8} onClick={()=>void queue(true)}>{t('h3.enqueuePack')}</Button>
       <details><summary>{t('native.advanced')}</summary>
         <p>{t('native.description')}</p>

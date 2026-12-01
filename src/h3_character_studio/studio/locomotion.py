@@ -31,8 +31,37 @@ def visible_sole(frame, feet):
     return y0 + row + 1, (np.flatnonzero(alpha[row]) + x0).tolist()
 
 
+def discard_floor_specks(frame, top):
+    """Discard only detached 1–4 pixel islands below the hem, never thin joins."""
+    rgba = np.asarray(frame)
+    yy, xx = np.nonzero(rgba[top:, :, 3])
+    remaining = set(zip(yy.tolist(), xx.tolist()))
+    offsets = [(y, x) for y in (-1, 0, 1) for x in (-1, 0, 1) if x or y]
+    noise = []
+    while remaining:
+        component = [remaining.pop()]
+        for y, x in component:
+            for dy, dx in offsets:
+                point = (y + dy, x + dx)
+                if point in remaining:
+                    remaining.remove(point)
+                    component.append(point)
+        if len(component) <= 4 and all(y > 0 for y, _ in component):
+            noise.extend(component)
+    if not noise:
+        return frame, 0
+    cleaned = rgba.copy()
+    for y, x in noise:
+        cleaned[top + y, x] = 0
+    return Image.fromarray(cleaned), len(noise)
+
+
 def register(frames, spec):
     validate(spec)
+    if any(frame.mode != "RGBA" or frame.size != (NATIVE, NATIVE) for frame in frames):
+        raise ValueError("Foot contact is measured on one native RGBA grid")
+    clean = [discard_floor_specks(frame, spec["feet"][1]) for frame in frames]
+    frames = [frame for frame, _ in clean]
     tracked = [visible_sole(frame, spec["feet"]) for frame in frames]
     offsets = [int(spec["ground"] - y) for y, _ in tracked]
     if max(map(abs, offsets), default=0) > spec["max_adjustment"]:
@@ -51,4 +80,5 @@ def register(frames, spec):
                     "original_sole_y": [y for y, _ in tracked],
                     "native_contact_x_by_frame": [xs for _, xs in tracked],
                     "vertical_adjustments": offsets, "ground": spec["ground"],
-                    "horizontal_adjustment_px": 0}
+                    "horizontal_adjustment_px": 0,
+                    "detached_floor_pixels_removed": [count for _, count in clean]}

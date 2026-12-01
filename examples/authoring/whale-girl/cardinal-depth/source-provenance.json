@@ -1,0 +1,37 @@
+{
+  "parents": {
+    "N": {
+      "archive": "north-redesign/north-original-v1.png",
+      "sha256": "f81c15aeb927cc73373a80dca06e6da4ed798792ce5c274c824ec67828a5908a",
+      "prepared_source": "N-reference-1254.png",
+      "prepared_sha256": "0f7ed89e769db1b188bde574f64b22cffe6fd1d1377ddafe69600498900d4c04",
+      "floor_translation_y": -7,
+      "mouth_patch_xyxy": null
+    },
+    "S": {
+      "archive": "pixel-redesign/walk-south-left-tail-v5/master-original.png",
+      "sha256": "bbf251876b5396c9ab91e525f9b555d4ce14d64faaf83ae3090ad288a71b148a",
+      "prepared_source": "S-reference-1254.png",
+      "prepared_sha256": "41cb261caae81ab692f234298b22404e7f87270d0b0fcd73ecd1e4d4e2dd9fee",
+      "floor_translation_y": -4,
+      "mouth_patch_xyxy": [
+        598,
+        523,
+        679,
+        582
+      ]
+    }
+  },
+  "provider": "original-1254px-depth-calibrated-input",
+  "image_edit": {
+    "tool": "ImageGen (built-in)",
+    "output_sha256": "7d002d03d8372759328e48da5faab13523c514dfbc28539be551047597ef3e65",
+    "delivered": "S-closed-1254.png",
+    "mouth_patch_xyxy": [
+      598,
+      523,
+      679,
+      582
+    ]
+  }
+}

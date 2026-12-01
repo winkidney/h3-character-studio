@@ -1,0 +1,987 @@
+{
+  "walk-N": {
+    "batch": "original-v10",
+    "range": [
+      0,
+      22
+    ],
+    "period_ms": 917,
+    "pixel_options": {},
+    "preserve_take": true,
+    "visual_review": {
+      "identity": "Direct rear view throughout, white back bow, curled ahoge and a single tail on the same side.",
+      "phases": [
+        {
+          "source_frame": 4,
+          "observation": "right foot reaches away with the left cuff higher and further away, while the right cuff trails nearer"
+        },
+        {
+          "source_frame": 9,
+          "observation": "body rises above the right support; both cuffs pass through neutral"
+        },
+        {
+          "source_frame": 14,
+          "observation": "left foot reaches away with the right cuff higher and further away"
+        },
+        {
+          "source_frame": 19,
+          "observation": "body rises above left support and returns to the continuous passing pose"
+        }
+      ],
+      "depth_walk_checks": {
+        "right": {
+          "load": 5,
+          "passing": 9,
+          "wrist_range": [
+            3,
+            7
+          ]
+        },
+        "left": {
+          "load": 15,
+          "passing": 19,
+          "wrist_range": [
+            14,
+            17
+          ]
+        }
+      },
+      "side_calibration": {
+        "E": {
+          "contact_source_frames": [
+            11,
+            27
+          ],
+          "near_wrist_x": [
+            49.7,
+            75.7
+          ]
+        },
+        "W": {
+          "contact_source_frames": [
+            6,
+            16
+          ],
+          "near_wrist_x": [
+            75.5,
+            45.8
+          ]
+        }
+      },
+      "output_policy": "complete 22 frames at 24 fps; ToonOut, alpha and fixed resize/export only"
+    }
+  },
+  "walk-NE": {
+    "batch": "stride-v4",
+    "range": [
+      11,
+      38
+    ],
+    "period_ms": 1000,
+    "pixel_options": {
+      "foot_contact": {
+        "feet": [
+          31,
+          103,
+          100,
+          127
+        ],
+        "ground": 120,
+        "max_adjustment": 4
+      }
+    },
+    "visual_review": {
+      "identity": "Rear three-quarter right, bow visible and face remains occluded, no raised swinging hands from the rejected take.",
+      "phases": [
+        {
+          "source_frame": 11,
+          "observation": "short double-support pose with two separate shoe shapes"
+        },
+        {
+          "source_frame": 17,
+          "observation": "rear screen-left shoe supports; leading shoe has visible clearance"
+        },
+        {
+          "source_frame": 22,
+          "observation": "leading screen-right shoe has taken the weight"
+        },
+        {
+          "source_frame": 27,
+          "observation": "second shoe passes the planted one below the hem"
+        },
+        {
+          "source_frame": 35,
+          "observation": "following weight transfer with the opposite leg behind"
+        }
+      ]
+    }
+  },
+  "walk-E": {
+    "batch": "stride-v4",
+    "range": [
+      9,
+      42
+    ],
+    "period_ms": 1000,
+    "pixel_options": {
+      "foot_contact": {
+        "feet": [
+          31,
+          103,
+          100,
+          127
+        ],
+        "ground": 120,
+        "max_adjustment": 4
+      }
+    },
+    "visual_review": {
+      "identity": "Right-facing profile with one near eye, fixed nose direction, white headband and single tail.",
+      "phases": [
+        {
+          "source_frame": 11,
+          "observation": "trailing shoe supports while the front toes approach the ground"
+        },
+        {
+          "source_frame": 14,
+          "observation": "front shoe reaches the floor before the trailing toe leaves"
+        },
+        {
+          "source_frame": 20,
+          "observation": "planted front foot is under the body as the far leg passes"
+        },
+        {
+          "source_frame": 27,
+          "observation": "feet split again at the alternate stride"
+        },
+        {
+          "source_frame": 31,
+          "observation": "second front contact overlaps with the trailing shoe"
+        },
+        {
+          "source_frame": 39,
+          "observation": "body passes the opposite stance shoe"
+        }
+      ]
+    },
+    "timing_weights": [
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      2,
+      2,
+      2,
+      2,
+      2,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3
+    ]
+  },
+  "walk-SE": {
+    "batch": "neutral-v3",
+    "range": [
+      12,
+      34
+    ],
+    "period_ms": 1000,
+    "pixel_options": {
+      "foot_contact": {
+        "feet": [
+          31,
+          103,
+          100,
+          127
+        ],
+        "ground": 120,
+        "max_adjustment": 4
+      }
+    },
+    "visual_review": {
+      "identity": "Front three-quarter right, two eyes with foreshortening and visible whale apron.",
+      "phases": [
+        {
+          "source_frame": 12,
+          "observation": "shoes pass under the skirt"
+        },
+        {
+          "source_frame": 16,
+          "observation": "left and right shoes separate; rear shoe bears weight"
+        },
+        {
+          "source_frame": 21,
+          "observation": "front shoe makes new contact while old support starts lifting"
+        },
+        {
+          "source_frame": 24,
+          "observation": "opposite leg crosses behind the supporting front shoe"
+        },
+        {
+          "source_frame": 32,
+          "observation": "opposite ankle flexes through the next pass"
+        }
+      ]
+    }
+  },
+  "walk-S": {
+    "batch": "original-v9",
+    "range": [
+      0,
+      22
+    ],
+    "period_ms": 917,
+    "pixel_options": {},
+    "preserve_take": true,
+    "visual_review": {
+      "identity": "Direct front view, two fin ears, original whale apron and white headband stay identifiable.",
+      "phases": [
+        {
+          "source_frame": 4,
+          "observation": "right foot contacts with the opposite wrist closer to camera and lower on its own side"
+        },
+        {
+          "source_frame": 6,
+          "observation": "torso loads over the right shoe and the fore/aft weight shift stays below the waist"
+        },
+        {
+          "source_frame": 9,
+          "observation": "body rises over the right stance and the opposite shoe passes on its own rail"
+        },
+        {
+          "source_frame": 14,
+          "observation": "left foot contacts with the opposite wrist closer to camera and lower on its own side"
+        },
+        {
+          "source_frame": 19,
+          "observation": "body rises over left support and hands return around the passing pose"
+        }
+      ],
+      "depth_walk_checks": {
+        "right": {
+          "load": 6,
+          "passing": 9,
+          "wrist_range": [
+            4,
+            7
+          ]
+        },
+        "left": {
+          "load": 16,
+          "passing": 19,
+          "wrist_range": [
+            14,
+            17
+          ]
+        }
+      },
+      "side_calibration": {
+        "E": {
+          "contact_source_frames": [
+            11,
+            27
+          ],
+          "near_wrist_x": [
+            49.7,
+            75.7
+          ]
+        },
+        "W": {
+          "contact_source_frames": [
+            6,
+            16
+          ],
+          "near_wrist_x": [
+            75.5,
+            45.8
+          ]
+        }
+      },
+      "output_policy": "complete 22 frames at 24 fps; ToonOut, alpha and fixed resize/export only"
+    }
+  },
+  "walk-SW": {
+    "batch": "neutral-v3",
+    "range": [
+      17,
+      35
+    ],
+    "period_ms": 1000,
+    "pixel_options": {
+      "foot_contact": {
+        "feet": [
+          31,
+          103,
+          100,
+          127
+        ],
+        "ground": 120,
+        "max_adjustment": 4
+      }
+    },
+    "visual_review": {
+      "identity": "Front three-quarter left, visible apron, right trailing tail arrangement and no mirror reuse.",
+      "phases": [
+        {
+          "source_frame": 17,
+          "observation": "trailing screen-right shoe holds while front heel is lifted"
+        },
+        {
+          "source_frame": 18,
+          "observation": "two soles contact during weight transfer"
+        },
+        {
+          "source_frame": 21,
+          "observation": "front screen-left shoe bears weight as the old heel rises"
+        },
+        {
+          "source_frame": 26,
+          "observation": "legs pass in profile beneath the anchored waist"
+        },
+        {
+          "source_frame": 32,
+          "observation": "second support rolls back and prepares the next reach"
+        }
+      ]
+    }
+  },
+  "walk-W": {
+    "batch": "round-v2",
+    "range": [
+      3,
+      25
+    ],
+    "period_ms": 1000,
+    "pixel_options": {
+      "foot_contact": {
+        "feet": [
+          31,
+          103,
+          100,
+          127
+        ],
+        "ground": 120,
+        "max_adjustment": 4
+      }
+    },
+    "visual_review": {
+      "identity": "Left-facing profile with one near eye, near fin ear and stable single tail.",
+      "phases": [
+        {
+          "source_frame": 3,
+          "observation": "screen-right trailing shoe supports, leading heel about to touch"
+        },
+        {
+          "source_frame": 6,
+          "observation": "front shoe down; rear heel lifts"
+        },
+        {
+          "source_frame": 12,
+          "observation": "feet cross in a brief double-support transition"
+        },
+        {
+          "source_frame": 16,
+          "observation": "alternate front shoe takes the next contact"
+        },
+        {
+          "source_frame": 22,
+          "observation": "passing pose returns to the opposite support"
+        }
+      ]
+    }
+  },
+  "walk-NW": {
+    "batch": "round-v2",
+    "range": [
+      12,
+      30
+    ],
+    "period_ms": 1000,
+    "pixel_options": {
+      "foot_contact": {
+        "feet": [
+          31,
+          103,
+          100,
+          127
+        ],
+        "ground": 120,
+        "max_adjustment": 4
+      }
+    },
+    "visual_review": {
+      "identity": "Rear three-quarter left with white bow and stable hair, no face turn.",
+      "phases": [
+        {
+          "source_frame": 14,
+          "observation": "near rear shoe supports; far leading shoe approaches the floor"
+        },
+        {
+          "source_frame": 16,
+          "observation": "two visible footprint contacts"
+        },
+        {
+          "source_frame": 18,
+          "observation": "weight shifts onto the front screen-left shoe"
+        },
+        {
+          "source_frame": 22,
+          "observation": "rear shoe swings close to the stance ankle"
+        },
+        {
+          "source_frame": 29,
+          "observation": "passing leg clears the support as the step repeats"
+        }
+      ]
+    }
+  },
+  "idle-tail-N": {
+    "batch": "neutral-v3",
+    "range": [
+      0,
+      39
+    ],
+    "period_ms": 2400,
+    "pixel_options": {
+      "tail_sway": {
+        "side": "right",
+        "root_x": 88,
+        "amplitude": 3,
+        "probe": [
+          91,
+          69,
+          122,
+          112
+        ],
+        "polygon": [
+          [
+            90,
+            74
+          ],
+          [
+            116,
+            74
+          ],
+          [
+            118,
+            95
+          ],
+          [
+            108,
+            108
+          ],
+          [
+            88,
+            108
+          ],
+          [
+            88,
+            98
+          ],
+          [
+            93,
+            93
+          ]
+        ]
+      }
+    },
+    "visual_review": {
+      "motion": "Original body held exactly; only the attached fluke bends horizontally.",
+      "identity": "Same byte-verified directional master as the walk, also rendered at neutral phase zero."
+    }
+  },
+  "idle-tail-NE": {
+    "batch": "round-v2",
+    "range": [
+      0,
+      39
+    ],
+    "period_ms": 2400,
+    "pixel_options": {
+      "tail_sway": {
+        "side": "left",
+        "root_x": 50,
+        "amplitude": 3,
+        "probe": [
+          8,
+          67,
+          42,
+          112
+        ],
+        "polygon": [
+          [
+            12,
+            75
+          ],
+          [
+            31,
+            75
+          ],
+          [
+            37,
+            80
+          ],
+          [
+            35,
+            89
+          ],
+          [
+            36,
+            92
+          ],
+          [
+            37,
+            94
+          ],
+          [
+            45,
+            95
+          ],
+          [
+            53,
+            96
+          ],
+          [
+            51,
+            104
+          ],
+          [
+            19,
+            105
+          ],
+          [
+            12,
+            94
+          ]
+        ]
+      }
+    },
+    "visual_review": {
+      "motion": "Original body held exactly; only the attached fluke bends horizontally.",
+      "identity": "Same byte-verified directional master as the walk, also rendered at neutral phase zero."
+    }
+  },
+  "idle-tail-E": {
+    "batch": "round-v2",
+    "range": [
+      0,
+      39
+    ],
+    "period_ms": 2400,
+    "pixel_options": {
+      "tail_sway": {
+        "side": "left",
+        "root_x": 48,
+        "amplitude": 3,
+        "probe": [
+          7,
+          61,
+          35,
+          110
+        ],
+        "polygon": [
+          [
+            13,
+            68
+          ],
+          [
+            34,
+            68
+          ],
+          [
+            34,
+            80
+          ],
+          [
+            29,
+            86
+          ],
+          [
+            33,
+            90
+          ],
+          [
+            45,
+            93
+          ],
+          [
+            44,
+            95
+          ],
+          [
+            49,
+            96
+          ],
+          [
+            50,
+            99
+          ],
+          [
+            44,
+            104
+          ],
+          [
+            21,
+            103
+          ],
+          [
+            13,
+            90
+          ]
+        ]
+      }
+    },
+    "visual_review": {
+      "motion": "Original body held exactly; only the attached fluke bends horizontally.",
+      "identity": "Same byte-verified directional master as the walk, also rendered at neutral phase zero."
+    }
+  },
+  "idle-tail-SE": {
+    "batch": "round-v2",
+    "range": [
+      0,
+      39
+    ],
+    "period_ms": 2400,
+    "pixel_options": {
+      "tail_sway": {
+        "side": "left",
+        "root_x": 44,
+        "amplitude": 3,
+        "probe": [
+          9,
+          59,
+          35,
+          109
+        ],
+        "polygon": [
+          [
+            17,
+            63
+          ],
+          [
+            33,
+            65
+          ],
+          [
+            37,
+            72
+          ],
+          [
+            38,
+            81
+          ],
+          [
+            36,
+            89
+          ],
+          [
+            39,
+            92
+          ],
+          [
+            46,
+            96
+          ],
+          [
+            45,
+            102
+          ],
+          [
+            27,
+            103
+          ],
+          [
+            16,
+            90
+          ]
+        ]
+      }
+    },
+    "visual_review": {
+      "motion": "Original body held exactly; only the attached fluke bends horizontally.",
+      "identity": "Same byte-verified directional master as the walk, also rendered at neutral phase zero."
+    }
+  },
+  "idle-tail-S": {
+    "batch": "round-v2",
+    "range": [
+      1,
+      20
+    ],
+    "period_ms": 2400,
+    "pixel_options": {
+      "tail_sway": {
+        "side": "left",
+        "root_x": 40,
+        "amplitude": 2,
+        "probe": [
+          9,
+          66,
+          36,
+          113
+        ],
+        "polygon": [
+          [
+            18,
+            72
+          ],
+          [
+            27,
+            72
+          ],
+          [
+            33,
+            75
+          ],
+          [
+            32,
+            81
+          ],
+          [
+            33,
+            85
+          ],
+          [
+            35,
+            91
+          ],
+          [
+            36,
+            94
+          ],
+          [
+            38,
+            96
+          ],
+          [
+            40,
+            100
+          ],
+          [
+            29,
+            100
+          ],
+          [
+            18,
+            89
+          ]
+        ]
+      }
+    },
+    "visual_review": {
+      "motion": "Original body held exactly; only the attached fluke bends horizontally.",
+      "identity": "Same byte-verified directional master as the walk, also rendered at neutral phase zero."
+    }
+  },
+  "idle-tail-SW": {
+    "batch": "round-v2",
+    "range": [
+      0,
+      39
+    ],
+    "period_ms": 2400,
+    "pixel_options": {
+      "tail_sway": {
+        "side": "right",
+        "root_x": 84,
+        "amplitude": 3,
+        "probe": [
+          94,
+          60,
+          120,
+          115
+        ],
+        "polygon": [
+          [
+            99,
+            64
+          ],
+          [
+            114,
+            64
+          ],
+          [
+            116,
+            82
+          ],
+          [
+            108,
+            103
+          ],
+          [
+            99,
+            109
+          ],
+          [
+            83,
+            105
+          ],
+          [
+            80,
+            101
+          ],
+          [
+            94,
+            93
+          ],
+          [
+            100,
+            87
+          ],
+          [
+            97,
+            80
+          ]
+        ]
+      }
+    },
+    "visual_review": {
+      "motion": "Original body held exactly; only the attached fluke bends horizontally.",
+      "identity": "Same byte-verified directional master as the walk, also rendered at neutral phase zero."
+    }
+  },
+  "idle-tail-W": {
+    "batch": "round-v2",
+    "range": [
+      0,
+      39
+    ],
+    "period_ms": 2400,
+    "pixel_options": {
+      "tail_sway": {
+        "side": "right",
+        "root_x": 82,
+        "amplitude": 3,
+        "probe": [
+          94,
+          60,
+          120,
+          111
+        ],
+        "polygon": [
+          [
+            91,
+            69
+          ],
+          [
+            114,
+            69
+          ],
+          [
+            118,
+            89
+          ],
+          [
+            104,
+            104
+          ],
+          [
+            77,
+            104
+          ],
+          [
+            79,
+            96
+          ],
+          [
+            92,
+            92
+          ],
+          [
+            94,
+            84
+          ]
+        ]
+      }
+    },
+    "visual_review": {
+      "motion": "Original body held exactly; only the attached fluke bends horizontally.",
+      "identity": "Same byte-verified directional master as the walk, also rendered at neutral phase zero."
+    }
+  },
+  "idle-tail-NW": {
+    "batch": "round-v2",
+    "range": [
+      0,
+      39
+    ],
+    "period_ms": 2400,
+    "pixel_options": {
+      "tail_sway": {
+        "side": "right",
+        "root_x": 85,
+        "amplitude": 3,
+        "probe": [
+          93,
+          68,
+          121,
+          115
+        ],
+        "polygon": [
+          [
+            93,
+            76
+          ],
+          [
+            115,
+            76
+          ],
+          [
+            116,
+            90
+          ],
+          [
+            108,
+            107
+          ],
+          [
+            79,
+            108
+          ],
+          [
+            76,
+            101
+          ],
+          [
+            93,
+            97
+          ],
+          [
+            96,
+            91
+          ],
+          [
+            94,
+            84
+          ]
+        ]
+      }
+    },
+    "visual_review": {
+      "motion": "Original body held exactly; only the attached fluke bends horizontally.",
+      "identity": "Same byte-verified directional master as the walk, also rendered at neutral phase zero."
+    }
+  }
+}

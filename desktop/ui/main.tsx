@@ -128,8 +128,8 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
             {path.split(/[\\/]/).at(-1)}<ArrowUpRightIcon/>
           </Button>)}</div>}
       </div>
-      <Card className="welcome-art"><div className="checker"><img src={sample} alt="Copper Courier"/></div>
-        <div className="inline spread"><strong>Copper Courier</strong><span className="eyebrow">{t('job.sampleWalk')}</span></div>
+      <Card className="welcome-art"><div className="checker"><img src={sample} alt={t('welcome.sampleName')}/></div>
+        <div className="inline spread"><strong>{t('welcome.sampleName')}</strong><span className="eyebrow">{t('welcome.sampleClips')}</span></div>
       </Card>
     </main>:<main className="desk">
       <aside className="library"><div className="eyebrow">{t('library.eyebrow')}</div><h2>{t('library.title')}</h2>

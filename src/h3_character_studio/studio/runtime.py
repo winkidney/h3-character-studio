@@ -1,6 +1,7 @@
 """Private loopback ComfyUI lifecycle and lossless H3 submission recovery."""
 from dataclasses import dataclass
 import errno
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -32,6 +33,7 @@ ACTIONS = {
     "walk": ("Walk", "Walk in place with natural alternate grounded foot contacts, alternating stride and opposite arm swing."),
     "idle-breathe": ("Breathing idle", "Stand planted. Gentle breathing, a light shoulder rise and a blink, then return to neutral."),
     "idle-look": ("Curious idle", "Stay planted. Glance sideways and back, with slight head and shoulder motion and no torso turn."),
+    "idle-tail": ("Tail idle", "Hold the original pose motionless. Only the tip of the attached tail sways gently from side to side."),
     "dance": ("Short dance", "Perform a two-beat cute side-step dance in place, alternate feet and lift both hands briefly, then return to the exact stance."),
 }
 
@@ -379,6 +381,18 @@ def action_prompt(kind, direction, background, custom):
             f"{background} background with no drawn floor, shadows, cuts, text, zoom, extra limbs or props.")
 
 
+def generation_prompt(spec, background):
+    mode = spec.get("prompt_mode", "studio")
+    if mode == "verbatim":
+        prompt = spec["prompt"]
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise ValueError("An original H3 prompt is required")
+        return prompt
+    if mode != "studio":
+        raise ValueError("Unknown H3 prompt mode")
+    return action_prompt(spec["action"], spec["direction"], background, spec["prompt"])
+
+
 def safe_background(master):
     palette = chroma.master_colors(master)
     for color, rgb in (("#ff00ff", [255, 0, 255]), ("#00ff00", [0, 255, 0])):
@@ -419,6 +433,19 @@ def cancel_prompt(service, state, raw):
     raise PendingSubmission("ComfyUI has not confirmed cancellation of the original task")
 
 
+def pose_rows(rows, frame_count):
+    if not isinstance(rows, list) or len(rows) > 8:
+        raise ValueError("Use at most eight pose guides")
+    frames = [row["frame"] for row in rows]
+    if any(type(i) is not int or not 0 < i < frame_count - 1 for i in frames) or len(set(frames)) != len(frames):
+        raise ValueError("Pose guides require distinct internal frame indexes")
+    return sorted(rows, key=lambda row: row["frame"])
+
+
+def frozen_pose_name(frame):
+    return f"poses/{frame:03d}.png"
+
+
 def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: False, send_gate=None):
     job = attempt / "job.json"
     state = read_json(job) if job.exists() else None
@@ -441,12 +468,37 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: Fal
         run_id = attempt.name
         # Chromakey choice is fixed before generation. Preserve even a small intended key-colored decoration.
         background = spec.get("background") or safe_background(read_png(master).convert("RGBA"))
-        prompt = action_prompt(spec["action"], spec["direction"], background, spec["prompt"])
+        prompt = generation_prompt(spec, background)
+        reference = spec.get("generation_reference", spec["master"])
+        source = core.contained(root, reference["path"])
+        frozen = source.read_bytes()
+        if hashlib.sha256(frozen).hexdigest() != reference["sha256"]:
+            raise ValueError("Frozen H3 generation reference has changed")
         core.replace_bytes(attempt / "prompt.txt", prompt.encode("utf-8"))
-        core.replace_bytes(attempt / "master.png", master.read_bytes())
-        image = generation.upload(service["url"], master, run_id + ".png")
-        graph = workflow.graph(image, run_id, spec["settings"], prompt, int(spec["seed"]))
-        graph["2"]["inputs"]["background"] = background
+        core.replace_bytes(attempt / "master.png", frozen)
+        image = generation.upload(service["url"], attempt / "master.png", run_id + ".png")
+        identity = spec.get("identity_reference")
+        identity_image = None
+        if identity:
+            identity_bytes = core.contained(root, identity["path"]).read_bytes()
+            if hashlib.sha256(identity_bytes).hexdigest() != identity["sha256"]:
+                raise ValueError("Frozen H3 identity reference has changed")
+            if identity["sha256"] == reference["sha256"]:
+                raise ValueError("Use a distinct global design reference")
+            core.replace_bytes(attempt / "identity.png", identity_bytes)
+            identity_image = generation.upload(service["url"], attempt / "identity.png", run_id + "-identity.png")
+        poses = {}
+        for row in pose_rows(spec.get("poses", []), spec["settings"]["frames"]):
+            frame = row["frame"]
+            path = core.contained(root, row["path"])
+            if core.digest(path) != row["sha256"]:
+                raise ValueError("Frozen H3 pose guide has changed")
+            local = attempt / frozen_pose_name(frame)
+            local.parent.mkdir(exist_ok=True)
+            core.replace_bytes(local, path.read_bytes())
+            poses[frame] = generation.upload(service["url"], local, f"{run_id}-pose-{frame:03d}.png")
+        graph = workflow.graph(image, run_id, spec["settings"], prompt, int(spec["seed"]),
+                               poses=poses, background=background, identity_reference=identity_image)
         info = generation.request(service["url"], "/object_info")
         missing = sorted({node["class_type"] for node in graph.values()} - set(info))
         if missing:
@@ -455,8 +507,11 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: Fal
         core.write_json(attempt / "workflow.json", workflow.api_to_ui(graph, info))
         state = dict(run_id=run_id, url=service["url"], service={k: service[k] for k in ("url", "base", "instance")}, status="prepared",
                      client_id=uuid.uuid4().hex, submission_attempts=0, background=background,
-                     master_sha256=core.digest(attempt / "master.png"), prompt_sha256=core.digest(attempt / "prompt.txt"),
+                     master_sha256=reference["sha256"], approved_master_sha256=spec["master"]["sha256"],
+                     prompt_sha256=core.digest(attempt / "prompt.txt"),
                      graph_sha256=core.digest(attempt / "workflow.api.json"))
+        if identity:
+            state["identity_reference_sha256"] = identity["sha256"]
         core.write_json(job, state)
         if cancelled():
             raise InterruptedError("H3 generation cancelled before submission")
@@ -506,6 +561,9 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: Fal
         source = ingest(root, target, [core.contained(raw_dir, row["path"]) for row in manifest["frames"]],
                         label=spec["label"], direction=spec["direction"], mode="toonout", fps=str(manifest["fps"]),
                         expected=[row["sha256"] for row in manifest["frames"]], provenance=dict(provider="minimax-h3",
-                        master=spec["master"], background=state["background"], prompt_id=state.get("prompt_id"), action=spec["action"],
-                        workflow=relative(root, attempt / "workflow.json"), api_graph_sha256=state["graph_sha256"]))
+                        master=spec["master"], generation_reference_sha256=state["master_sha256"],
+                        background=state["background"], prompt_id=state.get("prompt_id"), action=spec["action"],
+                        workflow=relative(root, attempt / "workflow.json"), api_graph_sha256=state["graph_sha256"],
+                        **({"identity_reference_sha256": state["identity_reference_sha256"]}
+                           if "identity_reference_sha256" in state else {})))
     return source

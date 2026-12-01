@@ -13,6 +13,8 @@
   "welcome.line2": "Every direction.",
   "welcome.description": "Design, animate and finish game-ready sprites in a single production canvas.",
   "welcome.sample": "Open offline sample",
+  "welcome.sampleName": "DeepSeek Whale Girl",
+  "welcome.sampleClips": "8 directions · Walk & tail idle",
   "welcome.create": "Create a project",
   "welcome.recent": "Recent projects",
   "library.eyebrow": "SOURCE SHELF",
@@ -63,6 +65,7 @@
   "motion.walk": "Walk",
   "motion.idle-breathe": "Breathing idle",
   "motion.idle-look": "Curious idle",
+  "motion.idle-tail": "Tail idle",
   "motion.dance": "Short dance",
   "field.role": "Role",
   "field.style": "Style",
@@ -114,6 +117,8 @@
   "h3.removeBranch": "Remove branch",
   "h3.enqueue": "Queue {motion} · {direction}",
   "h3.enqueuePack": "Queue 8 walks + 3 extra clips",
+  "h3.sampleTake": "Regenerate sample take",
+  "h3.sampleTakeHint": "Uses the recorded prompt, seed and timing. Review the new take before exporting.",
   "native.advanced": "Advanced · native ComfyUI",
   "native.description": "Open a separate copy. Install unrecognized custom nodes in your own ComfyUI environment.",
   "native.source": "Native workflow source",
@@ -242,7 +247,6 @@
   "job.failed": "Failed",
   "job.cancelled": "Cancelled",
   "job.interrupted": "Interrupted",
-  "job.sampleWalk": "Sample walk",
   "picker.png": "PNG images",
   "picker.frames": "PNG sequence",
   "picker.graph": "ComfyUI workflow",
@@ -265,5 +269,6 @@
   "error.modelsRequired": "Import and verify the four model weights in Settings.",
   "error.codexSignIn": "Sign in to ChatGPT in Settings before using ImageGen.",
   "error.legacyBusy": "Studio could not confirm that the older ComfyUI service stopped. Check its native queue before starting a new runtime.",
-  "error.masterRequired": "Select a design and approve a master for this direction."
+  "error.masterRequired": "Select a design and approve a master for this direction.",
+  "error.sampleMaster": "Restore the original sample master to use this recipe."
 }

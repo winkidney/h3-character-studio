@@ -197,6 +197,7 @@ def process(root, target, source, options, *, recovered=None, cancelled=lambda: 
                       visual_approval="pending")
         if motion is not None:
             report["processing"]["native_motion"] = motion
+            report["motion_processing"] = {"native": motion}
         export_frames(frames, report, destination)
         manifest = json.loads((destination / "animation.json").read_text(encoding="utf-8"))
         manifest["atlas_sha256"] = digest(destination / manifest["atlas"])

@@ -13,6 +13,8 @@
   "welcome.line2": "八个方向。",
   "welcome.description": "在同一张制作画布中设计角色、生成动作并导出游戏精灵图。",
   "welcome.sample": "打开离线示例",
+  "welcome.sampleName": "DeepSeek 大肥鱼",
+  "welcome.sampleClips": "八方向行走与尾摆待机",
   "welcome.create": "创建项目",
   "welcome.recent": "最近项目",
   "library.eyebrow": "制作素材",
@@ -63,6 +65,7 @@
   "motion.walk": "行走",
   "motion.idle-breathe": "呼吸待机",
   "motion.idle-look": "环顾待机",
+  "motion.idle-tail": "尾摆待机",
   "motion.dance": "短舞步",
   "field.role": "角色定位",
   "field.style": "绘制风格",
@@ -114,6 +117,8 @@
   "h3.removeBranch": "移除分支",
   "h3.enqueue": "排队生成{motion} · {direction}",
   "h3.enqueuePack": "排队生成八向行走与 3 段额外动画",
+  "h3.sampleTake": "重新生成示例动作",
+  "h3.sampleTakeHint": "使用记录中的提示词、种子和时序。请检查新结果后再导出。",
   "native.advanced": "进阶 · 原生 ComfyUI",
   "native.description": "打开独立副本。不受识别的自定义节点请安装到自己的 ComfyUI 环境。",
   "native.source": "原生工作流来源",
@@ -242,7 +247,6 @@
   "job.failed": "失败",
   "job.cancelled": "已取消",
   "job.interrupted": "已中断",
-  "job.sampleWalk": "示例行走",
   "picker.png": "PNG 图像",
   "picker.frames": "PNG 帧序列",
   "picker.graph": "ComfyUI 工作流",
@@ -265,5 +269,6 @@
   "error.modelsRequired": "请在设置中导入并校验四份模型权重。",
   "error.codexSignIn": "使用 ImageGen 前请在设置中登录 ChatGPT。",
   "error.legacyBusy": "Studio 未能确认旧版 ComfyUI 已停止。请检查其原生队列，再启动新的运行环境。",
-  "error.masterRequired": "请先选择设计，并确认此方向的母版。"
+  "error.masterRequired": "请先选择设计，并确认此方向的母版。",
+  "error.sampleMaster": "请恢复此方向的原始示例母版后再使用这个配方。"
 }

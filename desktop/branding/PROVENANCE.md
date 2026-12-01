@@ -1,6 +1,6 @@
 # Copper Courier 应用图标
 
-原始图像由内置 ImageGen 生成。参考图是项目自有 Copper Courier 南向示例 `examples/desktop/masters/S.png`，只作为角色设计参考。示例图 SHA-256 为 `746e3e05c757685048f32f068c722156801e75f0a3976c7ee76d5f4e945ee9f2`。
+原始图像由内置 ImageGen 生成。参考图是旧版 Copper Courier 的南向母版 [reference-copper-courier.png](reference-copper-courier.png)，只作为角色设计参考。它保留了原始文件，SHA-256 为 `746e3e05c757685048f32f068c722156801e75f0a3976c7ee76d5f4e945ee9f2`。
 
 - `imagegen-original.png` 保留 ImageGen 原始透明像素，SHA-256 为 `7e7a3eb8f83ba88cb754652386c3cb002aee46cb75a52afc9f76998db7c0179f`。
 - `copper-courier.png` 是 32 px 工具栏源文件，SHA-256 为 `3f8c15931543cf5dbfffbd31128c2198f21503e3d3cb6523c9b47f3da69164a6`。只裁去透明边距，用最近邻缩放，居中留边。

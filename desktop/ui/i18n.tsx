@@ -46,7 +46,6 @@ export function imageTitle(t: Translator, image: Image) {
 }
 
 export function clipTitle(t: Translator, label: string, source?: Source) {
-  if(source?.provenance.sample) return `Copper Courier · ${t('job.sampleWalk')}`;
   if(source?.provenance.action) return `${t(`motion.${source.provenance.action}`)} · ${source.direction}`;
   return label;
 }

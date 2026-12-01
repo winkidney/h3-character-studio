@@ -1,7 +1,7 @@
 import type {Issue, Message, Preferences} from './i18n';
 
 export type Direction = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
-export type Motion = 'walk' | 'idle-breathe' | 'idle-look' | 'dance';
+export type Motion = 'walk' | 'idle-breathe' | 'idle-look' | 'idle-tail' | 'dance';
 export type NodeId = 'design' | 'masters' | 'actions' | 'pixel' | 'export';
 export const stages: NodeId[] = ['design', 'masters', 'actions', 'pixel', 'export'];
 export const directions: Direction[] = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -10,7 +10,8 @@ export type Template = {id: string; title: string} & Record<typeof fields[number
 export type Image = {id: string; path: string; label: string; sha256: string; provenance: {provider: string; direction?: Direction; design?: string; job?: string}};
 export type Frame = {path: string; duration: string; pts: string; source_index?: number; source_pts?: string};
 export type Source = {id: string; label: string; size: [number, number]; direction: Direction; frames: Frame[];
-  mode: 'rgba' | 'toonout'; provenance: {provider: string; sample?: boolean; action?: Motion}};
+  mode: 'rgba' | 'toonout'; provenance: {provider: string; sample?: boolean; action?: Motion;
+    sample_recipe?: string; master?: Pick<Image, 'sha256'>}};
 export type Variant = {size: number; pivot: [number, number]; atlas: string; preview: string; frames: Frame[]};
 export type Render = {id: string; label: string; direction: Direction; source: string; variants: Variant[]; visual_approval: string;
   options: {loop?: boolean}; frame_count: number};

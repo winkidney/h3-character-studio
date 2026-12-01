@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -90,11 +91,32 @@ class Studio:
                     for clip in meta["clips"]:
                         entry = project.uid()
                         options = clip.get("pixel_options", {})
+                        origin = dict(provider=clip["provider"], sample=True, master=masters[clip["direction"]])
+                        if "recipe" in clip:
+                            origin.update(sample_id=meta["id"], sample_recipe=clip["key"], action=clip["action"])
+                            recipe = clip["recipe"]
+                            pose_specs = recipe.get("poses", [])
+                            reference = recipe.get("generation_reference")
+                            if pose_specs or reference:
+                                folder = sample.owned("assets", project.uid())
+                                folder.mkdir()
+
+                                def copy_input(row, filename):
+                                    file = folder / filename
+                                    shutil.copyfile(core.contained(self.sample, row["path"]), file)
+                                    if core.digest(file) != row["sha256"]:
+                                        raise ValueError("Bundled H3 image does not match its recipe")
+                                    return {**row, "path": pixels.relative(sample.root, file)}
+
+                                if reference:
+                                    origin["sample_generation_reference"] = copy_input(reference, "generation-reference.png")
+                                origin["sample_poses"] = []
+                                for row in runtime.pose_rows(pose_specs, recipe["settings"]["frames"]):
+                                    origin["sample_poses"].append(copy_input(row, f'{row["frame"]:03d}.png'))
                         source = pixels.ingest(sample.root, sample.owned("assets", entry),
                             [core.contained(self.sample, p) for p in clip["frames"]], label=clip["label"],
                             direction=clip["direction"], mode=clip.get("mode", "rgba"), fps=clip.get("fps", "24"),
-                            durations=clip.get("durations"), provenance={"provider": clip["provider"],
-                                "sample": True, "master": masters[clip["direction"]]})
+                            durations=clip.get("durations"), expected=clip.get("frame_sha256"), provenance=origin)
                         source = sample.put("source", source, entry)
                         pixels.validate_options(source, options)
                         sample.enqueue([("pixels", {"label": source["label"], "source": source, "options": options}, None)])
@@ -102,6 +124,31 @@ class Studio:
                     sample.db.close()
                 staging.replace(target)
             return self.open(target)
+
+    def sample_recipe(self, p, source_id):
+        """Resolve an authored take against the currently approved direction master."""
+        origin = p.artifact(source_id, "source")["provenance"]
+        meta = install.read_json(self.sample / "sample.json")
+        clip = next((c for c in meta["clips"] if c.get("key") == origin.get("sample_recipe")
+                     and "recipe" in c), None) if origin.get("sample_id") == meta["id"] else None
+        if clip is None:
+            raise ValueError("Choose a clip from the bundled sample")
+        direction, action, recipe = clip["direction"], clip["action"], clip["recipe"]
+        master_id = p.get("masters").get(direction)
+        master = p.artifact(master_id, "image") if master_id else None
+        if master is None or master["sha256"] != recipe["master_sha256"]:
+            raise Notice("error.sampleMaster", "Use the original sample master with this motion recipe")
+        poses = origin.get("sample_poses", [])
+        if [(r["frame"], r["sha256"]) for r in poses] != sorted((r["frame"], r["sha256"]) for r in recipe.get("poses", [])):
+            raise ValueError("The sample pose guides do not match this recipe")
+        reference = origin.get("sample_generation_reference", {})
+        if reference.get("sha256") != recipe.get("generation_reference", {}).get("sha256"):
+            raise ValueError("The sample H3 reference does not match this recipe")
+        return dict(label=clip["label"], action=action, direction=direction, master=master, poses=poses,
+                    prompt=recipe["prompt"], seed=recipe["seed"], background=recipe["background"],
+                    settings=runtime.action_settings(recipe["settings"]), auto_pixels=True,
+                    pixel_options={**clip["pixel_options"], **recipe["selection"]},
+                    **({"generation_reference": reference} if reference else {}))
 
     def start_job(self, p, kind, spec):
         ids = p.enqueue([(kind, spec, None)])
@@ -158,6 +205,20 @@ class Studio:
             native_id = "native-" + project.uid()
             image = generation.upload(state["url"], core.contained(attempt, "master.png"), native_id + ".png")
             graph["1"]["inputs"]["image"] = image
+            identity = job["spec"].get("identity_reference")
+            if identity:
+                local = core.contained(attempt, "identity.png")
+                if core.digest(local) != identity["sha256"]:
+                    raise ValueError("Frozen H3 identity reference has changed")
+                graph[workflow.IDENTITY_LOADER]["inputs"]["image"] = generation.upload(
+                    state["url"], local, native_id + "-identity.png")
+            for row in job["spec"].get("poses", []):
+                frame = row["frame"]
+                pose = core.contained(attempt, runtime.frozen_pose_name(frame))
+                if core.digest(pose) != row["sha256"]:
+                    raise ValueError("Frozen H3 pose guide has changed")
+                graph[workflow.pose_loader(frame)]["inputs"]["image"] = generation.upload(
+                    state["url"], pose, f"{native_id}-pose-{frame:03d}.png")
             graph["15"]["inputs"]["run_id"] = native_id
             info = generation.request(state["url"], "/object_info")
             target = attempt / native_id / "workflow.json"
@@ -295,6 +356,11 @@ class Studio:
                 jobs.append(("image", dict(label=f"{letter} master candidate" if letter else "Concept candidate",
                             direction=letter, prompt=asked, refs=refs, design=refs[0]["id"] if letter else None), None))
             p.enqueue(jobs)
+        elif method == "sample.regenerate":
+            spec = self.sample_recipe(p, args["source"])
+            self.runtime.layout()
+            self.models.paths()
+            self.start_job(p, "h3", spec)
         elif method == "h3.enqueue":
             self.runtime.layout()
             self.models.paths()
@@ -459,7 +525,7 @@ class Studio:
             with self.gpu:
                 source = runtime.h3(self.runtime, p.root, attempt, spec, cancelled=cancelled, progress=progress,
                                     closing=self.stop.is_set, send_gate=send_gate)
-            p.complete_h3(id, source, spec.get("auto_pixels"))
+            p.complete_h3(id, source, spec.get("auto_pixels"), pixel_options=spec.get("pixel_options"))
             return None
         if kind == "pixels":
             source = spec["source"]

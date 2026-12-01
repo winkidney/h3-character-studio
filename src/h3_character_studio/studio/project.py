@@ -228,13 +228,13 @@ class Project:
             db.execute("UPDATE job SET state=?,detail=?,result=? WHERE id=?",
                        (state, detail[:700], json.dumps(result) if result is not None else None, id))
 
-    def complete_h3(self, id, source, auto_pixels):
+    def complete_h3(self, id, source, auto_pixels, *, pixel_options=None):
         source = {**source, "id": assert_id(id)}
         with self.transaction() as db:
             db.execute("INSERT OR IGNORE INTO artifact VALUES (?,?,?,?)", (id, "source", time.time(), json.dumps(source)))
             exists = db.execute("SELECT 1 FROM job WHERE kind='pixels' AND retry_of=?", (id,)).fetchone()
             if auto_pixels and not exists:
-                spec = dict(label=source["label"], source=source, options={})
+                spec = dict(label=source["label"], source=source, options=pixel_options or {})
                 db.execute("INSERT INTO job(id,kind,created,spec,state,retry_of) VALUES (?,?,?,?,?,?)",
                            (uid(), "pixels", time.time(), json.dumps(spec), "queued", id))
             db.execute("UPDATE job SET state='done', detail='', result=? WHERE id=?", (json.dumps({"source": id}), id))
