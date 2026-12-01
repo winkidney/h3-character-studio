@@ -27,11 +27,13 @@ def run(request):
         raise ValueError("Verified ToonOut model changed before use")
     predict = predictor("toonout", 1024, "cuda", "float32", models=model.parent,
                         node_source=config["birefnet"], comfy_source=config["comfy"], _pack_verified=True)
-    rows = []
+    rows, masks = [], []
     for i, path in enumerate(paths):
         image = read_png(path).convert("RGB")
         mask = np.rint(predict([image])[0] * 65535).astype(np.uint16)
         recovery_steps.save_mask(target, "neural-soft-mask", i, mask.astype(np.float64) / 65535)
+        mask_path = target / "neural-soft-mask" / f"{i:05d}.png"
+        masks.append(dict(index=i, path=relative(root, mask_path), sha256=digest(mask_path)))
         try:
             recovery_steps.frame(image, mask.astype(np.float64) / 65535, i, target, guard, {})
         except chroma.ChromaError as error:
@@ -41,7 +43,8 @@ def run(request):
         rows.append(dict(path=relative(root, output), sha256=digest(output)))
         print(f"ToonOut {i + 1}/{len(paths)}", flush=True)
     write_json(target / "recovered.json", dict(frames=rows, source=source["id"], model_sha256=config["model_sha256"],
-                                               max_edge_fit_error=guard.max_edge_fit_error))
+        max_edge_fit_error=guard.max_edge_fit_error, source_sha256=[row["sha256"] for row in source["frames"]],
+        neural_masks=masks, mask_origin="toonout"))
 
 
 if __name__ == "__main__":

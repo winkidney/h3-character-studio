@@ -8,7 +8,8 @@ import {Textarea} from '@/components/ui/textarea';
 import {clipTitle, imageTitle, useI18n} from './i18n';
 import {Field} from './field';
 import {MotionEditor} from './motion-editor';
-import {asset, directions, fields, stages, type Branch, type Direction, type Invoke, type MotionDraft, type NodeId, type PixelEdgeFailure, type Project, type State, type Template} from './types';
+import {asset, directions, fields, stages, type Branch, type DarkEdgeParameter, type Direction, type Invoke, type MotionDraft,
+  type NodeId, type PixelEdgeFailure, type Project, type State, type Template} from './types';
 
 const numberList = (text:string) => text.split(',').map(v=>Number(v.trim()));
 
@@ -35,6 +36,8 @@ export function Inspector({project,panel,branchId,run,state,onStage,onPick,choos
   const [regions,setRegions]=useState('');
   const [loop,setLoop]=useState(true);
   const [edgeFitDrafts,setEdgeFitDrafts]=useState<Record<string,string>>({});
+  const [finishingDrafts,setFinishingDrafts]=useState<Record<string,boolean>>({});
+  const [repairDrafts,setRepairDrafts]=useState<Record<string,Partial<Record<DarkEdgeParameter,string>>>>({});
   const [edgeFailure,setEdgeFailure]=useState<{id:string; detail:PixelEdgeFailure|null}>();
   const [exports,setExports]=useState<string[]>([]);
   const snapshot=JSON.stringify(project.draft);
@@ -51,6 +54,19 @@ export function Inspector({project,panel,branchId,run,state,onStage,onPick,choos
   },[branchSnapshot,defaultsSnapshot]);
   const source=project.sources.find(s=>s.id===sourceId) ?? project.sources.at(-1);
   const toonout=source?.mode==='toonout';
+  const useBox=source?(finishingDrafts[source.id]??state.pixel_options.edge_finish_defaults[source.mode]):false;
+  const editRepair=toonout&&useBox;
+  const controls=state.pixel_options.dark_edge_repair;
+  const repairDraft=source?repairDrafts[source.id]:undefined;
+  const repairFields=(Object.keys(controls) as DarkEdgeParameter[]).map(key=>{
+    const field=controls[key];
+    const input=repairDraft?.[key]??String(field.default);
+    const value=Number(input);
+    const valid=Boolean(input.trim())&&Number.isFinite(value)&&value<=field.max
+      &&(field.integer?Number.isInteger(value)&&value>=field.min:value>field.min);
+    return {key,field,input,value,valid};
+  });
+  const repairValid=!editRepair||repairFields.every(field=>field.valid);
   const latestPixels=toonout?project.jobs.find(j=>j.kind==='pixels'&&j.source===source.id):undefined;
   const edgeLimit=state.pixel_options.max_edge_fit_error;
   const edgeFitInput=(source&&edgeFitDrafts[source.id])??String(latestPixels?.max_edge_fit_error??edgeLimit.default);
@@ -76,10 +92,12 @@ export function Inspector({project,panel,branchId,run,state,onStage,onPick,choos
     if(paths.length)await run('source.import',{paths,direction,mode:sourceMode,label:sourceLabel.trim()||t('pixel.imported'),fps,
       ...(times.trim()?{durations:times.split(',').map(s=>s.trim())}:{}),...(graph?{workflow:graph}:{})});
   };
-  const submitPixels=()=>source&&edgeFitValid&&run('pixels.enqueue',{source:source.id,options:{loop,pivot:numberList(pivot),
+  const submitPixels=()=>source&&edgeFitValid&&repairValid&&run('pixels.enqueue',{source:source.id,
+    options:{loop,pivot:numberList(pivot),edge_finish:useBox,
     ...(crop.trim()?{crop:numberList(crop)}:{}),...(start?{start:Number(start)}:{}),...(stop?{stop:Number(stop)}:{}),
     ...(editTime.trim()?{durations_ms:numberList(editTime)}:{}),...(regions.trim()?{motion_regions:regions}:{}),
-    ...(toonout?{max_edge_fit_error:edgeFitValue}:{})}});
+    ...(toonout?{max_edge_fit_error:edgeFitValue}:{}),
+    ...(editRepair?{dark_edge_repair:Object.fromEntries(repairFields.map(f=>[f.key,f.value]))}:{})}});
   const chooseDirection=<Field label={t('masters.direction')}><NativeSelect value={direction} onChange={e=>setDirection(e.target.value as Direction)}>
     {directions.map(d=><option key={d} value={d}>{d} · {t(`direction.${d}`)}</option>)}
   </NativeSelect></Field>;
@@ -124,6 +142,22 @@ export function Inspector({project,panel,branchId,run,state,onStage,onPick,choos
       <Field label={t('pixel.animation')}><NativeSelect aria-label={t('pixel.animation')} value={source?.id||''} onChange={e=>setSourceId(e.target.value)}>
         {!project.sources.length&&<option value="">{t('pixel.noSource')}</option>}{project.sources.map(s=><option key={s.id} value={s.id}>{clipTitle(t,s.label,s)} · {t('unit.frames',{count:s.frames.length})}</option>)}</NativeSelect></Field>
       {source&&<small>{source.size.join(' × ')} · {source.mode==='rgba'?t('pixel.rgba'):'ToonOut'} · {source.provenance.provider}</small>}
+      {source&&<div className="motion-section">
+        <Label className="toggle"><Checkbox checked={useBox}
+          onCheckedChange={value=>setFinishingDrafts(drafts=>({...drafts,[source.id]:value===true}))}/>
+          {t(toonout?'pixel.edgeBox':'pixel.boxSampling')}</Label>
+        <small>{t(toonout?'pixel.edgeBoxHelp':'pixel.boxSamplingHelp')}</small>
+      </div>}
+      {editRepair&&<details key={source.id}><summary>{t('pixel.repairAdvanced')}</summary>
+        {repairFields.map(({key,field,input,valid})=><Field key={key} label={t(`pixel.repair.${key}`)}>
+          <Input type="number" inputMode={field.integer?'numeric':'decimal'} step={field.integer?1:'any'}
+            min={field.min} max={field.max} value={input} aria-invalid={!valid}
+            onChange={e=>{const value=e.target.value;
+              setRepairDrafts(drafts=>({...drafts,[source.id]:{...drafts[source.id],[key]:value}}));}}/>
+        </Field>)}
+        <Button variant="outline" size="sm" disabled={!Object.keys(repairDraft??{}).length}
+          onClick={()=>setRepairDrafts(drafts=>({...drafts,[source.id]:{}}))}>{t('pixel.repairReset')}</Button>
+      </details>}
       <details open={!project.sources.length}><summary>{t('pixel.import')}</summary>
         <Field label={t('pixel.clipName')}><Input value={sourceLabel} placeholder={t('pixel.imported')} onChange={e=>setSourceLabel(e.target.value)}/></Field>
         {chooseDirection}
@@ -151,12 +185,13 @@ export function Inspector({project,panel,branchId,run,state,onStage,onPick,choos
           min={edgeLimit.min} max={edgeLimit.max} value={edgeFitInput} onChange={e=>setEdgeFitInput(e.target.value)}
           aria-describedby="pixel-edge-fit-help" aria-invalid={!edgeFitValid}/></Field>
         <small id="pixel-edge-fit-help">{t('pixel.edgeFitHelp',{value:edgeLimit.default})}</small>
-        {!edgeFitValid&&<small className="notice" role="status">{t('pixel.edgeFitInvalid',edgeLimit)}</small>}
+        {!edgeFitValid&&<small className="notice" role="status">{t('pixel.edgeFitInvalid',{min:edgeLimit.min,max:edgeLimit.max})}</small>}
         <Button variant="outline" size="sm" disabled={edgeFitInput===String(edgeLimit.default)}
           onClick={()=>setEdgeFitInput(String(edgeLimit.default))}>{t('pixel.edgeFitReset')}</Button>
         <small>{t('pixel.edgeFitRetry')}</small>
       </details>}
-      <Button disabled={!source||!edgeFitValid} onClick={()=>void submitPixels()}>{t('pixel.render')}</Button>
+      {!repairValid&&<small className="notice" role="status">{t('pixel.repairInvalid')}</small>}
+      <Button disabled={!source||!edgeFitValid||!repairValid} onClick={()=>void submitPixels()}>{t('pixel.render')}</Button>
     </>}
     {panel==='export'&&<>
       <p>{t('export.description')}</p>

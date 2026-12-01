@@ -1,0 +1,20 @@
+{
+  "revision": "44e8afb8c0a09135bafdcaceccd529f62d580047",
+  "license": "MIT; third_party/asset-workbench-LICENSE",
+  "records": [
+    {
+      "source": "src/asset_workbench/animation/dark_edges.py",
+      "source_sha256": "b6048a28c35976a31b0f14cda4a7ee252726d0daa19b91c4cb5b69a0085b19b8",
+      "target": "src/h3_character_studio/studio/aw/dark_edges.py",
+      "target_sha256": "41fe27db960f63d9b148323f8d3e73bcdf2102972cb0cc4ede4f3328198872ac",
+      "adaptation": "Preserve the green RGB/alpha arithmetic, share validated controls with Studio, and add the observed-magenta bounds."
+    },
+    {
+      "source": "src/asset_workbench/animation/sample_only.py",
+      "source_sha256": "7471912db537cd3dff9187be239669f149d127ff1fec4a29e226ea37e10eba59",
+      "target": "src/h3_character_studio/studio/aw/sample.py",
+      "target_sha256": "5ffc6661c7623c04af64dc687e92b8c44fdb787a0cda084bef6cece817da62da",
+      "adaptation": "Extract the RGBA BOX sampler and its 128/255 alpha cutoff, without the AW runner."
+    }
+  ]
+}

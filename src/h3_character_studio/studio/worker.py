@@ -14,8 +14,8 @@ import time
 import traceback
 
 from .. import core, generation, workflow
-from . import install, motion, pixels, project, runtime
-from .aw import chroma
+from . import edge_worker, install, motion, pixels, project, runtime
+from .aw import chroma, dark_edges
 from .codex import Codex
 from .messages import Notice, Progress
 from .process_tree import OwnedTree
@@ -175,7 +175,9 @@ class Studio:
                                     canvas=runtime.CANVAS_SIZES, frames=runtime.FRAME_COUNTS,
                                     samplers=runtime.SAMPLERS, schedulers=runtime.SCHEDULERS),
                     pixel_options={"max_edge_fit_error": dict(default=chroma.DEFAULT_MAX_EDGE_FIT_ERROR,
-                                                              min=0, max=chroma.MAX_EDGE_FIT_ERROR)},
+                                                              min=0, max=chroma.MAX_EDGE_FIT_ERROR),
+                                   "edge_finish_defaults": pixels.DEFAULT_EDGE_FINISH,
+                                   "dark_edge_repair": dark_edges.CONTROLS},
                     pack={"ready": bool(self.runtime.development or self.pack.ready()), "platform": install.platform_id()},
                     models=self.models.inspect(), setup_progress=self.setup_progress,
                     codex_version="0.170.0", native_active=self.runtime.native_active(),
@@ -389,6 +391,8 @@ class Studio:
                 if key in seen:
                     raise ValueError("Choose distinct actions and directions")
                 seen.add(key)
+                if spec["auto_pixels"]:
+                    spec["pixel_options"] = pixels.freeze_options({"mode": "toonout"}, {}, new_job=True)
                 specs.append(("h3", spec, None))
             self.runtime.layout()
             self.models.paths()
@@ -424,7 +428,7 @@ class Studio:
             p.put("source", source, entry)
         elif method == "pixels.enqueue":
             source = p.artifact(args["source"], "source")
-            options = pixels.freeze_edge_quality(source, args.get("options", {}))
+            options = pixels.freeze_options(source, args.get("options", {}), new_job=True)
             pixels.validate_options(source, options)
             self.start_job(p, "pixels", dict(label=source["label"], source=source, options=options))
         elif method == "pixels.edge_failure":
@@ -456,7 +460,7 @@ class Studio:
     def update_setup(self, message):
         self.setup_progress = message
 
-    def matte(self, p, attempt, source, cancelled, progress, *, max_edge_fit_error):
+    def matte(self, p, attempt, source, cancelled, progress, *, max_edge_fit_error, needs_masks=False):
         origin = source["provenance"]
         master = origin.get("master")
         if master is None:
@@ -466,14 +470,25 @@ class Studio:
                   "master": master["sha256"], "model": model["sha256"],
                   "max_edge_fit_error": max_edge_fit_error,
                   "core": core.digest(workflow.DATA / "desktop-pixel-source.json")}
-        key = "recovery-" + hashlib.sha256(json.dumps(recipe, sort_keys=True).encode()).hexdigest()
-        try:
-            recovery = p.artifact(key, "recovery")
-        except ValueError:
-            recovery = None
-        if recovery:
+        fingerprint = hashlib.sha256(json.dumps(recipe, sort_keys=True).encode()).hexdigest()
+        legacy_key, key = "recovery-" + fingerprint, "recovery-masks-" + fingerprint
+        for candidate in (key, legacy_key):
+            try:
+                recovery = p.artifact(candidate, "recovery")
+            except ValueError:
+                continue
             pixels.verified(p.root, recovery["frames"])
-            return recovery["frames"]
+            if not needs_masks:
+                return recovery
+            if "neural_masks" in recovery:
+                try:
+                    edge_worker.verified_masks(p.root, source, recovery)
+                except FileNotFoundError:
+                    continue  # A missing mask can be re-snapshotted or recomputed. A bad hash cannot.
+                return recovery
+            bound = edge_worker.freeze_legacy_masks(p.root, attempt, source, recovery, recipe, cancelled)
+            if bound:
+                return p.cache_recovery(key, bound)
         layout = self.runtime.layout()
         target = attempt / "foreground"
         conf = attempt / "foreground-request.json"
@@ -484,8 +499,26 @@ class Studio:
             status = generation.request(self.runtime.state()["url"], "/queue")
             if status.get("queue_running") or status.get("queue_pending"):
                 raise ValueError("Wait for the native ComfyUI queue before running ToonOut")
-        with (attempt / "toonout.log").open("xb") as log:
-            proc = subprocess.Popen([str(layout.python), "-m", "h3_character_studio.studio.matte_worker", str(conf)],
+        self.foreground_stage(attempt, layout.python, conf, "matte_worker", "toonout", "ToonOut",
+                              target, "rgba-hard/*.png", len(source["frames"]), cancelled, progress)
+        recovery = install.read_json(target / "recovered.json")
+        pixels.verified(p.root, recovery["frames"])
+        if needs_masks or "neural_masks" in recovery:
+            edge_worker.verified_masks(p.root, source, recovery)
+            return p.cache_recovery(key, recovery)
+        return p.put("recovery", recovery, legacy_key)
+
+    def repair_edges(self, p, attempt, source, recovery, family, settings, cancelled, progress):
+        target, conf = attempt / "edge-repair", attempt / "edge-repair-request.json"
+        core.write_json(conf, dict(root=str(p.root), target=str(target), source=source, recovery=recovery,
+                                   family=family, settings=settings))
+        self.foreground_stage(attempt, self.runtime.layout().python, conf, "edge_worker", "edgeRepair", "Edge repair",
+                              target, "*/report.json", len(source["frames"]), cancelled, progress)
+        return install.read_json(target / "repaired.json")
+
+    def foreground_stage(self, attempt, python, conf, module, stage, title, target, outputs, total, cancelled, progress):
+        with (attempt / f"{stage}.log").open("xb") as log:
+            proc = subprocess.Popen([str(python), "-m", f"h3_character_studio.studio.{module}", str(conf)],
                 cwd=attempt, env=runtime.env_for(self.home, self.runtime.source), stdin=subprocess.DEVNULL,
                 stdout=log, stderr=subprocess.STDOUT, creationflags=runtime.FLAGS)
             end = time.monotonic() + 60 * 60
@@ -494,10 +527,9 @@ class Studio:
                     if cancelled():
                         raise InterruptedError("Foreground processing cancelled")
                     if time.monotonic() > end:
-                        raise TimeoutError("ToonOut exceeded its runtime limit")
-                    count = len(list((target / "rgba-hard").glob("*.png")))
-                    total = len(source["frames"])
-                    progress(Progress("progress.toonout", f"ToonOut {count}/{total}", {"count": count, "total": total}))
+                        raise TimeoutError(f"{title} exceeded its runtime limit")
+                    count = len(list(target.glob(outputs)))
+                    progress(Progress(f"progress.{stage}", f"{title} {count}/{total}", {"count": count, "total": total}))
                     time.sleep(.6)
             finally:
                 if proc.poll() is None:
@@ -510,10 +542,7 @@ class Studio:
         if proc.returncode:
             failure = target / "quality-failure.json"
             message = install.read_json(failure).get("error", "") if failure.exists() else ""
-            raise ValueError(message or "ToonOut could not recover the foreground. See toonout.log in the task folder.")
-        recovery = install.read_json(target / "recovered.json")
-        pixels.verified(p.root, recovery["frames"])
-        return p.put("recovery", recovery, key)["frames"]
+            raise ValueError(message or f"{title} could not process the foreground. See {stage}.log in the task folder.")
 
     def execute(self, p, task):
         id, spec, kind = task["id"], task["spec"], task["kind"]
@@ -542,12 +571,17 @@ class Studio:
             return None
         if kind == "pixels":
             source = spec["source"]
-            options = pixels.freeze_edge_quality(source, spec["options"])
-            recovered = None
+            options = pixels.freeze_options(source, spec["options"])
+            recovered = repaired = None
             if source["mode"] == "toonout":
+                family = edge_worker.repair_family(p.root, source, cancelled) if options["edge_finish"] else None
                 with self.gpu:
-                    recovered = self.matte(p, attempt, source, cancelled, progress, max_edge_fit_error=options["max_edge_fit_error"])
-            render = pixels.process(p.root, attempt / "sprites", source, options, recovered=recovered,
+                    recovery = self.matte(p, attempt, source, cancelled, progress,
+                                          max_edge_fit_error=options["max_edge_fit_error"], needs_masks=bool(family))
+                recovered = recovery["frames"]
+                if family:
+                    repaired = self.repair_edges(p, attempt, source, recovery, family, options["dark_edge_repair"], cancelled, progress)
+            render = pixels.process(p.root, attempt / "sprites", source, options, recovered=recovered, repaired=repaired,
                                     cancelled=cancelled, progress=progress)
             return {"render": p.put("render", render, id)["id"]}
         raise ValueError("Unsupported task type")

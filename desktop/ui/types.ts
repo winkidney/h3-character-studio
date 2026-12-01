@@ -14,11 +14,15 @@ export type Source = {id: string; label: string; size: [number, number]; directi
   mode: 'rgba' | 'toonout'; provenance: {provider: string; sample?: boolean; action?: Motion;
     sample_recipe?: string; master?: Pick<Image, 'sha256'>}};
 export type Variant = {size: number; pivot: [number, number]; atlas: string; preview: string; frames: Frame[]};
+export type FinishingMode = 'nearest'|'box-only'|'green-repair'|'magenta-repair';
+export type DarkEdgeParameter = 'dark_max_exclusive'|'neural_support'|'seed_alpha'|'seed_distance'
+  |'minimum_alpha_bound'|'max_reconstruction_error';
+type NumberControl = {default:number; min:number; max:number; integer?:boolean};
 export type Render = {id: string; label: string; direction: Direction; source: string; variants: Variant[]; visual_approval: string;
-  options: {loop?: boolean}; frame_count: number};
+  options: {loop?: boolean}; frame_count: number; finishing?: {mode:FinishingMode; repaired_pixels?:number}};
 export type JobState = 'queued'|'running'|'reconcile'|'cancelling'|'unknown'|'done'|'failed'|'cancelled'|'interrupted';
 export type Job = {id: string; label: string; state: JobState; kind: 'image' | 'h3' | 'pixels'; detail: string; created:number;
-  action?: Motion; direction?: Direction; source?: string; progress?: Message; max_edge_fit_error?: number};
+  action?: Motion; direction?: Direction; source?: string; progress?: Message; max_edge_fit_error?: number; edge_finish?:boolean};
 export type PixelEdgeFailure = {frame:number; x:number; y:number; fit_error:number; limit:number};
 export type MotionDraft = {action:Motion; direction:Direction; prompt:string; prompt_mode:'verbatim'|'studio'; seed:string; background:string;
   view_id:string; identity_id:string; auto_pixels:boolean; anchor_end:boolean; allow_upscale:boolean;
@@ -30,7 +34,8 @@ export type Project = {id: string; root: string; name: string; draft: Template; 
   masters: Partial<Record<Direction,string>>; references: string[]; images: Image[]; sources: Source[]; renders: Render[];
   positions: Partial<Record<string,{x:number;y:number}>>; saved_templates: Template[]; jobs: Job[]; branches:Branch[]};
 export type State = {project: Project | null; recent: string[]; templates: Template[]; directions: Record<Direction,string>;
-  actions: Record<Motion,string>; h3_options:MotionOptions; pixel_options: {max_edge_fit_error:{default:number; min:number; max:number}};
+  actions: Record<Motion,string>; h3_options:MotionOptions; pixel_options: {max_edge_fit_error:NumberControl;
+    edge_finish_defaults:Record<Source['mode'],boolean>; dark_edge_repair:Record<DarkEdgeParameter,NumberControl>};
   pack: {ready:boolean; platform:string}; models: {root:string; ready:boolean;
     files: {id:string; status:'missing'|'size-mismatch'|'unverified'|'verified'; path:string; size:number}[]};
   setup_progress: Message | null; codex_version: string; native_active:boolean; legacy_shutdown_failed?:boolean};

@@ -195,7 +195,15 @@ test('H3 recipe inputs can be swapped and saved without starting the provider', 
     const edgeQuality=page.locator('summary').filter({hasText:'ToonOut edge quality'});
     await source.selectOption(prepared.id);
     await expect(edgeQuality).toHaveCount(0);
+    await expect(page.getByRole('checkbox',{name:'BOX sampling',exact:true})).not.toBeChecked();
     await source.selectOption(opaque.id);
+    const box=page.getByRole('checkbox',{name:'Edge protection + BOX',exact:true});
+    await expect(box).toBeChecked();
+    const dark=page.getByLabel('Near-black RGB ceiling');
+    await expect(dark).not.toBeVisible();
+    await page.getByText('Advanced dark-edge settings',{exact:true}).click();
+    await expect(dark).toHaveValue('75');
+    await dark.fill('76');
     await edgeQuality.click();
     const limit=page.getByLabel('Maximum edge fit error');
     await expect(limit).toHaveValue('0.04');
@@ -206,10 +214,16 @@ test('H3 recipe inputs can be swapped and saved without starting the provider', 
     await expect(limit).toHaveValue('0.04');
     await limit.fill('0.05');
     await render.click();
-    await expect.poll(()=>page.evaluate(async source=>{
+    const pixelJobs=()=>page.evaluate(async source=>{
       const {result}=await window.studio.call('state');
-      return result.project.jobs.find(j=>j.kind==='pixels'&&j.source===source)?.max_edge_fit_error;
-    },opaque.id)).toBe(.05);
+      return result.project.jobs.filter(j=>j.kind==='pixels'&&j.source===source)
+        .map(j=>[j.edge_finish,j.max_edge_fit_error]);
+    },opaque.id);
+    await expect.poll(pixelJobs).toEqual([[true,.05]]);
+    await box.uncheck();
+    await expect(dark).not.toBeVisible();
+    await render.click();
+    await expect.poll(pixelJobs).toEqual([[false,.05],[true,.05]]);
   } finally {
     if(application){
       await application.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1});}).catch(()=>{});

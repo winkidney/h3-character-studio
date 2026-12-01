@@ -8,6 +8,7 @@ import type {Invoke, Project, State} from './types';
 
 export function Queue({trigger,project,state,run}:{trigger:ReactElement;project:Project|null;state?:State;run:Invoke}) {
   const {t} = useI18n();
+  const finished = new Map(project?.renders.map(r=>[r.id,r.finishing?.mode??'nearest'] as const));
   return <Sheet>
     <SheetTrigger asChild>{trigger}</SheetTrigger>
     <SheetContent className="queue-dialog" showCloseButton={false}>
@@ -23,6 +24,8 @@ export function Queue({trigger,project,state,run}:{trigger:ReactElement;project:
           <div className="inline spread"><b>{job.kind==='pixels'?clipTitle(t,job.label,project.sources.find(s=>s.id===job.source)):jobTitle(t,job)}</b>
             <Badge variant="secondary" className={`job-${job.state}`}>{t(`job.${job.state}`)}</Badge></div>
           <small>{t(`job.${job.kind}`)}</small>
+          {job.kind==='pixels'&&<small>{t(finished.has(job.id)?`pixel.finish.${finished.get(job.id)??'nearest'}`
+            :job.edge_finish?'pixel.boxSampling':'pixel.finish.nearest')}</small>}
           {job.max_edge_fit_error!==undefined&&<small>{t('pixel.edgeFitUsed',{limit:job.max_edge_fit_error})}</small>}
           {job.progress ? <small>{translate(t,job.progress)}</small>
             : job.detail&&<details className="diagnostics"><summary>{t('error.details')}</summary><p>{job.detail}</p></details>}

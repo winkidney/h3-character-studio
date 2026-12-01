@@ -9,22 +9,36 @@ from PIL import Image
 
 from ..core import contained, digest, write_json
 from . import locomotion, tail_sway
-from .aw import chroma, direct, motion_constraints
+from .aw import chroma, dark_edges, direct, motion_constraints, sample
 from .aw.core import export_frames
 from .messages import Progress
 
 SIZES = (128, 256)
 MAX_FRAMES = 260
 MAX_PNG = 36 * 1024 * 1024
+DEFAULT_EDGE_FINISH = {"toonout": True, "rgba": False}
 
-def freeze_edge_quality(source, options):
+
+def freeze_options(source, options, *, new_job=False):
     if not isinstance(options, dict):
         raise ValueError("Pixel options must be an object")
-    if source.get("mode") == "toonout":
-        return {**options, "max_edge_fit_error": chroma.edge_fit_limit(
-            options.get("max_edge_fit_error", chroma.DEFAULT_MAX_EDGE_FIT_ERROR))}
-    if "max_edge_fit_error" in options:
+    options = dict(options)
+    mode = source.get("mode")
+    if mode == "toonout":
+        options["max_edge_fit_error"] = chroma.edge_fit_limit(
+            options.get("max_edge_fit_error", chroma.DEFAULT_MAX_EDGE_FIT_ERROR))
+    elif "max_edge_fit_error" in options:
         raise ValueError("Maximum edge fit error only applies to ToonOut sources")
+    # Only newly enqueued work picks up a changed default. Older requests,
+    # retries and bundled recipes without this key stay on nearest neighbor.
+    use_box = options.get("edge_finish", new_job and DEFAULT_EDGE_FINISH.get(mode, False))
+    if type(use_box) is not bool:
+        raise ValueError("Edge finishing must be on or off")
+    options["edge_finish"] = use_box
+    if use_box and mode == "toonout":
+        options["dark_edge_repair"] = dark_edges.parameters(options.get("dark_edge_repair"))
+    elif "dark_edge_repair" in options:
+        raise ValueError("Dark edge settings require edge finishing on a ToonOut source")
     return options
 
 
@@ -142,7 +156,7 @@ def regions_and_timing(source, options):
 
 
 def validate_options(source, options):
-    freeze_edge_quality(source, options)
+    freeze_options(source, options)
     w, h = source["size"]
     side = min(w, h)
     x, y = (w - side) // 2, (h - side) // 2
@@ -168,12 +182,20 @@ def validate_options(source, options):
     return crop, pivot, chosen, durations, regions
 
 
-def process(root, target, source, options, *, recovered=None, cancelled=lambda: False, progress=lambda _: None):
+def process(root, target, source, options, *, recovered=None, repaired=None, cancelled=lambda: False, progress=lambda _: None):
     crop, pivot, chosen, durations, regions = validate_options(source, options)
+    use_box = options.get("edge_finish", False)
+    finishing = {"mode": "box-only" if use_box else "nearest"}
     raw = verified(root, source["frames"])
     if source["mode"] == "toonout" and recovered is None:
         raise ValueError("Recover the original-resolution ToonOut foreground first")
-    paths = raw if recovered is None else verified(root, recovered)
+    if repaired is not None:
+        if not use_box or source["mode"] != "toonout":
+            raise ValueError("Dark edge repair requires BOX and an original ToonOut source")
+        finishing = repaired["finishing"]
+        paths = verified(root, repaired["frames"])
+    else:
+        paths = raw if recovered is None else verified(root, recovered)
     if len(paths) != len(raw):
         raise ValueError("Recovered sequence does not cover the original")
     target.mkdir(parents=True, exist_ok=False)
@@ -184,17 +206,20 @@ def process(root, target, source, options, *, recovered=None, cancelled=lambda: 
         image = read_png(paths[index]).convert("RGBA")
         if image.size != tuple(source["size"]):
             raise ValueError("Foreground recovery changed the original canvas")
-        if recovered is None:
+        if recovered is None and not use_box:
             # Alpha preparation of imported frames, with no color remapping.
             data = np.asarray(image).copy()
             data[..., 3] = (data[..., 3] >= 128).astype(np.uint8) * 255
             data[data[..., 3] == 0, :3] = 0
             image = Image.fromarray(data)
-        box = image.getchannel("A").getbbox()
+        alpha = image.getchannel("A")
+        # Subthreshold source alpha cannot move the visible crop boundary.
+        # Preserve it for BOX so it can still contribute inside that crop.
+        box = (alpha.point([0] * 128 + [255] * 128) if use_box else alpha).getbbox()
         if not box or not (crop[0] < box[0] and crop[1] < box[1] and crop[2] > box[2] and crop[3] > box[3]):
             raise ValueError(f"Frame {index + 1} is empty or touches the crop boundary")
         for size in SIZES:
-            frame = direct.resize_frame(image, crop, size)
+            frame = sample.sample(image, size, crop)[0] if use_box else direct.resize_frame(image, crop, size)
             direct.check_silhouette(frame)
             by_size[size].append(frame)
         progress(Progress("progress.resize", f"Resizing {i + 1}/{len(chosen)}", {"count":i + 1, "total":len(chosen)}))
@@ -224,12 +249,16 @@ def process(root, target, source, options, *, recovered=None, cancelled=lambda: 
         if regions:
             frames, evidence = motion_constraints.constrain(frames, regions)
         report = dict(pivot=[p * size // 256 for p in pivot], effective_source_size=source["size"],
-                      loop=options.get("loop", True), sources=times, durations_ms=preview_ms, color_processing="preserve",
-                      processing={"resize": "nearest", "crop": crop, "motion_regions": evidence},
+                      loop=options.get("loop", True), sources=times, durations_ms=preview_ms,
+                      color_processing="rgba-box" if use_box else "preserve",
+                      processing={"resize": "box" if use_box else "nearest", "crop": crop, "motion_regions": evidence,
+                                  "finishing": finishing},
                       visual_approval="pending")
         if motion is not None:
             report["processing"]["native_motion"] = motion
             report["motion_processing"] = {"native": motion}
+            if use_box and size == 256:
+                report["processing"].update(resize="nearest", base_sampling="box", derived_from=128)
         export_frames(frames, report, destination)
         manifest = json.loads((destination / "animation.json").read_text(encoding="utf-8"))
         manifest["atlas_sha256"] = digest(destination / manifest["atlas"])
@@ -245,6 +274,6 @@ def process(root, target, source, options, *, recovered=None, cancelled=lambda: 
                              frames=[dict(path=relative(root, destination / item["path"]), **timing)
                                      for item, timing in zip(manifest["frames"], times)]))
     result = dict(schema_version=1, label=source["label"], direction=source["direction"], source=source.get("id"),
-                  frame_count=len(chosen), options=options, variants=variants, visual_approval="pending")
+                  frame_count=len(chosen), options=options, variants=variants, finishing=finishing, visual_approval="pending")
     write_json(target / "result.json", result)
     return result

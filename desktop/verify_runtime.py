@@ -20,12 +20,15 @@ def run(manifest):
             layout = service.layout()
             version = subprocess.check_output([layout.python, "-I", "-B", "-c",
                 "import torch, torchvision, pymatting; assert torch.version.cuda.startswith('13.'); print(torch.__version__)"], text=True).strip()
+            tests = Path(__file__).resolve().parents[1] / "tests"
+            subprocess.run([layout.python, "-B", "-m", "unittest", "discover", "-s", str(tests),
+                            "-p", "test_edge_finish.py", "-q"], check=True, env=runtime.env_for(home, implementation))
             state = service.ensure(cpu=True)
             nodes = generation.request(state["url"], "/object_info")
             assert {"MiniMaxH3ImageToVideo", "H3CharacterRawFrames", "H3CharacterReference"} <= nodes.keys()
             queue = generation.request(state["url"], "/queue")
             assert not (queue["queue_running"] or queue["queue_pending"])
-            print(json.dumps({"scope": "CPU-only runtime import and launch, no model downloads or GPU inference",
+            print(json.dumps({"scope": "CPU-only runtime import, edge finishing and launch, no model downloads or GPU inference",
                               "platform": install.platform_id(), "torch": version, "node_count": len(nodes)}))
         finally:
             service.close()

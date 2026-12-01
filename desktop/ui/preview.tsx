@@ -71,7 +71,7 @@ export function Preview({project, picked, onPick}: {project:Project; picked:stri
         {variant&&<><Label className="toggle"><Checkbox checked={compare} onCheckedChange={value=>setCompare(value===true)}/> {t('preview.source')}</Label>
           <Label className="toggle"><Checkbox checked={anchor} onCheckedChange={value=>setAnchor(value===true)}/> {t('preview.pivot')}</Label></>}
         {variant&&peers.length>0&&<NativeSelect size="sm" aria-label={t('preview.compare')} value={peer?.id||''} onChange={e=>setComparison(e.target.value)}>
-          <option value="">{t('preview.another')}</option>{peers.map(r=><option key={r.id} value={r.id}>v{project.renders.indexOf(r)+1} · {t('unit.frames',{count:r.frame_count})}</option>)}
+          <option value="">{t('preview.another')}</option>{peers.map(r=><option key={r.id} value={r.id}>v{project.renders.indexOf(r)+1} · {t(`pixel.finish.${r.finishing?.mode??'nearest'}`)}</option>)}
         </NativeSelect>}
       </>}
     </div>
@@ -86,7 +86,8 @@ export function Preview({project, picked, onPick}: {project:Project; picked:stri
         {variant&&<figure><div className="checker pixel-screen" style={{width:size*scale,height:size*scale}}>
           <img alt={t('preview.spriteFrame')} src={asset(project.id,chosen.path)}/>
           {anchor && <i className="pivot" title={t('preview.footPivot')} style={{left:variant.pivot[0]*scale,top:variant.pivot[1]*scale}}/>}
-        </div><figcaption>{t('preview.spriteCaption',{size:t('unit.px',{size}),approval:t(knownMessage(approval)?approval:'preview.unreviewed')})}</figcaption></figure>}
+        </div><figcaption>{t('preview.spriteCaption',{size:t('unit.px',{size}),approval:t(knownMessage(approval)?approval:'preview.unreviewed')})}
+          {render&&<> · {t(`pixel.finish.${render.finishing?.mode??'nearest'}`)}</>}</figcaption></figure>}
         {peer&&<figure><div className="checker pixel-screen" style={{width:size*scale,height:size*scale}}>
           {previous?<img alt={t('preview.matched')} src={asset(project.id,previous.path)}/>:<small>{t('preview.unmatched')}</small>}
         </div><figcaption>{t('preview.compareCaption',{version:project.renders.indexOf(peer)+1})}</figcaption></figure>}

@@ -70,6 +70,17 @@ class MotionEditorTests(unittest.TestCase):
             self.assertEqual(edit["draft"][key], self.inputs[key], key)
         self.assertEqual(len(self.project.snapshot()["jobs"]), 1)
 
+    def test_new_h3_auto_finishing_is_frozen_before_generation(self):
+        with patch.object(self.studio.runtime, "layout"), patch.object(self.studio.models, "paths"):
+            self.call("h3.enqueue", **{**self.inputs, "auto_pixels": True}, clips=[dict(action="walk", direction="S")])
+        [job] = self.project.snapshot()["jobs"]
+        opts = self.project.job(job["id"])["spec"]["pixel_options"]
+        self.assertEqual(opts["dark_edge_repair"]["seed_distance"], 2)
+        self.assertEqual(opts["max_edge_fit_error"], .04)
+        source = dict(label="S take", mode="toonout")
+        self.project.complete_h3(job["id"], source, True, pixel_options=opts)
+        self.assertTrue(self.project.snapshot()["jobs"][0]["edge_finish"])
+
     def test_original_reference_and_job_prompt_are_loaded_without_queueing(self):
         spec = motion.compile_take(self.project, {**self.inputs, "view_id": ""})
         self.assertEqual(spec["generation_reference"]["id"], self.view["id"])
