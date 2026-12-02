@@ -22,12 +22,13 @@ export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project
   onQueue:(row:MotionSubmission)=>void; project:Project;state:State;global:PromptLayer;recipeReady:boolean;busy:boolean;run:Invoke;
 }) {
   const {t}=useI18n();
-  const [direction,onDirection]=useState(node.directions[0]);
-  const [batch,setBatch]=useState(true);
+  const [direction,onDirection]=useState<Direction>();
+  const [batchChoice,setBatch]=useState<boolean>();
   const {common}=node;
   const walking=common.action==='walk';
   const chosen=selectedDirections(node,project);
-  const focused=chosen.includes(direction)?direction:chosen[0]??'S';
+  const focused=direction&&chosen.includes(direction)?direction:chosen.find(d=>project.masters[d])??chosen[0]??'S';
+  const batch=batchChoice??chosen.every(d=>!!project.masters[d]);
   const launchDirections=walking&&batch?chosen:[focused];
   const issue=actionIssue(node,project,state.h3_options,global,launchDirections);
   const usable=state.models.ready&&state.pack.ready&&!state.native_active;

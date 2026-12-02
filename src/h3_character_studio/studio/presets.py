@@ -7,6 +7,27 @@ from .install import read_json
 from .pixels import read_png
 
 
+def basic_motion_workspace(store, locale):
+    nodes = []
+    for kind, en, zh, directions in (
+        ("walk", "Walk", "行走", list(runtime.DIRECTIONS)),
+        ("idle-breathe", "Breathing idle", "呼吸待机", ["S"]),
+    ):
+        overrides = {}
+        if kind == "walk":
+            overrides["N"] = {"prompt_layer": {"direction_detail": (
+                "正背面，左脚向远处迈出时，右手随肩向远处摆，左肘向后，左手在左髋旁靠近镜头，"
+                "手部轮廓从身体侧缘露出。右脚下一步向远处迈出时，两手交换前后位置。"
+                "双肩放松，两手在腰线下沿前后方向摆动。"
+            )}}
+        nodes.append(motion.node(store, dict(id=project.uid(), name=zh if locale == "zh-CN" else en,
+                                             common=dict(action=kind, seed="41", steps=40, frames=56, fps=24),
+                                             directions=directions, overrides=overrides, prompt_layer={}, loop=True), editing=True))
+    recipes = {node["id"]: {"edge": "0.08"} for node in nodes}
+    return dict(action_nodes=nodes, global_prompt={},
+                canvas_draft=canvas.workspace(store, {"recipes": recipes}, nodes))
+
+
 class Catalog:
     def __init__(self, folder):
         self.root = Path(folder).resolve()
@@ -68,7 +89,7 @@ class Catalog:
                     raise ValueError("A preset direction must be a large PNG with transparency")
         return assets
 
-    def populate(self, store, key, locale):
+    def populate(self, store, key, locale, *, basic=False):
         entry = self.entry(key)
         assets = self.verify(key)
         name = entry["name"].get(locale, entry["name"]["en"])
@@ -82,6 +103,10 @@ class Catalog:
         store.select_design(refs["design"]["id"])
         for role in runtime.DIRECTIONS:
             store.accept_master(refs[role]["id"], role)
+        if basic:
+            store.save_workspace({**basic_motion_workspace(store, locale), "preset": key,
+                                  "identity": refs["design"]["id"]})
+            return
         nodes = []
         for authored in entry["actions"]:
             title = authored["name"].get(locale, authored["name"]["en"])

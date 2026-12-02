@@ -44,6 +44,8 @@ make wheel
 
 ## 输入与产物
 
+角色动作的逐方向验收方法见[角色动作验收](docs/animation-quality.md)。
+
 `character.yaml` 接受角色 ID、四方向参考 PNG、各方向提示词或提示词文件、种子、H3 帧数与采样参数。母版可以是高分辨率 RGBA 图，ComfyUI 统一投影到 768×768。四方向独立生成，左右和背面都不镜像代替。示例格式见 [角色配置](examples/jade-traveler/character.template.yaml)。
 
 每个作业保留冻结母版、完整配方、提示词、真实节点规格、可在 ComfyUI 导入的工作流、API 图、prompt ID 和历史。每个方向只提交一次；`resume` 查询原作业。原始帧、抠图软蒙版、恢复 RGB、透明帧、统一色板、256 序列、图集、时长与来源索引分别保存。

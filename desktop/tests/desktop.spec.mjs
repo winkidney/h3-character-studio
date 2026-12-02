@@ -209,15 +209,25 @@ test('three bundled presets, Mini rails, direction overrides and saved card layo
     const presets=page.getByRole('button',{name:/8 views/});
     await expect(presets).toHaveCount(3);
     const previewImages=['A-Cheng','Moon Charm Girl'].map(title=>presets.filter({hasText:title}).locator('img'));
+    const expectArtAboveTitle=async()=>{
+      for(const button of await presets.all()){
+        const image=await button.locator('img').boundingBox();
+        const title=await button.locator('.preset-footer').boundingBox();
+        expect(image.y+image.height).toBeLessThanOrEqual(title.y+1);
+      }
+    };
     await page.emulateMedia({reducedMotion:'no-preference'});
     for(const image of previewImages) await expect.poll(()=>image.evaluate(e=>e.naturalWidth)).toBe(128);
+    await expectArtAboveTitle();
     await page.emulateMedia({reducedMotion:'reduce'});
     for(const image of previewImages) await expect.poll(()=>image.evaluate(e=>e.naturalWidth)).toBeGreaterThan(300);
+    await expectArtAboveTitle();
     for(const [id,title] of [['acheng','A-Cheng'],['moon','Moon Charm Girl'],['deepseek','DeepSeek Whale Girl']]){
       const dest=path.join(root,id);
       await mkdir(dest);
       await pickFolder(app,dest);
       if(id!=='acheng') await page.getByRole('button',{name:'New project',exact:true}).click();
+      await page.getByLabel('Motion template',{exact:true}).selectOption('original');
       await page.getByRole('button',{name:new RegExp(title+' .*8 views')}).click();
       await expect.poll(async()=>(await state(page)).project?.preset).toBe(id);
       const snapshot=(await state(page)).project;
@@ -311,10 +321,13 @@ test('prompt layers stay synchronized without moving the canvas or leaking into 
     await page.emulateMedia({reducedMotion:'reduce'});
     await pickFolder(app,target);
     await page.getByRole('button',{name:/A-Cheng .*8 views/}).click();
+    await card(page,'design').getByText('Character traits (optional)',{exact:true}).click();
+    await card(page,'design').getByLabel('Traits shared by motions').fill('保留蓝色外套。');
     const globalTrigger=card(page,'design').getByRole('button',{name:'Global prompt',exact:true});
     await globalTrigger.click();
     let dialog=page.getByRole('dialog');
     await dialog.getByRole('button',{name:/^What stays the same/}).click();
+    await expect(dialog.getByLabel('What stays the same',{exact:true})).toHaveValue('保留蓝色外套。');
     await dialog.getByLabel('What stays the same',{exact:true}).fill('始终保留靛蓝外套的描边。');
     await closeEditor(dialog);
     await expect(globalTrigger).toBeFocused();
@@ -436,6 +449,7 @@ test('one direction unlocks the same card, and external PNGs can start independe
     app=await launch(data);
     const page=await app.firstWindow();
     await pickFolder(app,target);
+    await page.getByLabel('Motion template',{exact:true}).selectOption('original');
     await page.getByRole('button',{name:'New blank project'}).click();
     await expect(card(page,'design')).toBeVisible();
     const walk=(await state(page)).project.action_nodes[0];
@@ -514,6 +528,7 @@ test('one direction unlocks the same card, and external PNGs can start independe
     const walking=await parameters(page,motion);
     await walking.locator('.motion-directions button[title="South"]').click();
     await closeEditor(walking);
+    await motion.getByLabel('Generation scope').selectOption('all');
     await expect(motion.getByText('Direction references missing: S',{exact:true})).toBeVisible();
     await motion.getByLabel('Direction to edit or generate').selectOption('N');
     await motion.getByLabel('Generation scope').selectOption('one');
@@ -649,5 +664,34 @@ test('busy close can be aborted, then stops the owned service even with its nati
     if(application)await application.close().catch(()=>{});
     for(const {server} of [owned,external]){server.closeAllConnections();server.close();}
     await rm(data,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('basic template starts with the first available view and supports a batch after import',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-basic-views-'));
+  const target=path.join(root,'project');
+  await mkdir(target);
+  let app;
+  try {
+    app=await launch(path.join(root,'studio'));
+    const page=await app.firstWindow();
+    await pickFolder(app,target);
+    await page.getByRole('button',{name:'Use my character images'}).click();
+    const design=card(page,'design');
+    await expect(design).toBeVisible();
+    const nodes=(await state(page)).project.action_nodes;
+    expect(nodes.map(n=>n.common.action)).toEqual(['walk','idle-breathe']);
+    const motion=card(page,nodes[0].id);
+    await pickFolder(app,fileURLToPath(new URL('../../examples/presets/acheng/S.png',import.meta.url)));
+    await design.getByRole('button',{name:'South',exact:true}).click();
+    await design.getByRole('button',{name:'Import S master PNG'}).click();
+    await expect(motion.getByLabel('Direction to edit or generate')).toHaveValue('S');
+    await expect(motion.getByLabel('Generation scope')).toHaveValue('one');
+    await expect(card(page,nodes[1].id).getByLabel('Reference view',{exact:true})).toHaveValue('S');
+    await motion.getByLabel('Generation scope').selectOption('all');
+    await expect(motion.getByText(/Direction references missing/)).toBeVisible();
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
   }
 });

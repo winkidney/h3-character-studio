@@ -100,20 +100,27 @@ class Studio:
                                              directions=[direction] if direction else [], overrides=overrides), editing=True))
         p.set("action_nodes", nodes)
 
-    def new_preset(self, root, key, locale):
+    def new_preset(self, root, key, locale, *, basic=False):
         candidate = Path(root).resolve(strict=True)
-        entry = self.presets.entry(key)
-        name = entry["name"].get(locale, entry["name"]["en"])
+        if basic and key is None:
+            name = "未命名角色" if locale == "zh-CN" else "Untitled character"
+        else:
+            entry = self.presets.entry(key)
+            name = entry["name"].get(locale, entry["name"]["en"])
         with self.lock:
             if not candidate.is_dir() or any(candidate.iterdir()):
                 raise Notice("error.emptyFolder", "Choose an empty folder for a new Studio project")
-            # Publish the project marker only once all nine images and actions are ready.
+            # Publish the project marker after the references and workspace are ready.
             with tempfile.TemporaryDirectory(prefix=".studio-create-", dir=candidate) as temp:
                 stage = Path(temp) / "project"
                 stage.mkdir()
                 p = project.Project(stage, create=True, name=name, locale=locale)
                 try:
-                    self.presets.populate(p, key, locale)
+                    if key is None:
+                        (stage / "assets").mkdir(exist_ok=True)
+                        p.save_workspace(presets.basic_motion_workspace(p, locale))
+                    else:
+                        self.presets.populate(p, key, locale, basic=basic)
                 finally:
                     p.close()
                 assets = candidate / "assets"
@@ -354,10 +361,13 @@ class Studio:
         if method == "state":
             return self.current()
         if method in ("project.open", "project.new", "project.sample"):
+            if method == "project.new" and args.get("template") not in (None, "basic"):
+                raise ValueError("Unknown project motion template")
             if method == "project.sample":
                 self.open_sample(args.get("locale", "en"))
-            elif method == "project.new" and args.get("preset"):
-                self.new_preset(args["path"], args["preset"], args.get("locale", "en"))
+            elif method == "project.new" and (args.get("preset") or args.get("template") == "basic"):
+                self.new_preset(args["path"], args.get("preset"), args.get("locale", "en"),
+                                basic=args.get("template") == "basic")
             else:
                 locale = args.get("locale", "en")
                 self.open(args["path"], create=method == "project.new", locale=locale,

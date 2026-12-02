@@ -102,6 +102,37 @@ class WorkbenchTest(unittest.TestCase):
         self.assertEqual({row["id"]: row["direction"] for row in self.studio.presets.action_templates()},
                          {"eat-rice": "SE", "wear-basin": "SW"})
 
+    def test_unknown_template_leaves_new_project_folder_empty(self):
+        folder = self.temp / "project"
+        folder.mkdir()
+        with self.assertRaisesRegex(ValueError, "Unknown project motion template"):
+            self.studio.dispatch("project.new", {"path": str(folder), "template": "missing"})
+        self.assertEqual(list(folder.iterdir()), [])
+
+    def test_basic_template_uses_shared_prompts_with_each_characters_original_images(self):
+        baseline = {}
+        for key in ("acheng", "deepseek", "moon"):
+            with self.subTest(character=key):
+                folder = self.temp / key
+                folder.mkdir()
+                p = self.studio.new_preset(folder, key, "zh-CN", basic=True)
+                assets = self.studio.presets.verify(key)
+                nodes = p.get("action_nodes")
+                self.assertEqual([n["common"]["action"] for n in nodes], ["walk", "idle-breathe"])
+                self.assertEqual(nodes[0]["directions"], list(prompts.DIRECTION_TEXT))
+                self.assertEqual(nodes[1]["directions"], ["S"])
+                self.assertEqual(p.get("global_prompt"), {})
+                for node in nodes:
+                    self.assertEqual(set(node["overrides"]), {"N"} if node["common"]["action"] == "walk" else set())
+                    for spec in motion.compile_node(p, node):
+                        direction = spec["direction"]
+                        self.assertEqual(spec["generation_reference"]["sha256"], assets[direction][1]["sha256"])
+                        self.assertEqual(spec["identity_reference"]["sha256"], assets["design"][1]["sha256"])
+                        text = spec["final_prompt"].replace(spec["background"].upper(), "<background>")
+                        clip = (spec["action"], direction)
+                        self.assertEqual(text, baseline.setdefault(clip, text))
+        self.assertEqual(len(baseline), 9)
+
     def test_preset_preview_resolves_only_its_catalogued_webp(self):
         catalog = presets.Catalog(self.temp)
         image = self.temp / "preview.webp"

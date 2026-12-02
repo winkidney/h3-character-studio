@@ -4,6 +4,8 @@ import {Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, Dia
 import {Input} from '@/components/ui/input';
 import {NativeSelect} from '@/components/ui/native-select';
 import {Field} from './field';
+import {Textarea} from '@/components/ui/textarea';
+import {promptLimit} from './prompt-model';
 import {EditorDialog} from './editor-dialog';
 import {imageTitle, useI18n} from './i18n';
 import {PromptDialog} from './prompt-editor';
@@ -55,6 +57,14 @@ export function ReferenceCard({project,direction,select,name,onName,run,onPreset
       <small>{direction} · {view?.size?.join(' × ')??t('inputs.missing')}</small>
       <Button disabled={busy} variant="outline" size="sm" onClick={()=>void upload('master')}><ImagePlusIcon/>{t('masters.import',{direction})}</Button>
     </div>
+    <details className="character-note">
+      <summary>{t('inputs.characterTraits')}</summary>
+      <Field label={t('inputs.sharedTraits')}><Textarea rows={2} value={global.retention_analysis??''}
+        placeholder={t('inputs.traitsHint')} maxLength={Math.max(0,promptLimit-Object.entries(global)
+          .reduce((length,[key,text])=>length+(key==='retention_analysis'?0:text.length),0))}
+        onChange={e=>{const next={...global};if(e.target.value)next.retention_analysis=e.target.value;
+          else delete next.retention_analysis;onGlobal(next);}}/></Field>
+    </details>
     <div className="inline wrap card-edit-actions">
       <PromptDialog trigger={<Button variant="ghost" size="sm"><FileTextIcon/>{t('prompt.globalTitle')}</Button>}
         project={project} global={global} actions={actions} direction={direction} onGlobal={onGlobal}/>

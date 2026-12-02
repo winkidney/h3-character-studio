@@ -2,6 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {ArrowRightIcon, FolderOpenIcon, PlusIcon, SaveIcon, Settings2Icon, XIcon} from 'lucide-react';
 import {Alert, AlertDescription, AlertTitle} from '@/components/ui/alert';
+import {NativeSelect} from '@/components/ui/native-select';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import logo from '../branding/copper-courier.png';
@@ -53,6 +54,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   const [closing,setClosing]=useState(false);
   const [edits,setEdits]=useState<{key:string;value:Workspace}>();
   const [tasks,setTasks]=useState(false);
+  const [basicTemplate,setBasicTemplate]=useState(true);
   const [projectDialog,setProjectDialog]=useState<'new'|'open'>();
   const currentCommand=useRef(false);
   const epoch=useRef(0);
@@ -130,14 +132,19 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   };
   const pickProject=async(kind:'new'|'open',preset?:string)=>{
     const [path]=await window.studio.choose('folder');
-    if(path)await changeProject('project.'+kind,{path,...(preset?{preset}:{})});
+    if(path)await changeProject('project.'+kind,{path,...(preset?{preset}:{}),...(kind==='new'&&basicTemplate?{template:'basic'}:{})});
   };
   const queue=async(rows:MotionSubmission[])=>{
     if(workspace&&await run('h3.enqueueNodes',{workspace,actions:rows}))setEdits(current=>current?.value===draft?undefined:current);
   };
   const toggleTasks=()=>setTasks(value=>!value);
   const alert=preferenceError?{error:true,issue:{key:'error.preferences'}}:notice;
-  const presets=<div className="preset-gallery" aria-label={t('welcome.presets')}>
+  const presets=<><label className="project-template">{t('welcome.motionTemplate')}
+    <NativeSelect aria-label={t('welcome.motionTemplate')} value={basicTemplate?'basic':'original'} onChange={e=>setBasicTemplate(e.target.value==='basic')}>
+      <option value="basic">{t('welcome.basicMotions')}</option>
+      <option value="original">{t('welcome.authoredMotions')}</option>
+    </NativeSelect>
+  </label><div className="preset-gallery" aria-label={t('welcome.presets')}>
     {(state?.presets??[]).map(preset=><button type="button" className="preset-card" key={preset.id} disabled={busy}
       onClick={()=>void pickProject('new',preset.id)}>
       <picture className="preset-art">
@@ -146,7 +153,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       </picture>
       <span className="preset-footer"><span><strong>{preset.name[locale]}</strong><small>{t('welcome.presetSummary')}</small></span><ArrowRightIcon/></span>
     </button>)}
-  </div>;
+  </div></>;
   const recent=state?.recent.map(path=><Button variant="ghost" key={path} title={path} onClick={()=>void changeProject('project.open',{path})}>
     <FolderOpenIcon/>{path.split(/[\\/]/).at(-1)}</Button>);
 
@@ -177,7 +184,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
         <h1>{t('welcome.heading')}</h1><p>{t('welcome.simpleDescription')}</p></header>
       {presets}
       <div className="welcome-actions">
-        <Button onClick={()=>void pickProject('new')}><PlusIcon/>{t('welcome.blank')}</Button>
+        <Button onClick={()=>void pickProject('new')}><PlusIcon/>{t(basicTemplate?'welcome.ownReferences':'welcome.blank')}</Button>
         <Button variant="outline" onClick={()=>void pickProject('open')}><FolderOpenIcon/>{t('shell.open')}</Button>
         <Button variant="ghost" onClick={()=>void changeProject('project.sample')}>{t('welcome.sample')}</Button>
       </div>
@@ -191,7 +198,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       {projectDialog&&<DialogContent className={projectDialog==='new'?'preset-dialog':'recent-dialog'}>
         <DialogHeader><DialogTitle>{t(projectDialog==='new'?'shell.new':'shell.open')}</DialogTitle>
           <DialogDescription>{t(projectDialog==='new'?'welcome.simpleDescription':'welcome.recent')}</DialogDescription></DialogHeader>
-        {projectDialog==='new'?<>{presets}<Button variant="outline" onClick={()=>void pickProject('new')}>{t('welcome.blank')}</Button></>:
+        {projectDialog==='new'?<>{presets}<Button variant="outline" onClick={()=>void pickProject('new')}>{t(basicTemplate?'welcome.ownReferences':'welcome.blank')}</Button></>:
           <><div className="recent">{recent}</div><Button variant="outline" onClick={()=>void pickProject('open')}><FolderOpenIcon/>{t('edit.browse')}</Button></>}
       </DialogContent>}
     </Dialog>
