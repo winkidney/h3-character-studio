@@ -1,3 +1,4 @@
+import {isDirectionalMotion} from './types';
 import type {Message} from './i18n';
 import type {ActionNode, CanvasDraft, Direction, Job, JobState, MotionOptions, PixelSettings, Project, PromptLayer, Source, State} from './types';
 
@@ -19,7 +20,7 @@ export function branchFor(source:Source, actions:ActionNode[]) {
 
 export function takeGroup(source:Source, actions:ActionNode[]) {
   const action=actions.find(row=>row.id===source.provenance.action_id);
-  return !action?source.id:action.common.action==='walk'?`${action.id}/${source.direction}`:action.id;
+  return !action?source.id:isDirectionalMotion(action.common.action)?`${action.id}/${source.direction}`:action.id;
 }
 
 export function selectedDirections(action:ActionNode,project:Project) {
@@ -51,7 +52,7 @@ export function actionIssue(action:ActionNode, project:Project, options:MotionOp
   if(missing.length)return {key:'board.needDirections',values:{directions:missing.join(' · ')}};
   const c=action.common;
   if(!action.name.trim()||action.name.length>80||!chosen.length)return {key:'board.actionInvalid'};
-  const override=(d:Direction)=>c.action==='walk'?action.overrides[d]:undefined;
+  const override=(d:Direction)=>isDirectionalMotion(c.action)?action.overrides[d]:undefined;
   if(action.legacy_prompt||chosen.some(d=>override(d)?.legacy_prompt))return {key:'prompt.legacyBlocked'};
   if(c.action==='custom'&&!action.prompt_layer.detailed_description?.trim()&&!global.detailed_description?.trim())
     return {key:'board.needPrompt'};

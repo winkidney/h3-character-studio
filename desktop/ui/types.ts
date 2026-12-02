@@ -1,7 +1,7 @@
 import type {Issue, Message, Preferences} from './i18n';
 
 export type Direction = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
-export type Motion = 'walk' | 'idle-breathe' | 'idle-look' | 'idle-tail' | 'dance' | 'custom';
+export type Motion = 'walk' | 'run' | 'idle-breathe' | 'idle-look' | 'idle-tail' | 'dance' | 'custom';
 export const directions: Direction[] = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 export const fields = ['role', 'style', 'silhouette', 'outfit', 'colors', 'notes'] as const;
 export type Template = {id: string; title: string} & Record<typeof fields[number], string>;
@@ -93,3 +93,5 @@ declare global {
 export const asset = (project: string, path: string) => 'studio-asset://project/preview?' + new URLSearchParams({id: project, path});
 export const presetAsset = (id: string, role: 'design'|'preview'|Direction) => 'studio-asset://preset/preview?' + new URLSearchParams({id, role});
 export const seconds = (frac: string) => {const [n,d='1'] = frac.split('/');return Number(n)/Number(d);};
+
+export const isDirectionalMotion=(action?:Motion)=>action==='walk'||action==='run';

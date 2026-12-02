@@ -133,6 +133,26 @@ class WorkbenchTest(unittest.TestCase):
                         self.assertEqual(text, baseline.setdefault(clip, text))
         self.assertEqual(len(baseline), 9)
 
+    def test_running_direction_override_survives_recipe_recovery(self):
+        folder = self.temp / "runner"
+        folder.mkdir()
+        p = self.studio.new_preset(folder, "acheng", "zh-CN", basic=True)
+        node = p.get("action_nodes")[0]
+        node["common"]["action"] = "run"
+        detail = "后摆手露出袖口，抬膝与对侧手肘同步。"
+        node["overrides"] = {"N": {"prompt_layer": {"direction_detail": detail}}}
+        takes = motion.compile_node(p, motion.node(p, node, editing=True))
+        self.assertEqual(len(takes), 8)
+        for take in takes:
+            self.assertIn("两脚短暂腾空", take["final_prompt"])
+            north = take["direction"] == "N"
+            self.assertEqual(detail in take["final_prompt"], north)
+            recipe = motion.from_take(p, take)
+            self.assertEqual(recipe["draft"]["action"], "run")
+            self.assertEqual(recipe["draft"]["prompt"], take["final_prompt"])
+            self.assertEqual(recipe["direction_detail"], detail if north else "")
+            self.assertFalse(recipe["legacy_prompt"])
+
     def test_preset_preview_resolves_only_its_catalogued_webp(self):
         catalog = presets.Catalog(self.temp)
         image = self.temp / "preview.webp"

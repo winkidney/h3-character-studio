@@ -15,6 +15,7 @@ DIRECTION_TEXT = {
 }
 ACTION_LABELS = {
     "walk": "Walk",
+    "run": "Run",
     "idle-breathe": "Breathing idle",
     "idle-look": "Curious idle",
     "idle-tail": "Tail idle",
@@ -23,6 +24,7 @@ ACTION_LABELS = {
 }
 ACTION_TEXT = {
     "walk": "原地交替迈短步，节奏均匀",
+    "run": "保持朝向，双脚交替蹬地，在原位连续轻跑",
     "idle-breathe": "站定轻轻呼吸",
     "idle-look": "站定，留意身旁动静后复位",
     "idle-tail": "保持站姿，尾鳍在身后小幅摆动",
@@ -73,12 +75,25 @@ def walk_direction_detail(direction, *, whale=False):
     return detail
 
 
+def run_direction_detail(direction):
+    if direction == "N":
+        return "背向跑动，后摆的手在同侧髋旁靠近镜头，脚跟向后收起时露出鞋底，下一拍左右互换。"
+    if direction == "S":
+        return "面向镜头，前送的膝盖与对侧前摆的手靠近镜头，后摆的肘退到身侧，双脚交替落回身体下方。"
+    return "沿参考图朝向跑动，抬起的大腿向前送，后脚跟折向身后，两条腿的轮廓随换步交替显露。"
+
+
 def action_description(action, direction, *, whale=False, include_detail=True):
     if action == "walk":
         body = ("前脚落地承重，后脚蹬离地面，低抬并贴近地面向前经过，再交换支撑脚。"
                 "髋部在落脚换重时略降，在摆动脚经过支撑脚旁时略升。"
                 "手臂由肩部带动，在腰线以下小幅前后摆动。右脚前迈时左手向前，下一步左右交换。")
         return body + (walk_direction_detail(direction, whale=whale) if include_detail else "")
+    if action == "run":
+        body = ("上身略向前倾。左脚在髋下落地，膝盖弯曲承重，再蹬地伸展；"
+                "右膝向前提起，两脚短暂腾空，随后右脚落地承重，左右交换。"
+                "左腿前送时右肘向前，双手沿身体两侧交替经过腰际。重心随落地稍降，随蹬地升起，连续跑完左右两步。")
+        return body + (run_direction_detail(direction) if include_detail else "")
     if action == "idle-breathe":
         body = "双脚踏实，脚跟保持原位。膝盖放松，重心在双脚之间微移，躯干、肩和头随呼吸整体轻轻起伏，衣摆滞后一拍回落。"
         return body if direction in ("N", "NE", "NW") else body + "面部沿用参考图表情，在呼气时自然眨一次眼。"
@@ -119,6 +134,8 @@ def motion_parts(action, direction, *, layers=(), whale=False, default_direction
         origins["summary"] = origins["detailed_description"]
     if action == "walk":
         defaults[DIRECTION_DETAIL] = walk_direction_detail(direction, whale=whale) if default_direction_detail else ""
+    elif action == "run":
+        defaults[DIRECTION_DETAIL] = run_direction_detail(direction) if default_direction_detail else ""
     return {key: {"text": supplied.get(key, value), "source": origins.get(key, "default")}
             for key, value in defaults.items()}
 

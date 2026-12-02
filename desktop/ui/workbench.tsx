@@ -1,3 +1,4 @@
+import {isDirectionalMotion} from './types';
 import {useState} from 'react';
 import {ArrowDownRightIcon, FilmIcon, ImagesIcon, ListChecksIcon, LockKeyholeIcon, PlusIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
@@ -24,7 +25,7 @@ function AddMotion({templates,disabled,offerWalk,add}:{
   templates:ActionTemplate[];disabled:boolean;offerWalk:boolean;add:(kind:Motion,template?:ActionTemplate)=>void;
 }) {
   const {t,locale}=useI18n();
-  const offered:readonly Motion[]=offerWalk?['walk',...independentMotions]:independentMotions;
+  const offered:readonly Motion[]=offerWalk?['walk','run',...independentMotions]:['run',...independentMotions];
   return <Dialog>
     <DialogTrigger asChild><Button variant="outline" size="sm" disabled={disabled}><PlusIcon/>{t('action.new')}</Button></DialogTrigger>
     <EditorDialog title={t('action.new')} description={t('motionCard.addHelp')}>
@@ -74,13 +75,16 @@ export function Workbench({project,state,workspace,update,queue,run,busy,dark,ta
     const preferred=template?.direction??direction;
     const node:ActionNode=copy?{...copy,id:uid(),name:t('action.copyName',{name:copy.name}).slice(0,80)}:
       {id:uid(),name:template?.name[locale]??t(`motion.${kind}`),
-        directions:kind==='walk'?readyDirections:[readyDirections.includes(preferred)?preferred:readyDirections[0]],
+        directions:isDirectionalMotion(kind)?readyDirections:[readyDirections.includes(preferred)?preferred:readyDirections[0]],
         common:{...defaults,...template?.settings,action:kind},loop:template?.loop??true,use_identity:true,
-        prompt_profile:project.preset==='deepseek'?'whale-girl':null,
+        prompt_profile:kind!=='run'&&project.preset==='deepseek'?'whale-girl':null,
         view_id:'',prompt_layer:template?.prompt_layer??{},overrides:{}};
-    update(current=>({...current,action_nodes:[...current.action_nodes,node],
-      canvas_draft:copy&&current.canvas_draft.recipes[copy.id]?{...current.canvas_draft,
-        recipes:{...current.canvas_draft.recipes,[node.id]:current.canvas_draft.recipes[copy.id]}}:current.canvas_draft}));
+    update(current=>{
+      const canvas=current.canvas_draft;
+      const recipe=copy?canvas.recipes[copy.id]:kind==='run'?{edge:'0.08'}:undefined;
+      return {...current,action_nodes:[...current.action_nodes,node],
+        canvas_draft:recipe?{...canvas,recipes:{...canvas.recipes,[node.id]:recipe}}:canvas};
+    });
     jump(node.id);
   };
   const removeAction=(id:string)=>update(current=>{
@@ -97,13 +101,13 @@ export function Workbench({project,state,workspace,update,queue,run,busy,dark,ta
     const recipe=await run('h3.recipe',input) as EditableRecipe|undefined;
     if(!recipe)return;
     const {direction,view_id,prompt:_,prompt_mode:__,...common}=recipe.draft;
-    const walking=common.action==='walk';
+    const directional=isDirectionalMotion(common.action);
     const delta={view_id:view_id||undefined,prompt_layer:recipe.direction_detail?{direction_detail:recipe.direction_detail}:undefined};
     const node:ActionNode={id:uid(),name:recipe.name,directions:[direction],common,loop:recipe.loop,
-      use_identity:!!common.identity_id,view_id:walking?'':view_id,
+      use_identity:!!common.identity_id,view_id:directional?'':view_id,
       prompt_layer:recipe.prompt_layer,legacy_prompt:recipe.legacy_prompt||undefined,legacy_full_body:recipe.legacy_full_body||undefined,
       prompt_profile:recipe.prompt_profile,
-      overrides:walking?{[direction]:delta}:{}};
+      overrides:directional?{[direction]:delta}:{}};
     update(current=>({...current,action_nodes:[...current.action_nodes,node]}));
     if(recipe.omitted_guides)onGuides(recipe.omitted_guides);
     jump(node.id);

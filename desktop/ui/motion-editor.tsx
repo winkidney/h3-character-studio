@@ -1,3 +1,4 @@
+import {isDirectionalMotion} from './types';
 import {useState} from 'react';
 import {CopyIcon, FileTextIcon, ImagePlusIcon, SlidersHorizontalIcon, Trash2Icon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
@@ -25,11 +26,11 @@ export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project
   const [direction,onDirection]=useState<Direction>();
   const [batchChoice,setBatch]=useState<boolean>();
   const {common}=node;
-  const walking=common.action==='walk';
+  const directional=isDirectionalMotion(common.action);
   const chosen=selectedDirections(node,project);
   const focused=direction&&chosen.includes(direction)?direction:chosen.find(d=>project.masters[d])??chosen[0]??'S';
   const batch=batchChoice??chosen.every(d=>!!project.masters[d]);
-  const launchDirections=walking&&batch?chosen:[focused];
+  const launchDirections=directional&&batch?chosen:[focused];
   const issue=actionIssue(node,project,state.h3_options,global,launchDirections);
   const usable=state.models.ready&&state.pack.ready&&!state.native_active;
   const launch=(process:boolean)=>onQueue({id:node.id,directions:launchDirections,process});
@@ -39,10 +40,10 @@ export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project
   const oneView=directions.filter(d=>d===focused||project.masters[d]);
   return <div className="motion-editor">
     <div className="inline spread motion-card-meta">
-      <span className="editor-tag">{t(walking?'motionCard.walk':'motionCard.single')}</span>
+      <span className="editor-tag">{t(directional?'motionCard.directional':'motionCard.single')}</span>
       <small className="mono">{common.frames} {t('motionCard.frames')} · {common.steps} {t('motionCard.steps')}</small>
     </div>
-    {walking?<div className={chosen.length>1?'motion-grid launch-scope':undefined}>
+    {directional?<div className={chosen.length>1?'motion-grid launch-scope':undefined}>
       <Field label={t('action.editDirection')}><NativeSelect value={focused} onChange={e=>onDirection(e.target.value as Direction)}>
         {(chosen.length?chosen:[focused]).map(directionOption)}
       </NativeSelect></Field>
@@ -79,16 +80,16 @@ function MotionSettings({node,focused,chosen,selectDirection,onChange,onDuplicat
 }) {
   const {t}=useI18n();
   const {common}=node;
-  const walking=common.action==='walk';
-  const override=walking?node.overrides[focused]??{}:{};
-  const viewId=walking?override.view_id??'':node.view_id;
+  const directional=isDirectionalMotion(common.action);
+  const override=directional?node.overrides[focused]??{}:{};
+  const viewId=directional?override.view_id??'':node.view_id;
   const selectedView=project.images.find(i=>i.id===viewId)??directionImage(project,focused);
   const identity=(node.use_identity&&project.images.find(i=>i.id===(common.identity_id||project.identity)))||undefined;
   const originals=project.images.filter(i=>i.provenance.provider!=='approved-master');
   const set=<K extends keyof MotionCommon>(key:K,value:MotionCommon[K])=>
     onChange(row=>({...row,common:{...row.common,[key]:value}}));
   const putOverride=(edit:DirectionOverride)=>onChange(row=>({...row,overrides:{...row.overrides,[focused]:{...row.overrides[focused],...edit}}}));
-  const setView=(id:string)=>walking?putOverride({view_id:id||undefined}):onChange(row=>({...row,view_id:id}));
+  const setView=(id:string)=>directional?putOverride({view_id:id||undefined}):onChange(row=>({...row,view_id:id}));
   const upload=async()=>{
     const [path]=await window.studio.choose('png');
     if(path){
@@ -110,7 +111,7 @@ function MotionSettings({node,focused,chosen,selectDirection,onChange,onDuplicat
   </Field>;
   return <div className="editor-settings">
     <Field label={t('action.name')}><Input maxLength={80} value={node.name} onChange={e=>onChange(row=>({...row,name:e.target.value}))}/></Field>
-    {walking&&<section className="editor-section">
+    {directional&&<section className="editor-section">
       <div className="inline spread wrap"><h3>{t('inputs.directions')}</h3><Button variant="ghost" size="sm"
         onClick={()=>onChange(row=>({...row,directions:[...directions]}))}>{t('action.allDirections')}</Button></div>
       <div className="motion-directions">{directions.map(d=><Button key={d} size="sm" variant="outline" aria-pressed={chosen.includes(d)}
@@ -123,7 +124,7 @@ function MotionSettings({node,focused,chosen,selectDirection,onChange,onDuplicat
     </section>}
     <section className="editor-section">
       <div className="inline spread wrap"><h3>{t('inputs.references')}</h3>
-        {walking&&chosen.length>1?<NativeSelect aria-label={t('action.editDirection')} value={focused}
+        {directional&&chosen.length>1?<NativeSelect aria-label={t('action.editDirection')} value={focused}
           onChange={e=>selectDirection(e.target.value as Direction)}>
           {chosen.map(d=><option key={d} value={d}>{d} · {t(`direction.${d}`)}</option>)}
         </NativeSelect>:<span className="editor-tag">{focused} · {t(`direction.${focused}`)}</span>}
@@ -161,7 +162,7 @@ function MotionSettings({node,focused,chosen,selectDirection,onChange,onDuplicat
         {range('width','h3.width',state.h3_options.canvas)}{range('height','h3.height',state.h3_options.canvas)}
         {numeric('steps','h3.steps',1,100)}{numeric('fps','h3.outputFps',1,60,'any')}
         <Field label={t('h3.seed')}><Input inputMode="numeric" value={common.seed} onChange={e=>set('seed',e.target.value)}/></Field>
-        {walking&&<Field label={t('action.overrideSeed')+' · '+focused}><Input inputMode="numeric" value={override.seed??''}
+        {directional&&<Field label={t('action.overrideSeed')+' · '+focused}><Input inputMode="numeric" value={override.seed??''}
           placeholder={common.seed} onChange={e=>putOverride({seed:e.target.value||undefined})}/></Field>}
       </div>
       <Field label={t('h3.background')}><Input value={common.background} onChange={e=>set('background',e.target.value)}/></Field>

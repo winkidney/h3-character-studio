@@ -1,3 +1,4 @@
+import {isDirectionalMotion} from './types';
 import {useEffect,useState,type ReactElement} from 'react';
 import {CopyIcon, RotateCcwIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
@@ -110,7 +111,7 @@ function PromptEditor({project,global,actions,node,direction,onGlobal,onNode,onI
   }}>
     <div className="editor-toolbar">
       <div className="inline wrap">
-        {node?.common.action==='walk'?(['action','direction'] as const).map(key=>
+        {isDirectionalMotion(node?.common.action)?(['action','direction'] as const).map(key=>
           <Button key={key} size="sm" variant={scope===key?'secondary':'outline'} aria-pressed={scope===key}
             disabled={invalid} onClick={()=>pickScope(key)}>{t(`prompt.scope.${key}`)}</Button>):
           <span className="eyebrow">{t(`prompt.scope.${scope}`)}</span>}
@@ -120,7 +121,7 @@ function PromptEditor({project,global,actions,node,direction,onGlobal,onNode,onI
           onChange={e=>{setPreviewId(e.target.value);setDirection(undefined);setCopied(undefined);}}>
           {actions.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}
         </NativeSelect></Field>}
-        {target?.common.action==='walk'&&choices.length>1?<Field label={t('prompt.previewDirection')}>
+        {isDirectionalMotion(target?.common.action)&&choices.length>1?<Field label={t('prompt.previewDirection')}>
           <NativeSelect disabled={invalid} value={focused} onChange={e=>{
             setDirection(e.target.value as Direction);setBuffer(undefined);setDiscard(false);setCopied(undefined);
           }}>{choices.map(d=><option key={d} value={d}>{d} · {t(`direction.${d}`)}</option>)}</NativeSelect>

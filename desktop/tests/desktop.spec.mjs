@@ -236,6 +236,15 @@ test('three bundled presets, Mini rails, direction overrides and saved card layo
       expect(snapshot.action_nodes[0].directions).toHaveLength(8);
       expect(snapshot.action_nodes[1].directions).toEqual([id==='moon'?'SW':'S']);
     }
+    await page.locator('.flow-tools').getByRole('button',{name:'Add motion',exact:true}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'Run',exact:true}).click();
+    await page.keyboard.press('Control+s');
+    const runningNode=async()=>(await state(page)).project.action_nodes.find(node=>node.common.action==='run');
+    await expect.poll(runningNode).toMatchObject({name:'Run',common:{steps:40,frames:56,seed:'41'},prompt_layer:{},overrides:{}});
+    const running=await runningNode();
+    expect(running.directions).toHaveLength(8);
+    expect((await state(page)).project.canvas_draft.recipes[running.id].edge).toBe('0.08');
+    await jump(page,'design');
     const design=card(page,'design');
     await expect(design.getByRole('button',{name:'View full design sheet'})).toBeVisible();
     await design.getByRole('button',{name:'View full design sheet'}).click();
@@ -277,7 +286,7 @@ test('three bundled presets, Mini rails, direction overrides and saved card layo
     await closeEditor(settings);
     await copy.getByRole('button',{name:'Prompt',exact:true}).click();
     const prompt=page.getByRole('dialog');
-    await prompt.getByRole('button',{name:'Walking direction override'}).click();
+    await prompt.getByRole('button',{name:'Direction override'}).click();
     await prompt.getByLabel('Direction detail',{exact:true}).fill('背对镜头，自然迈步。');
     await closeEditor(prompt);
     await page.keyboard.press('Control+s');
@@ -376,7 +385,7 @@ test('prompt layers stay synchronized without moving the canvas or leaking into 
       await expect(raw).toHaveValue(/步声轻/);
     }
     await dialog.getByRole('button',{name:'Parts',exact:true}).click();
-    await dialog.getByRole('button',{name:'Walking direction override'}).click();
+    await dialog.getByRole('button',{name:'Direction override'}).click();
     await dialog.getByLabel('Direction to preview').selectOption('N');
     await dialog.getByLabel('Direction detail',{exact:true}).fill(northDetail);
     await dialog.locator('summary').filter({hasText:'Prompt sent to H3'}).click();
@@ -406,7 +415,7 @@ test('prompt layers stay synchronized without moving the canvas or leaking into 
     await expect(independent.getByLabel('Generation scope')).toHaveCount(0);
     await independent.getByRole('button',{name:'Prompt',exact:true}).click();
     dialog=page.getByRole('dialog');
-    await expect(dialog.getByRole('button',{name:'Walking direction override'})).toHaveCount(0);
+    await expect(dialog.getByRole('button',{name:'Direction override'})).toHaveCount(0);
     await dialog.locator('summary').filter({hasText:'Prompt sent to H3'}).click();
     const single=dialog.getByLabel('Prompt sent to H3',{exact:true});
     await expect(single).toHaveValue(/始终保留靛蓝外套的描边/);

@@ -89,7 +89,7 @@ class Studio:
                 p.save_workspace({"action_migration_archive": archive,
                                   "action_nodes": [motion.node(p, row, editing=True) for row in saved]})
             return
-        labels = {"walk": "行走", "idle-breathe": "呼吸待机", "idle-look": "顾盼待机",
+        labels = {"walk": "行走", "run": "跑步", "idle-breathe": "呼吸待机", "idle-look": "顾盼待机",
                   "idle-tail": "摆尾待机", "dance": "短舞步"}
         nodes = []
         for row in p.get("branches") or [{"id": project.uid(), "action": "walk", "direction": None}]:
@@ -206,7 +206,7 @@ class Studio:
                         if kind not in runtime.ACTIONS or "recipe" not in clip:
                             continue
                         if kind not in by_action:
-                            name = {"walk": "行走", "idle-tail": "摆尾待机"}.get(kind, runtime.ACTIONS[kind]) if locale == "zh-CN" else runtime.ACTIONS[kind]
+                            name = {"walk": "行走", "run": "跑步", "idle-tail": "摆尾待机"}.get(kind, runtime.ACTIONS[kind]) if locale == "zh-CN" else runtime.ACTIONS[kind]
                             by_action[kind] = dict(id=project.uid(), name=name, directions=[], common={"action": kind}, use_identity=False)
                         if clip["direction"] not in by_action[kind]["directions"]:
                             by_action[kind]["directions"].append(clip["direction"])

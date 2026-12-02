@@ -8,6 +8,7 @@ from .aw import chroma
 from .install import read_json
 from .messages import Notice
 
+DIRECTIONAL_ACTIONS = ("walk", "run")
 MAX_LAYER = 16000
 MAX_LEGACY = 65536
 
@@ -141,9 +142,9 @@ def node(p, data, *, editing=False):
         raise ValueError("Select one or more distinct directions")
     masters = p.get("masters")
     source_common = data["common"]
-    walking = source_common.get("action") == "walk"
+    directional = source_common.get("action") in DIRECTIONAL_ACTIONS
     legacy = "prompt_layer" not in data
-    if not walking and len(directions) > 1:
+    if not directional and len(directions) > 1:
         if not legacy:
             raise ValueError("An independent motion has one reference direction")
         valid = [d for d in directions if d in masters]
@@ -172,24 +173,24 @@ def node(p, data, *, editing=False):
     for direction, override in overrides.items():
         if not isinstance(override, dict) or set(override) - {"prompt", "prompt_layer", "legacy_prompt", "legacy_full_body", "seed", "view_id"}:
             raise ValueError("Invalid direction override")
-        if not walking and not legacy:
+        if not directional and not legacy:
             raise ValueError("Independent motions do not have direction overrides")
         read = editable_draft if editing or direction not in directions else draft
         value = read({**common, "direction": direction, **override})
         if value["view_id"]:
             checked_reference(p, value["view_id"])
-        layer, raw, full = authored_layer(override, value["prompt"], source_common.get("prompt_mode", "studio"), direction=walking)
+        layer, raw, full = authored_layer(override, value["prompt"], source_common.get("prompt_mode", "studio"), direction=directional)
         fields = {key: value[key] for key in ("seed", "view_id") if key in override}
         if layer:
             fields["prompt_layer"] = layer
         if raw:
             fields["legacy_prompt"] = raw
-        if walking and full:
+        if directional and full:
             fields["legacy_full_body"] = True
         if fields:
             cleaned[direction] = fields
     view_id = data.get("view_id", "")
-    if not walking and legacy:
+    if not directional and legacy:
         selected = cleaned.get(directions[0], {}) if directions else {}
         shared_layer = {**shared_layer, **selected.get("prompt_layer", {})}
         archived = selected.get("legacy_prompt", archived)
@@ -197,7 +198,7 @@ def node(p, data, *, editing=False):
         if "seed" in selected:
             common["seed"] = selected["seed"]
         cleaned = {}
-    if not isinstance(view_id, str) or (walking and view_id):
+    if not isinstance(view_id, str) or (directional and view_id):
         raise ValueError("Invalid independent motion reference")
     if view_id:
         checked_reference(p, view_id)
@@ -209,14 +210,14 @@ def node(p, data, *, editing=False):
                   view_id=view_id, prompt_layer=prompt_layer(shared_layer))
     if archived:
         result["legacy_prompt"] = archived
-    if walking and whole:
+    if directional and whole:
         result["legacy_full_body"] = True
     return result
 
 
 def prompt_context(action, direction, global_layer):
     common = action["common"]
-    override = action["overrides"].get(direction, {}) if common["action"] == "walk" else {}
+    override = action["overrides"].get(direction, {}) if common["action"] in DIRECTIONAL_ACTIONS else {}
     delta = override.get("prompt_layer", {})
     layers = (("global", global_layer), ("action", action["prompt_layer"]), ("direction", delta))
     whole = (override if delta.get("detailed_description") else action).get("legacy_full_body", False)
@@ -297,7 +298,7 @@ def compile_node(p, action, *, pixel_options=None, global_layer=None):
     bounds = {}
     for direction, id in p.get("masters").items():
         master = p.artifact(id, "image")
-        override_id = (action["overrides"].get(direction, {}).get("view_id") if common["action"] == "walk"
+        override_id = (action["overrides"].get(direction, {}).get("view_id") if common["action"] in DIRECTIONAL_ACTIONS
                        else action["view_id"] if direction in action["directions"] else "")
         view = checked_reference(p, override_id or master["provenance"].get("source")) or master
         path = core.contained(p.root, view["path"])
@@ -357,7 +358,7 @@ def from_take(p, spec, *, attempt=None):
     whole = spec.get("legacy_full_body", False)
     if "prompt_fields" not in spec and spec.get("prompt_mode", "studio") == "studio" and spec["prompt"].strip():
         authored["detailed_description"] = spec["prompt"].strip()
-        whole = action == "walk"
+        whole = action in DIRECTIONAL_ACTIONS
     project_layer = p.get("global_prompt")
     inherited = {key for key, value in authored.items() if project_layer.get(key) == value
                  and not (whole and key == "detailed_description")}
