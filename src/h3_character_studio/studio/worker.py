@@ -20,7 +20,8 @@ from .messages import Notice, Progress
 from .process_tree import OwnedTree
 
 
-BACKGROUND_READS = {"state", "asset.path", "preset.asset", "project.position", "pixels.edge_failure", "h3.details", "queue.history"}
+BACKGROUND_READS = {"state", "asset.path", "preset.asset", "project.position", "pixels.edge_failure", "h3.details",
+                    "h3.previewPrompt", "queue.history"}
 
 
 class Studio:
@@ -77,18 +78,26 @@ class Studio:
 
     @staticmethod
     def initialize_actions(p, locale):
-        if p.get("action_nodes") is not None:
+        saved = p.get("action_nodes")
+        if saved is not None:
+            legacy = [row for row in saved if "prompt_layer" not in row]
+            if legacy:
+                archive = p.get("action_migration_archive")
+                # Keep old direction assignments and alternate inputs for
+                # recovery without exposing them as active independent cards.
+                archive.update((row["id"], row) for row in legacy)
+                p.save_workspace({"action_migration_archive": archive,
+                                  "action_nodes": [motion.node(p, row, editing=True) for row in saved]})
             return
         labels = {"walk": "行走", "idle-breathe": "呼吸待机", "idle-look": "顾盼待机",
                   "idle-tail": "摆尾待机", "dance": "短舞步"}
         nodes = []
-        for row in p.get("branches") or [{"id": project.uid(), "action": action, "direction": "S"}
-                                         for action in ("walk", "idle-breathe")]:
+        for row in p.get("branches") or [{"id": project.uid(), "action": "walk", "direction": None}]:
             kind, direction = row["action"], row["direction"]
             name = labels.get(kind, "自定义动作") if locale == "zh-CN" else runtime.ACTIONS[kind]
             overrides = {direction: {"view_id": row["view_id"]}} if row.get("view_id") else {}
             nodes.append(motion.node(p, dict(id=row["id"], name=name, common=row,
-                                             directions=[direction], overrides=overrides)))
+                                             directions=[direction] if direction else [], overrides=overrides), editing=True))
         p.set("action_nodes", nodes)
 
     def new_preset(self, root, key, locale):
@@ -131,6 +140,7 @@ class Studio:
         if not isinstance(pixel, dict) or len(json.dumps(pixel)) > 256 * 1024:
             raise ValueError("Invalid pixel workspace draft")
         return {"name": name.strip(), "action_nodes": actions, "pixel_draft": pixel,
+                "global_prompt": motion.prompt_layer(args.get("global_prompt", p.get("global_prompt"))),
                 "canvas_draft": canvas.workspace(p, args.get("canvas_draft", p.get("canvas_draft")), actions)}
 
     def queue_nodes(self, p, args):
@@ -156,7 +166,7 @@ class Studio:
                                         "common": {**row["common"], "auto_pixels": process}})
             recipe = workspace["canvas_draft"]["recipes"].get(row["id"], {})
             options = pixels.options_from_draft("toonout", recipe, loop=row["loop"]) if process else None
-            takes.extend(motion.compile_node(p, validated, pixel_options=options))
+            takes.extend(motion.compile_node(p, validated, pixel_options=options, global_layer=workspace["global_prompt"]))
         if len(takes) > 32:
             raise ValueError("Generate at most 32 clips at once")
         self.runtime.layout()
@@ -278,6 +288,7 @@ class Studio:
                 job["progress"] = progress[1].message()
         return dict(project=snapshot, recent=self.recent,
                     presets=self.presets.choices(), directions=runtime.DIRECTIONS,
+                    action_templates=self.presets.action_templates(),
                     actions=runtime.ACTIONS,
                     h3_options=dict(defaults=motion.draft(dict(action="walk", direction="S")),
                                     canvas=runtime.CANVAS_SIZES, frames=runtime.FRAME_COUNTS,
@@ -387,6 +398,9 @@ class Studio:
             p.save_workspace(self.workspace(p, args))
         elif method == "h3.enqueueNodes":
             return self.queue_nodes(p, args)
+        elif method == "h3.previewPrompt":
+            return motion.preview_node(p, args["action"], args["direction"],
+                                       motion.prompt_layer(args.get("global_prompt", p.get("global_prompt"))))
         elif method == "project.template":
             choices = [*project.built_in_templates(args.get("locale")), *p.get("saved_templates")]
             template = next((t for t in choices if t["id"] == args["id"]), None)
@@ -856,9 +870,10 @@ def main():
     legacy_confirmed = False
     try:
         for line in sys.stdin:
-            if len(line) > 4 * 1024**2:
-                raise ValueError("Studio request is too large")
             message = json.loads(line)
+            if len(line) > 4 * 1024**2:
+                reply(message, error="Studio request is too large", notice={"key": "error.requestTooLarge"})
+                continue
             method = message["method"]
             if method == "shutdown.commit":
                 legacy_confirmed = message.get("confirmed") is True

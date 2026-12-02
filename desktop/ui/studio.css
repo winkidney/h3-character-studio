@@ -250,9 +250,6 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .reference-compass .compass-design img {height:40px}
 .reference-summary {gap:3px}
 .reference-summary small {font-family:var(--font-mono)}
-.motion-section {min-width:0; border:1px solid var(--border); border-radius:6px; padding:6px}
-.motion-section h3 {margin:0;font-size:.87rem;font-weight:630}
-.motion-section [data-slot=button] {min-height:1.85rem}
 .motion-directions {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin-top:4px}
 .motion-directions button {justify-content:center;gap:2px;padding:3px!important;font-family:var(--font-mono)}
 .missing-dot {font-weight:bold;color:var(--alert-ink)}
@@ -260,7 +257,6 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .motion-grid .inspector-field {margin:2px 0}
 .launch-scope .inspector-field {align-content:end}
 .launch-scope label {font-size:.73rem}
-.motion-prompt {resize:vertical; min-height:48px; overflow-wrap:anywhere}
 .motion-references {display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0 0}
 .motion-ref-header {display:grid; grid-template-columns:30px minmax(0,1fr); gap:5px; align-items:center}
 .motion-ref-meta {min-width:0}
@@ -272,9 +268,7 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .motion-colors {display:flex;flex-wrap:wrap;gap:4px;margin:5px 0}
 .motion-launch>button {flex:1}
 .duration-readout {border:1px solid var(--border);border-radius:5px;color:var(--muted-ink);padding:7px 8px}
-.raw-choice,.version-tuning {display:grid; gap:6px; min-width:0}
-.version-tuning {border-top:1px solid var(--border);padding-top:6px}
-.version-tuning .eyebrow {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.raw-choice {display:grid; gap:6px; min-width:0}
 .clip-strip {display:flex;gap:7px;align-items:center;min-width:0;padding:6px;border:1px solid var(--border);border-radius:6px;background:var(--quiet)}
 .clip-thumb {display:grid;place-items:center;width:48px;height:48px;border-radius:3px;overflow:hidden;flex:none}
 .clip-thumb img {width:100%;height:100%;object-fit:contain;image-rendering:pixelated}
@@ -290,6 +284,57 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .preset-dialog {width:min(780px,90vw);max-width:none;max-height:90vh;overflow:auto}
 .preset-dialog .preset-art {height:clamp(90px,21vh,180px)}
 .recent-dialog {width:min(520px,85vw);max-width:none}
+.card-edit-actions {border-top:1px solid var(--border);padding-top:5px}
+.motion-card-meta small {white-space:nowrap}
+.editor-tag {display:inline-flex;align-items:center;max-width:100%;white-space:nowrap;
+  padding:2px 6px;border:1px solid var(--border);border-radius:5px;
+  background:var(--quiet);color:var(--muted-ink);font-size:.75rem;font-weight:550;line-height:1.35}
+.editor-dialog {width:min(640px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 36px);
+  grid-template-rows:auto minmax(0,1fr);gap:12px;padding:16px;border:1px solid var(--border);box-shadow:none}
+.editor-dialog.wide-editor {width:min(890px,calc(100vw - 32px))}
+.editor-dialog [data-slot=dialog-header] {padding-right:28px;text-align:left}
+.editor-body {min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:1px 3px 1px 1px}
+.editor-body :is(input,textarea,[data-slot=native-select-wrapper]) {min-width:0;max-width:100%}
+.editor-body .inspector-field [data-slot=native-select-wrapper] {width:100%}
+.editor-body :is(.editor-toolbar,.editor-section)>[data-slot=native-select-wrapper] {max-width:14rem}
+.editor-settings,.editor-section,.prompt-workspace,.prompt-raw,.prompt-part,.archived-prompt {display:grid;min-width:0;gap:8px}
+.editor-settings>.inspector-field,.editor-section>.inspector-field,.editor-toolbar .inspector-field,.prompt-part .inspector-field {margin:0}
+.editor-section,.archived-prompt,.prompt-submission,.prompt-surface {border:1px solid var(--border);border-radius:7px;padding:10px}
+.editor-section h3 {margin:0;font-size:.9rem;font-weight:660}
+.editor-section details {padding:5px 8px;border-radius:6px;background:var(--quiet)}
+.editor-section :is(details,.prompt-submission)[open] summary,.prompt-submission[open] summary {margin-bottom:7px}
+.editor-section details summary {cursor:pointer}
+.editor-body small {overflow-wrap:anywhere}
+.editor-body .motion-grid {gap:6px 12px}
+.editor-body .motion-references {margin:0}
+.editor-body .motion-ref-meta small {color:var(--muted-ink)}
+.editor-body .motion-directions {grid-template-columns:repeat(8,minmax(0,1fr));margin:0}
+.motion-template-list {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.motion-template-list button {justify-content:space-between;text-align:left;white-space:normal;height:auto;min-height:38px}
+.editor-toolbar {display:flex;align-items:end;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.prompt-context {justify-content:flex-end}
+.prompt-context .inspector-field {max-width:min(15rem,100%)}
+.prompt-context select {text-overflow:ellipsis}
+.prompt-surface {display:grid;gap:10px}
+.prompt-parts {display:grid;grid-template-columns:minmax(135px,200px) minmax(0,1fr);gap:12px}
+.prompt-part-list {display:flex;flex-direction:column;gap:4px}
+.prompt-part-list button {justify-content:space-between;text-align:left;white-space:normal;height:auto;min-height:32px}
+.prompt-part-list button[aria-pressed=true] {background:var(--selected);color:var(--accent-ink)}
+.part-edited {width:6px;height:6px;border-radius:100%;background:currentColor;flex:none}
+.prompt-part code {color:var(--muted-ink);font-size:.79rem;overflow-wrap:anywhere}
+.editor-body :is(.prompt-input,.prompt-submission textarea,.archived-prompt textarea) {field-sizing:fixed;resize:vertical;overflow:auto}
+.prompt-input {min-height:7rem;overflow-wrap:anywhere}
+.prompt-effective {min-height:2.2rem;max-height:8rem;overflow:auto;background:var(--quiet);border-radius:5px;padding:7px 8px;
+  color:var(--muted-ink);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45;font-size:.88rem}
+.prompt-submission summary {cursor:pointer}
+.prompt-submission summary .editor-tag {margin-left:7px}
+.prompt-submission textarea {margin-bottom:6px}
+.archived-prompt {background:var(--alert-fill);color:var(--alert-ink)}
+@media(max-width:640px) {
+  .prompt-parts {grid-template-columns:1fr}
+  .prompt-part-list {display:flex;flex-direction:row;flex-wrap:wrap}
+  .editor-body .motion-directions {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
 .export-sizes {display:flex;gap:12px;flex-wrap:wrap}
 .export-list {display:grid;max-height:212px;overflow:auto;scrollbar-width:thin}
 .export-row {padding:5px 2px;align-items:flex-start!important;border-bottom:1px solid var(--border);min-width:0}

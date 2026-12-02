@@ -1,5 +1,5 @@
 import {useEffect, useRef, type ReactNode} from 'react';
-import {FilmIcon, ImagesIcon, LocateFixedIcon, LockKeyholeIcon, PackageIcon, PlusIcon, ScissorsIcon} from 'lucide-react';
+import {FilmIcon, ImagesIcon, LocateFixedIcon, LockKeyholeIcon, PackageIcon, ScissorsIcon} from 'lucide-react';
 import {Background, Controls, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow,
   type Edge, type Node, type NodeProps, type XYPosition} from '@xyflow/react';
 import {Button} from '@/components/ui/button';
@@ -48,9 +48,9 @@ function asEdges(links:CardLink[]):Edge[] {
 }
 
 type CanvasProps={cards:CardSpec[];links:CardLink[];focus?:CardFocus;move:(id:string,position:XYPosition)=>void;
-  dark:boolean;add:()=>void;canAdd:boolean;onImport:()=>void};
+  dark:boolean;add:ReactNode;onImport:()=>void};
 
-function Flow({cards,links,focus,move,dark,add,canAdd,onImport}:CanvasProps) {
+function Flow({cards,links,focus,move,dark,add,onImport}:CanvasProps) {
   const {t}=useI18n();
   const container=useRef<HTMLDivElement>(null);
   const {getNode,setViewport}=useReactFlow<CardNode,Edge>();
@@ -84,7 +84,7 @@ function Flow({cards,links,focus,move,dark,add,canAdd,onImport}:CanvasProps) {
     <div className="flow-toolbar">
       <div className="flow-caption"><i/><span className="eyebrow">{t('canvas.title')}</span></div>
       <div className="inline flow-tools">
-        <Button variant="outline" size="sm" disabled={!canAdd} onClick={add}><PlusIcon/>{t('action.new')}</Button>
+        {add}
         <Button variant="outline" size="sm" onClick={onImport}><FilmIcon/>{t('pixel.import')}</Button>
         <div className="flow-locate"><LocateFixedIcon size={14}/><NativeSelect value="" size="sm" aria-label={t('board.jump')}
           onChange={e=>{if(e.target.value)center(e.target.value);}}>

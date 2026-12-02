@@ -8,7 +8,7 @@ const { preferences } = require('./preferences.cjs');
 
 const ops = new Set([
   'state', 'project.open', 'project.new', 'project.sample', 'project.save', 'project.position',
-  'image.import', 'image.identity', 'image.master', 'h3.enqueueNodes', 'h3.recipe', 'h3.details', 'source.import',
+  'image.import', 'image.identity', 'image.master', 'h3.enqueueNodes', 'h3.recipe', 'h3.details', 'h3.previewPrompt', 'source.import',
   'pixels.enqueue', 'pixels.edge_failure', 'sprites.export', 'queue.pause', 'queue.cancel', 'queue.retry', 'queue.history',
   'native.open', 'native.resume', 'models.register', 'models.download', 'pack.install',
 ]);
@@ -18,8 +18,12 @@ app.setName('H3 Character Studio');
 let win, worker, prefs, exitFlow;
 let readyToQuit = false;
 let pendingEdits = null;
+let invalidRaw = false;
 let next = 0;
 const pending = new Map();
+const maxRequest = 4 * 1024**2;
+const tooLarge = Symbol('oversized workspace');
+const wireRequest = (id, method, params) => JSON.stringify({id, method, params}) + '\n';
 
 class StudioError extends Error {
   constructor(key, detail, values) {
@@ -89,6 +93,8 @@ function call(method, params, controlTimeout = 0) {
   if (exitFlow && !controlTimeout) {
     return Promise.reject(new StudioError('exit.wait'));
   }
+  const request = wireRequest(id, method, params);
+  if (Buffer.byteLength(request) > maxRequest) return Promise.reject(new StudioError('error.requestTooLarge'));
   const timeout = controlTimeout || (/^(models\.|pack\.)/.test(method) ? 12 * 60 * 60 * 1000 : 1000 * 150);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -96,7 +102,7 @@ function call(method, params, controlTimeout = 0) {
       reject(new StudioError('error.timeout'));
     }, timeout);
     pending.set(id, {resolve, reject, timer});
-    worker.stdin.write(JSON.stringify({id, method, params}) + '\n');
+    worker.stdin.write(request);
   });
 }
 
@@ -144,10 +150,21 @@ async function stopWorker(unresponsive, confirmed) {
 function requestExit() {
   if (exitFlow) return;
   exitFlow = (async () => {
+    if (invalidRaw && win && !win.isDestroyed() && !win.webContents.isCrashed()) {
+      const {response} = await dialog.showMessageBox(win, {
+        type:'warning', title:'H3 Character Studio', message:prefs.text('prompt.exitInvalid'),
+        buttons:[prefs.text('prompt.keepEditing'), prefs.text('edit.discard')], defaultId:0, cancelId:0, noLink:true,
+      });
+      if (response !== 1) return;
+    }
     if (pendingEdits && win && !win.isDestroyed() && !win.webContents.isCrashed()) {
       const choice = await confirmEdits();
       if (choice === 'cancel') return;
       if (choice === 'save') {
+        if (pendingEdits === tooLarge) {
+          await dialog.showMessageBox(win, {type:'error', message:prefs.text('error.requestTooLarge')});
+          return;
+        }
         try {
           await call('project.save', pendingEdits, 10_000);
           pendingEdits = null;
@@ -240,8 +257,14 @@ function startApp() {
   });
   ipcMain.on('studio:pending-edits', (event, draft) => {
     if (!win || event.senderFrame !== win.webContents.mainFrame || event.sender !== win.webContents) return;
-    if (draft === null || (draft && typeof draft === 'object' && typeof draft.project === 'string' &&
-        JSON.stringify(draft).length < 2 * 1024**2)) pendingEdits = draft;
+    if (draft === null) pendingEdits = null;
+    else if (draft && typeof draft === 'object' && typeof draft.project === 'string') {
+      pendingEdits = Buffer.byteLength(wireRequest(Number.MAX_SAFE_INTEGER, 'project.save', draft)) > maxRequest ? tooLarge : draft;
+    }
+  });
+  ipcMain.on('studio:invalid-raw', (event, value) => {
+    if (!win || event.senderFrame !== win.webContents.mainFrame || event.sender !== win.webContents) return;
+    if (typeof value === 'boolean') invalidRaw = value;
   });
   ipcMain.handle('studio:preferences', (event, change) => {
     checkSender(event);

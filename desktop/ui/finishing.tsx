@@ -1,16 +1,17 @@
 import {useEffect, useState} from 'react';
-import {CheckIcon, DownloadIcon, FilmIcon, ImagesIcon} from 'lucide-react';
+import {CheckIcon, DownloadIcon, FilmIcon, ImagesIcon, SlidersHorizontalIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Checkbox} from '@/components/ui/checkbox';
-import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog';
+import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger} from '@/components/ui/dialog';
 import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {NativeSelect} from '@/components/ui/native-select';
 import {Textarea} from '@/components/ui/textarea';
 import {InlinePreview} from './clip-preview';
 import {Field} from './field';
+import {EditorDialog} from './editor-dialog';
 import {renderTitle, sourceTitle, versionDate} from './history';
-import {branchFor, pixelIssue} from './canvas-model';
+import {pixelIssue, takeGroup} from './canvas-model';
 import {translate, useI18n} from './i18n';
 import {directions, type ActionNode, type CanvasDraft, type DarkEdgeParameter, type Direction, type ExportSize, type Invoke,
   type PixelEdgeFailure, type PixelRecipe, type PixelSettings, type Project, type Source, type State} from './types';
@@ -57,9 +58,9 @@ function PixelFields({value,edit,state,mode,source}:{value:PixelSettings;edit:(c
   </>;
 }
 
-export function FinishingCard({project,state,branch,sources,bound,recipe,overrides,onRecipe,onVersion,onBind,onExport,
+export function FinishingCard({project,state,branch,actions,sources,bound,recipe,overrides,onRecipe,onVersion,onBind,onExport,
   onUseRecipe,run,busy,loop}:{
-  project:Project;state:State;branch:string;sources:Source[];bound?:Source;recipe:PixelRecipe;overrides:PixelSettings;
+  project:Project;state:State;branch:string;actions:ActionNode[];sources:Source[];bound?:Source;recipe:PixelRecipe;overrides:PixelSettings;
   onRecipe:(change:Partial<PixelRecipe>)=>void;onVersion:(change:Partial<PixelSettings>|null)=>void;
   onBind:(id:string)=>void;onExport:(id:string)=>void;onUseRecipe:(source:Source)=>void;
   run:Invoke;busy:boolean;loop:boolean;
@@ -69,7 +70,12 @@ export function FinishingCard({project,state,branch,sources,bound,recipe,overrid
   const [renderId,setRender]=useState('');
   const [failure,setFailure]=useState<{id:string;info:PixelEdgeFailure|null}>();
   const candidate=sources.find(s=>s.id===raw)??bound??sources[0];
-  const latest=new Set(sources.filter((source,i)=>sources.findIndex(s=>s.direction===source.direction)===i).map(s=>s.id));
+  const versions=new Map<string,string>();
+  for(const source of sources){
+    const key=takeGroup(source,actions);
+    if(!versions.has(key))versions.set(key,source.id);
+  }
+  const latest=new Set(versions.values());
   const mode=bound?.mode??sources[0]?.mode??'toonout';
   const latestJob=bound&&project.jobs.find(j=>j.kind==='pixels'&&j.source===bound.id);
   const sourceValue:PixelSettings={loop:bound?.provenance.loop??loop,...recipe,...overrides};
@@ -103,21 +109,33 @@ export function FinishingCard({project,state,branch,sources,bound,recipe,overrid
       </div>
       <InlinePreview project={project} picked={'source:'+candidate.id} player={branch+'/reference'}/>
     </div>:<div className="card-hint"><FilmIcon size={16}/><small>{t('board.waitForRaw')}</small></div>}
-    {bound?<div className="version-tuning">
-      <div className="eyebrow" title={sourceTitle(t,bound)}>{t('board.tuning',{version:sourceTitle(t,bound)})}</div>
-      <PixelFields key={bound.id} value={sourceValue} edit={onVersion} state={state} mode={mode} source={bound}/>
-      {Object.keys(overrides).length>0&&<Button variant="ghost" size="sm" onClick={()=>onVersion(null)}>{t('board.inheritRecipe')}</Button>}
-    </div>:<PixelFields value={{loop,...recipe}} edit={onRecipe} state={state} mode={mode}/>}
     {issue&&<small className="card-issue">{translate(t,issue)}</small>}
     {lastFailure&&<p className="card-issue">{t('pixel.edgeFailure',{frame:lastFailure.frame+1,x:lastFailure.x,y:lastFailure.y,
       error:lastFailure.fit_error.toFixed(5),limit:lastFailure.limit})}</p>}
-    <Button size="sm" disabled={!canRun} onClick={()=>bound&&void run('pixels.enqueue',{source:bound.id,recipe:sourceValue})}>
-      {t('pixel.render')}
-    </Button>
+    <div className="inline wrap">
+      <Button size="sm" disabled={!canRun} onClick={()=>bound&&void run('pixels.enqueue',{source:bound.id,recipe:sourceValue})}>
+        {t('pixel.render')}
+      </Button>
+      <Dialog>
+        <DialogTrigger asChild><Button size="sm" variant="ghost"><SlidersHorizontalIcon/>{t('editor.parameters')}</Button></DialogTrigger>
+        <EditorDialog title={t('editor.finishing')} description={t('editor.finishingHelp')}>
+          <div className="editor-settings">
+            {bound?<section className="editor-section">
+              <h3 title={sourceTitle(t,bound)}>{t('board.tuning',{version:sourceTitle(t,bound)})}</h3>
+              <PixelFields key={bound.id} value={sourceValue} edit={onVersion} state={state} mode={mode} source={bound}/>
+              {Object.keys(overrides).length>0&&<Button variant="ghost" size="sm" onClick={()=>onVersion(null)}>{t('board.inheritRecipe')}</Button>}
+            </section>:<section className="editor-section">
+              <h3>{t('board.actionRecipe')}</h3>
+              <PixelFields value={{loop,...recipe}} edit={onRecipe} state={state} mode={mode}/>
+            </section>}
+            {bound&&<details className="editor-section"><summary>{t('board.actionRecipe')}</summary>
+              <PixelFields value={{loop,...recipe}} edit={onRecipe} state={state} mode={sources.some(s=>s.mode==='toonout')?'toonout':mode}/>
+            </details>}
+          </div>
+        </EditorDialog>
+      </Dialog>
+    </div>
     {bound&&mode==='toonout'&&!state.pack.ready&&<small className="muted">{t('h3.setupRequired')}</small>}
-    {bound&&<details className="recipe-details"><summary>{t('board.actionRecipe')}</summary>
-      <PixelFields value={{loop,...recipe}} edit={onRecipe} state={state} mode={sources.some(s=>s.mode==='toonout')?'toonout':mode}/>
-    </details>}
     {render&&<>
       {renders.length>1&&<Field label={t('board.renderVersion')}><NativeSelect value={render.id} onChange={e=>setRender(e.target.value)}>
         {renders.map(r=><option key={r.id} value={r.id}>{renderTitle(t,project,r)} · {versionDate(locale,r.version)}</option>)}
@@ -132,7 +150,7 @@ export function FinishingCard({project,state,branch,sources,bound,recipe,overrid
 export function ExportCard({project,actions,draft,edit,run,busy}:{
   project:Project;actions:ActionNode[];draft:CanvasDraft;edit:(patch:Partial<CanvasDraft>)=>void;run:Invoke;busy:boolean;
 }) {
-  const {t}=useI18n();
+  const {t,locale}=useI18n();
   const selected=draft.export_ids, sizes=draft.export_sizes;
   const renders=project.renders.slice().sort((a,b)=>b.version.created-a.version.created||b.id.localeCompare(a.id));
   const latest=()=>{
@@ -140,26 +158,39 @@ export function ExportCard({project,actions,draft,edit,run,busy}:{
     const sourceById=new Map(project.sources.map(s=>[s.id,s]));
     edit({export_ids:renders.filter(r=>{
       const source=sourceById.get(r.source);
-      const key=(source?branchFor(source,actions):r.source)+'/'+r.direction;
+      const key=source?takeGroup(source,actions):r.source;
       if(keys.has(key))return false;
       keys.add(key);return true;
     }).map(r=>r.id)});
   };
   return <div className="export-editor">
-    <div className="export-sizes">{([128,256] as ExportSize[]).map(n=><Label key={n} className="toggle"><Checkbox checked={sizes.includes(n)}
-      onCheckedChange={value=>edit({export_sizes:value===true?[...sizes,n].sort((a,b)=>a-b):sizes.filter(s=>s!==n)})}/>{n} × {n}</Label>)}</div>
+    <div className="inline wrap">
+      {sizes.map(n=><span key={n} className="editor-tag mono">{n} × {n}</span>)}
+      {!sizes.length&&<small className="muted">{t('editor.noSizes')}</small>}
+    </div>
     {!renders.length?<div className="card-hint"><DownloadIcon size={16}/><small>{t('export.empty')}</small></div>:<>
-      <div className="inline"><Button size="sm" variant="ghost" onClick={latest}>{t('export.latest')}</Button>
+      <div className="inline wrap"><Button size="sm" variant="outline" onClick={latest}>{t('export.latest')}</Button>
         <Button size="sm" variant="ghost" onClick={()=>edit({export_ids:[]})}>{t('export.clear')}</Button></div>
-      <div className="export-list">{renders.map(r=><Label className="toggle export-row" key={r.id}>
-        <Checkbox checked={selected.includes(r.id)} onCheckedChange={value=>edit({export_ids:value===true?[...selected,r.id]:selected.filter(id=>id!==r.id)})}/>
-        <span title={renderTitle(t,project,r)}>{renderTitle(t,project,r)}</span>
-      </Label>)}</div>
     </>}
-    <Button size="sm" disabled={busy||!selected.length||!sizes.length} onClick={async()=>{
-      const [folder]=await window.studio.choose('folder');
-      if(folder)await run('sprites.export',{folder,ids:selected,sizes});
-    }}><DownloadIcon/>{t('export.selected')} · {selected.length}</Button>
+    <div className="inline wrap">
+      <Button size="sm" disabled={busy||!selected.length||!sizes.length} onClick={async()=>{
+        const [folder]=await window.studio.choose('folder');
+        if(folder)await run('sprites.export',{folder,ids:selected,sizes});
+      }}><DownloadIcon/>{t('export.selected')} · {selected.length}</Button>
+      <Dialog>
+        <DialogTrigger asChild><Button size="sm" variant="ghost"><SlidersHorizontalIcon/>{t('editor.parameters')}</Button></DialogTrigger>
+        <EditorDialog title={t('board.projectExport')} description={t('editor.exportHelp')}>
+          <div className="editor-settings">
+            <div className="export-sizes">{([128,256] as ExportSize[]).map(n=><Label key={n} className="toggle"><Checkbox checked={sizes.includes(n)}
+              onCheckedChange={value=>edit({export_sizes:value===true?[...sizes,n].sort((a,b)=>a-b):sizes.filter(s=>s!==n)})}/>{n} × {n}</Label>)}</div>
+            {renders.length>0&&<div className="export-list">{renders.map(r=><Label className="toggle export-row" key={r.id}>
+              <Checkbox checked={selected.includes(r.id)} onCheckedChange={value=>edit({export_ids:value===true?[...selected,r.id]:selected.filter(id=>id!==r.id)})}/>
+              <span>{renderTitle(t,project,r)} · {versionDate(locale,r.version)}</span>
+            </Label>)}</div>}
+          </div>
+        </EditorDialog>
+      </Dialog>
+    </div>
   </div>;
 }
 

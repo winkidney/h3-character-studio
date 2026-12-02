@@ -215,33 +215,6 @@
           },
           "action": "idle-breathe",
           "directions": [
-            "N",
-            "NE",
-            "E",
-            "SE",
-            "S",
-            "SW",
-            "W",
-            "NW"
-          ]
-        },
-        {
-          "name": {
-            "en": "Curious idle",
-            "zh-CN": "顾盼待机"
-          },
-          "action": "idle-look",
-          "directions": [
-            "S"
-          ]
-        },
-        {
-          "name": {
-            "en": "Short dance",
-            "zh-CN": "短舞步"
-          },
-          "action": "dance",
-          "directions": [
             "S"
           ]
         }
@@ -430,14 +403,7 @@
           },
           "action": "idle-tail",
           "directions": [
-            "N",
-            "NE",
-            "E",
-            "SE",
-            "S",
-            "SW",
-            "W",
-            "NW"
+            "S"
           ],
           "seed": "2110212820"
         },
@@ -448,23 +414,16 @@
           },
           "action": "custom",
           "directions": [
-            "SE",
-            "SW"
+            "SE"
           ],
           "fps": 12,
-          "prompt": "她先用左手拿出白瓷碗并端稳，右手握两根木筷。右手夹起白饭送入口中，腮部随咀嚼轻轻鼓起，露出满足的笑，尾鳍随后轻摆。吞咽后放低碗筷并收好，双手回到最初的空手站姿。",
-          "overrides": {
-            "SE": {
-              "seed": "2110212806",
-              "prompt": "右手持筷的动作靠近镜头。她先用左手拿出白瓷碗并端稳，右手握两根木筷。右手夹起白饭送入口中，腮部随咀嚼轻轻鼓起，露出满足的笑，尾鳍随后轻摆。吞咽后放低碗筷并收好，双手回到最初的空手站姿。"
-            },
-            "SW": {
-              "seed": "2110212807",
-              "prompt": "左手端碗的动作靠近镜头。她先用左手拿出白瓷碗并端稳，右手握两根木筷。右手夹起白饭送入口中，腮部随咀嚼轻轻鼓起，露出满足的笑，尾鳍随后轻摆。吞咽后放低碗筷并收好，双手回到最初的空手站姿。"
-            }
-          },
           "frames": 107,
-          "loop": false
+          "loop": false,
+          "prompt_layer": {
+            "detailed_description": "右手持筷的动作靠近镜头。她先用左手拿出白瓷碗并端稳，右手握两根木筷。右手夹起白饭送入口中，腮部随咀嚼轻轻鼓起，露出满足的笑，尾鳍随后轻摆。吞咽后放低碗筷并收好，双手回到最初的空手站姿。"
+          },
+          "seed": "2110212806",
+          "template": "eat-rice"
         },
         {
           "name": {
@@ -473,31 +432,16 @@
           },
           "action": "custom",
           "directions": [
-            "SE",
             "SW"
           ],
           "fps": 15,
-          "prompt": "她屈膝，双手拿出浅口银灰不锈钢脸盆，从身前抬起，倒扣在头顶。眉眼留在盆沿下方，轻眨一次眼，尾根带动尾鳍轻摆。她再用双手把盆抬离头顶，放低并收起，回到最初的空手站姿。",
-          "overrides": {
-            "SE": {
-              "seed": "2110212808"
-            },
-            "SW": {
-              "seed": "2110212809"
-            }
-          },
           "frames": 107,
-          "loop": false
-        },
-        {
-          "name": {
-            "en": "Short dance",
-            "zh-CN": "短舞步"
+          "loop": false,
+          "prompt_layer": {
+            "detailed_description": "她屈膝，双手拿出浅口银灰不锈钢脸盆，从身前抬起，倒扣在头顶。眉眼留在盆沿下方，轻眨一次眼，尾根带动尾鳍轻摆。她再用双手把盆抬离头顶，放低并收起，回到最初的空手站姿。"
           },
-          "action": "dance",
-          "directions": [
-            "S"
-          ]
+          "seed": "2110212809",
+          "template": "wear-basin"
         }
       ],
       "prompt_profile": "whale-girl"
@@ -736,34 +680,7 @@
           },
           "action": "idle-breathe",
           "directions": [
-            "N",
-            "NE",
-            "E",
-            "SE",
-            "S",
-            "SW",
-            "W",
-            "NW"
-          ]
-        },
-        {
-          "name": {
-            "en": "Curious idle",
-            "zh-CN": "顾盼待机"
-          },
-          "action": "idle-look",
-          "directions": [
-            "S"
-          ]
-        },
-        {
-          "name": {
-            "en": "Short dance",
-            "zh-CN": "短舞步"
-          },
-          "action": "dance",
-          "directions": [
-            "S"
+            "SW"
           ]
         }
       ]

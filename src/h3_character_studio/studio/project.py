@@ -71,7 +71,8 @@ class Project:
             db.executemany("INSERT OR IGNORE INTO project VALUES (?,?)", (
                 ("branches", "[]"), ("masters_by_design", "{}"), ("identity", json.dumps(self.get("selected"))),
                 ("preset", "null"), ("action_nodes", "null"), ("pixel_draft", "{}"),
-                ("canvas_draft", "{}"), ("canvas_positions", "{}"),
+                ("canvas_draft", "{}"), ("canvas_positions", "{}"), ("global_prompt", "{}"),
+                ("action_migration_archive", "{}"),
             ))
             db.execute("CREATE INDEX IF NOT EXISTS job_newest ON job(created DESC,id DESC)")
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='version'").fetchone():
@@ -366,7 +367,8 @@ class Project:
 
     def snapshot(self):
         with self.lock:
-            profile = {row["key"]: json.loads(row["data"]) for row in self.db.execute("SELECT * FROM project")}
+            profile = {row["key"]: json.loads(row["data"]) for row in self.db.execute(
+                "SELECT * FROM project WHERE key != 'action_migration_archive'")}
             versions = {row["id"]: {"number": row["number"], "created": row["created"]}
                         for row in self.db.execute("SELECT id,number,created FROM version")}
             jobs = [self.task_summary(row, versions.get(row["id"])) for row in self.db.execute(

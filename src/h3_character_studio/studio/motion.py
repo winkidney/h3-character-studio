@@ -2,11 +2,44 @@
 import math
 import re
 
-from .. import core, reference
+from .. import core, prompts, reference
 from . import pixels, runtime
 from .aw import chroma
 from .install import read_json
 from .messages import Notice
+
+MAX_LAYER = 16000
+MAX_LEGACY = 65536
+
+
+def prompt_layer(value, *, direction=False):
+    allowed = {*prompts.FIELDS, prompts.DIRECTION_DETAIL} if direction else set(prompts.FIELDS)
+    if (not isinstance(value, dict) or set(value) - allowed
+            or any(not isinstance(text, str) for text in value.values())
+            or sum(map(len, value.values())) > MAX_LAYER):
+        raise Notice("prompt.layerInvalid", "Use supported H3 parts and at most 16,000 characters per layer")
+    return {key: text.strip() for key, text in value.items() if text.strip()}
+
+
+def legacy_text(value):
+    if not isinstance(value, str) or len(value) > MAX_LEGACY:
+        raise ValueError("Invalid archived H3 prompt")
+    return value
+
+
+def authored_layer(data, legacy, mode, *, direction=False):
+    parts = prompt_layer(data.get("prompt_layer", {}), direction=direction)
+    archived = legacy_text(data.get("legacy_prompt", ""))
+    whole = data.get("legacy_full_body", False)
+    if type(whole) is not bool:
+        raise ValueError("Invalid migrated prompt marker")
+    if legacy.strip():
+        if mode == "verbatim":
+            archived = legacy
+        else:
+            parts = prompt_layer({**parts, "detailed_description": legacy}, direction=direction)
+            whole = True
+    return parts, archived, whole and bool(parts.get("detailed_description"))
 
 
 def draft(data):
@@ -102,12 +135,26 @@ def node(p, data, *, editing=False):
     if not isinstance(name, str) or (not editing and not name.strip()) or len(name) > 80:
         raise Notice("error.actionName", "Give the motion a name of at most 80 characters")
     directions = data.get("directions")
-    if (not isinstance(directions, list) or not directions or len(directions) > 8
+    if (not isinstance(directions, list) or len(directions) > 8
             or any(not isinstance(d, str) or d not in runtime.DIRECTIONS for d in directions)
             or len(set(directions)) != len(directions)):
         raise ValueError("Select one or more distinct directions")
+    masters = p.get("masters")
+    source_common = data["common"]
+    walking = source_common.get("action") == "walk"
+    legacy = "prompt_layer" not in data
+    if not walking and len(directions) > 1:
+        if not legacy:
+            raise ValueError("An independent motion has one reference direction")
+        valid = [d for d in directions if d in masters]
+        directions = ["S" if "S" in valid else (valid or directions)[0]]
+    if not directions and masters:
+        directions = [next(iter(masters))]
+    if not directions and not editing:
+        raise ValueError("Select an approved direction")
     read = editable_draft if editing else draft
-    common = read({**data["common"], "direction": directions[0], "view_id": ""})
+    common = read({**source_common, "direction": directions[0] if directions else "S", "view_id": ""})
+    shared_layer, archived, whole = authored_layer(data, common.pop("prompt"), common.pop("prompt_mode"))
     common.pop("direction")
     common.pop("view_id")
     loop = data.get("loop", True)
@@ -123,29 +170,136 @@ def node(p, data, *, editing=False):
         raise ValueError("Invalid direction overrides")
     cleaned = {}
     for direction, override in overrides.items():
-        if not isinstance(override, dict) or set(override) - {"prompt", "seed", "view_id"}:
-            raise ValueError("Only the prompt, seed and reference can be overridden by direction")
+        if not isinstance(override, dict) or set(override) - {"prompt", "prompt_layer", "legacy_prompt", "legacy_full_body", "seed", "view_id"}:
+            raise ValueError("Invalid direction override")
+        if not walking and not legacy:
+            raise ValueError("Independent motions do not have direction overrides")
         read = editable_draft if editing or direction not in directions else draft
         value = read({**common, "direction": direction, **override})
         if value["view_id"]:
             checked_reference(p, value["view_id"])
-        cleaned[direction] = {key: value[key] for key in override}
+        layer, raw, full = authored_layer(override, value["prompt"], source_common.get("prompt_mode", "studio"), direction=walking)
+        fields = {key: value[key] for key in ("seed", "view_id") if key in override}
+        if layer:
+            fields["prompt_layer"] = layer
+        if raw:
+            fields["legacy_prompt"] = raw
+        if walking and full:
+            fields["legacy_full_body"] = True
+        if fields:
+            cleaned[direction] = fields
+    view_id = data.get("view_id", "")
+    if not walking and legacy:
+        selected = cleaned.get(directions[0], {}) if directions else {}
+        shared_layer = {**shared_layer, **selected.get("prompt_layer", {})}
+        archived = selected.get("legacy_prompt", archived)
+        view_id = selected.get("view_id") or source_common.get("view_id") or view_id
+        if "seed" in selected:
+            common["seed"] = selected["seed"]
+        cleaned = {}
+    if not isinstance(view_id, str) or (walking and view_id):
+        raise ValueError("Invalid independent motion reference")
+    if view_id:
+        checked_reference(p, view_id)
     use_identity = data.get("use_identity", True)
     if type(use_identity) is not bool:
         raise ValueError("Invalid global design reference option")
-    return dict(id=assert_id(data["id"]), name=name.strip(), directions=directions, common=common,
-                loop=loop, overrides=cleaned, use_identity=use_identity, prompt_profile=profile)
+    result = dict(id=assert_id(data["id"]), name=name.strip(), directions=directions, common=common,
+                  loop=loop, overrides=cleaned, use_identity=use_identity, prompt_profile=profile,
+                  view_id=view_id, prompt_layer=prompt_layer(shared_layer))
+    if archived:
+        result["legacy_prompt"] = archived
+    if walking and whole:
+        result["legacy_full_body"] = True
+    return result
 
 
-def compile_node(p, action, *, pixel_options=None):
-    identity = (action["common"]["identity_id"] or p.get("identity")) if action["use_identity"] else ""
-    takes = []
+def prompt_context(action, direction, global_layer):
+    common = action["common"]
+    override = action["overrides"].get(direction, {}) if common["action"] == "walk" else {}
+    delta = override.get("prompt_layer", {})
+    layers = (("global", global_layer), ("action", action["prompt_layer"]), ("direction", delta))
+    whole = (override if delta.get("detailed_description") else action).get("legacy_full_body", False)
+    parts = prompts.motion_parts(common["action"], direction, layers=layers, whale=action["prompt_profile"] == "whale-girl",
+                                default_direction_detail=not whole)
+    return override, parts, {key: text for _, layer in layers for key, text in layer.items()}, whole
+
+
+def prepare_node_take(p, action, direction, context):
+    """Freeze one take's prompt using the same inputs for live preview and admission."""
+    override, parts, authored, whole = context
+    common = action["common"]
+    if override.get("legacy_prompt") or action.get("legacy_prompt"):
+        raise Notice("prompt.legacyBlocked", "Review the archived prompt before starting a new generation")
+    if not action["name"]:
+        raise Notice("error.actionName", "Give the motion a name of at most 80 characters")
+    identity = (common["identity_id"] or p.get("identity")) if action["use_identity"] else ""
+    spec = compile_take(p, {**common, "seed": override.get("seed", common["seed"]),
+                           "view_id": override.get("view_id", action["view_id"]),
+                           "prompt": authored.get("detailed_description", ""),
+                           "direction": direction, "identity_id": identity or "",
+                           "name": action["name"], "action_id": action["id"], "loop": action["loop"],
+                           "prompt_profile": action["prompt_profile"]})
+    if not spec["background"] or spec["auto_pixels"]:
+        master = core.contained(p.root, spec["master"]["path"])
+        with pixels.read_png(master) as image:
+            rgba = image.convert("RGBA")
+            if not spec["background"]:
+                spec["background"] = runtime.safe_background(rgba, prefer_green=True)
+            elif key := chroma.configured_key(spec["background"]):
+                try:
+                    chroma.validate_palette(chroma.master_colors(rgba), key)
+                except chroma.ChromaError as error:
+                    if error.code != "background_palette_conflict":
+                        raise
+                    raise Notice("error.chromaConflict", f"{direction}: {error}") from error
+    spec["prompt_fields"] = authored
+    if whole:
+        spec["legacy_full_body"] = True
+    spec["final_prompt"] = render_prompt(spec, parts)
+    return spec
+
+
+def render_prompt(spec, parts):
+    settings = spec["settings"]
+    return prompts.motion_prompt(spec["action"], spec["direction"], spec["background"],
+                                 frames=settings["frames"], anchor_end=settings.get("anchor_end", True),
+                                 with_identity=bool(spec.get("identity_reference")),
+                                 whale=spec.get("prompt_profile") == "whale-girl", parts=parts)
+
+
+def preview_node(p, data, direction, global_layer):
+    action = node(p, data, editing=True)
+    if direction not in runtime.DIRECTIONS or (action["directions"] and direction not in action["directions"]):
+        raise ValueError("Choose a selected direction to preview")
+    context = prompt_context(action, direction, global_layer)
+    result = {"parts": context[1]}
+    try:
+        # Generating raw footage uses the same prompt and background. Auto
+        # processing can separately reject a manually forced color key.
+        action["common"]["auto_pixels"] = False
+        spec = prepare_node_take(p, action, direction, context)
+    except ValueError as error:
+        result["issue"] = {"key": getattr(error, "key", "prompt.previewInvalid"), "detail": str(error)[:650]}
+    else:
+        result.update(prompt=spec["final_prompt"], background=spec["background"],
+                      with_identity=bool(spec.get("identity_reference")))
+    return result
+
+
+def compile_node(p, action, *, pixel_options=None, global_layer=None):
+    if "prompt_layer" not in action:
+        action = node(p, action)
+    if global_layer is None:
+        global_layer = p.get("global_prompt")
+    takes = [prepare_node_take(p, action, d, prompt_context(action, d, global_layer)) for d in action["directions"]]
     common = action["common"]
     bounds = {}
     for direction, id in p.get("masters").items():
         master = p.artifact(id, "image")
-        view = checked_reference(p, action["overrides"].get(direction, {}).get("view_id") or
-                                 master["provenance"].get("source")) or master
+        override_id = (action["overrides"].get(direction, {}).get("view_id") if common["action"] == "walk"
+                       else action["view_id"] if direction in action["directions"] else "")
+        view = checked_reference(p, override_id or master["provenance"].get("source")) or master
         path = core.contained(p.root, view["path"])
         if core.digest(path) != view["sha256"]:
             raise ValueError("The recorded direction reference has changed")
@@ -154,31 +308,13 @@ def compile_node(p, action, *, pixel_options=None):
                 bounds[direction] = box
     layout = reference.shared_motion_layout(bounds.values(), common["width"], common["height"],
                                             upscale=common["allow_upscale"])
-    for direction in action["directions"]:
-        spec = compile_take(p, {**action["common"], **action["overrides"].get(direction, {}),
-                               "direction": direction, "identity_id": identity or "",
-                               "name": action["name"], "action_id": action["id"], "loop": action["loop"],
-                               "prompt_profile": action["prompt_profile"]})
-        if not spec["background"] or spec["auto_pixels"]:
-            master = core.contained(p.root, spec["master"]["path"])
-            with pixels.read_png(master) as image:
-                rgba = image.convert("RGBA")
-                if not spec["background"]:
-                    spec["background"] = runtime.safe_background(rgba, prefer_green=True)
-                elif key := chroma.configured_key(spec["background"]):
-                    try:
-                        chroma.validate_palette(chroma.master_colors(rgba), key)
-                    except chroma.ChromaError as error:
-                        if error.code != "background_palette_conflict":
-                            raise
-                        raise Notice("error.chromaConflict", f"{direction}: {error}") from error
-        spec["final_prompt"] = runtime.generation_prompt(spec, spec["background"])
+    for spec in takes:
+        direction = spec["direction"]
         if direction in bounds:
             spec["reference_layout"] = {**layout, "source_bounds": bounds[direction]}
         if spec["auto_pixels"]:
             spec["pixel_options"] = pixel_options if pixel_options is not None else pixels.options_from_draft(
                 "toonout", {}, loop=action["loop"])
-        takes.append(spec)
     return takes
 
 
@@ -212,11 +348,35 @@ def from_take(p, spec, *, attempt=None):
         prompt, mode = runtime.generation_prompt(spec, background), "verbatim"
     view = editor_image(p, spec.get("generation_reference", spec["master"]), direction + " · H3 source")
     identity = editor_image(p, spec.get("identity_reference"), "H3 character design")
-    edit = draft(dict(**spec["settings"], action=action, direction=direction, prompt=prompt, prompt_mode=mode,
+    edit = draft(dict(**spec["settings"], action=action, direction=direction, prompt_mode=mode,
                       seed=spec["seed"], background=background, view_id=view, identity_id=identity,
                       auto_pixels=spec.get("auto_pixels", True)))
+    edit["prompt"] = prompt
+    profile = spec.get("prompt_profile")
+    authored = dict(spec.get("prompt_fields", {}))
+    whole = spec.get("legacy_full_body", False)
+    if "prompt_fields" not in spec and spec.get("prompt_mode", "studio") == "studio" and spec["prompt"].strip():
+        authored["detailed_description"] = spec["prompt"].strip()
+        whole = action == "walk"
+    project_layer = p.get("global_prompt")
+    inherited = {key for key, value in authored.items() if project_layer.get(key) == value
+                 and not (whole and key == "detailed_description")}
+    authored = {key: value for key, value in authored.items() if key not in inherited}
+    parts = prompts.motion_parts(action, direction, layers=(("global", project_layer), ("action", authored)),
+                                 whale=profile == "whale-girl", default_direction_detail=not whole)
+    # A frozen prompt is editable only if this project can reproduce it
+    # byte for byte using the recorded references and supported slots.
+    raw = ""
+    fits_layer = sum(len(value) for key, value in authored.items() if key != prompts.DIRECTION_DETAIL) <= MAX_LAYER
+    if mode == "verbatim" and (not fits_layer or not background
+            or render_prompt({**spec, "action": action, "background": background}, parts) != prompt):
+        authored, raw = {}, prompt
+        whole = False
     omitted = set(spec["settings"].get("extra_guide_frames", [])) | {row["frame"] for row in spec.get("poses", [])}
     if spec["settings"].get("mid_guide_frame", -1) != -1:
         omitted.add(spec["settings"]["mid_guide_frame"])
-    return {"draft": edit, "omitted_guides": len(omitted), "loop": spec.get("loop", True),
+    detail = authored.pop(prompts.DIRECTION_DETAIL, "")
+    return {"draft": edit, "prompt_layer": authored, "direction_detail": detail, "legacy_prompt": raw,
+            "prompt_profile": profile, "legacy_full_body": whole,
+            "omitted_guides": len(omitted), "loop": spec.get("loop", True),
             "name": spec.get("name") or runtime.ACTIONS.get(action, spec["label"])}

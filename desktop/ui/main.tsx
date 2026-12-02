@@ -74,7 +74,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   const project=state?.project??null;
   const key=project?project.root+'\x00'+project.id:'';
   const draft=edits?.key===key?edits.value:undefined;
-  const base=project?{name:project.name,action_nodes:project.action_nodes,pixel_draft:project.pixel_draft,
+  const base=project?{name:project.name,action_nodes:project.action_nodes,global_prompt:project.global_prompt,pixel_draft:project.pixel_draft,
     canvas_draft:canvasDraft(project.canvas_draft)}:null;
   const workspace=draft??base;
   const update=(edit:(previous:Workspace)=>Workspace)=>{

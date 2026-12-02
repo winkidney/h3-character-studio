@@ -1,29 +1,53 @@
 import {useState} from 'react';
-import {ArrowDownRightIcon, FilmIcon, ImagesIcon, ListChecksIcon, LockKeyholeIcon} from 'lucide-react';
+import {ArrowDownRightIcon, FilmIcon, ImagesIcon, ListChecksIcon, LockKeyholeIcon, PlusIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
-import {Dialog} from '@/components/ui/dialog';
+import {Dialog, DialogClose, DialogTrigger} from '@/components/ui/dialog';
 import {Canvas, type CardFocus, type CardLink, type CardSpec} from './canvas';
-import {actionIssue, branchFor, branchSources, designId, exportId, firstActionId, pixelId, pixelIssue, taskActive} from './canvas-model';
+import {actionIssue, branchFor, branchSources, designId, exportId, firstActionId, pixelId, pixelIssue, selectedDirections, taskActive} from './canvas-model';
 import {InlinePreview, PlaybackProvider, PreviewContent} from './clip-preview';
 import {ExportCard, FinishingCard, SourceImport} from './finishing';
+import {EditorDialog} from './editor-dialog';
 import {FrozenDetails, renderTitle, sourceTitle} from './history';
 import {translate, useI18n} from './i18n';
 import {directionImage, ReferenceCard} from './inputs';
 import {MotionEditor} from './motion-editor';
 import {TaskCenter} from './queue';
 import {Rail} from './rail';
-import {asset, directions, type ActionNode, type CanvasDraft, type Direction, type EditableRecipe, type Invoke, type Job,
-  type JobDetails, type MotionSubmission, type PixelSettings, type Project, type Source, type State, type Workspace} from './types';
+import {asset, directions, type ActionNode, type ActionTemplate, type CanvasDraft, type Direction, type EditableRecipe, type Invoke, type Job,
+  type JobDetails, type Motion, type MotionSubmission, type PixelSettings, type Project, type Source, type State, type Workspace} from './types';
 
 const uid=()=> 'r-'+crypto.randomUUID().replaceAll('-','');
 const sharedPixel:PixelSettings={};
+const independentMotions=['idle-breathe','idle-look','idle-tail','dance','custom'] as const;
+
+function AddMotion({templates,disabled,offerWalk,add}:{
+  templates:ActionTemplate[];disabled:boolean;offerWalk:boolean;add:(kind:Motion,template?:ActionTemplate)=>void;
+}) {
+  const {t,locale}=useI18n();
+  const offered:readonly Motion[]=offerWalk?['walk',...independentMotions]:independentMotions;
+  return <Dialog>
+    <DialogTrigger asChild><Button variant="outline" size="sm" disabled={disabled}><PlusIcon/>{t('action.new')}</Button></DialogTrigger>
+    <EditorDialog title={t('action.new')} description={t('motionCard.addHelp')}>
+      <div className="motion-template-list">
+        {offered.map(kind=><DialogClose key={kind} asChild>
+          <Button variant="outline" onClick={()=>add(kind)}>{t(`motion.${kind}`)}</Button>
+        </DialogClose>)}
+        {templates.map(template=><DialogClose key={template.id} asChild>
+          <Button variant="outline" onClick={()=>add('custom',template)}>
+            {template.name[locale]}<span className="editor-tag">{template.direction}</span>
+          </Button>
+        </DialogClose>)}
+      </div>
+    </EditorDialog>
+  </Dialog>;
+}
 
 export function Workbench({project,state,workspace,update,queue,run,busy,dark,tasks,toggleTasks,onPreset,onGuides}:{
   project:Project;state:State;workspace:Workspace;update:(edit:(previous:Workspace)=>Workspace)=>void;
   queue:(rows:MotionSubmission[])=>void;run:Invoke;busy:boolean;dark:boolean;tasks:boolean;toggleTasks:()=>void;
   onPreset:()=>void;onGuides:(count:number)=>void;
 }) {
-  const {t}=useI18n();
+  const {t,locale}=useI18n();
   const [assets,setAssets]=useState(false);
   const [importing,setImporting]=useState(false);
   const [direction,setDirection]=useState<Direction>('S');
@@ -32,9 +56,11 @@ export function Workbench({project,state,workspace,update,queue,run,busy,dark,ta
   const [frozen,setFrozen]=useState<{info:JobDetails;job:Job}>();
   const actions=workspace.action_nodes;
   const canvas=workspace.canvas_draft;
+  const global=workspace.global_prompt;
   const branches=branchSources(project,actions);
   const readyDirections=directions.filter(d=>!!project.masters[d]);
   const canAdd=!!readyDirections.length&&actions.length<32;
+  const needsWalk=!actions.some(row=>row.common.action==='walk');
   const jump=(id:string)=>setFocus(current=>({id,seq:(current?.seq??0)+1}));
   const editCanvas=(edit:(value:CanvasDraft)=>CanvasDraft)=>update(current=>({...current,canvas_draft:edit(current.canvas_draft)}));
   const bind=(branch:string,source:string)=>editCanvas(value=>({...value,inputs:{...value.inputs,[branch]:source}}));
@@ -42,12 +68,16 @@ export function Workbench({project,state,workspace,update,queue,run,busy,dark,ta
     editCanvas(value=>({...value,export_ids:value.export_ids.includes(id)?value.export_ids:[...value.export_ids,id]}));
     jump(exportId);
   };
-  const addAction=(copy?:ActionNode)=>{
+  const addAction=(kind:Motion,template?:ActionTemplate,copy?:ActionNode)=>{
     if(!canAdd)return;
-    const {direction:_,view_id:__,...defaults}=state.h3_options.defaults;
+    const {direction:_,view_id:__,prompt:___,prompt_mode:____,...defaults}=state.h3_options.defaults;
+    const preferred=template?.direction??direction;
     const node:ActionNode=copy?{...copy,id:uid(),name:t('action.copyName',{name:copy.name}).slice(0,80)}:
-      {id:uid(),name:t('action.newName'),directions:[readyDirections.includes(direction)?direction:readyDirections[0]],
-        common:{...defaults,action:'custom'},loop:true,use_identity:true,overrides:{}};
+      {id:uid(),name:template?.name[locale]??t(`motion.${kind}`),
+        directions:kind==='walk'?readyDirections:[readyDirections.includes(preferred)?preferred:readyDirections[0]],
+        common:{...defaults,...template?.settings,action:kind},loop:template?.loop??true,use_identity:true,
+        prompt_profile:project.preset==='deepseek'?'whale-girl':null,
+        view_id:'',prompt_layer:template?.prompt_layer??{},overrides:{}};
     update(current=>({...current,action_nodes:[...current.action_nodes,node],
       canvas_draft:copy&&current.canvas_draft.recipes[copy.id]?{...current.canvas_draft,
         recipes:{...current.canvas_draft.recipes,[node.id]:current.canvas_draft.recipes[copy.id]}}:current.canvas_draft}));
@@ -66,9 +96,14 @@ export function Workbench({project,state,workspace,update,queue,run,busy,dark,ta
     if(!canAdd)return;
     const recipe=await run('h3.recipe',input) as EditableRecipe|undefined;
     if(!recipe)return;
-    const {direction,view_id,...common}=recipe.draft;
+    const {direction,view_id,prompt:_,prompt_mode:__,...common}=recipe.draft;
+    const walking=common.action==='walk';
+    const delta={view_id:view_id||undefined,prompt_layer:recipe.direction_detail?{direction_detail:recipe.direction_detail}:undefined};
     const node:ActionNode={id:uid(),name:recipe.name,directions:[direction],common,loop:recipe.loop,
-      use_identity:!!common.identity_id,overrides:view_id?{[direction]:{view_id}}:{}};
+      use_identity:!!common.identity_id,view_id:walking?'':view_id,
+      prompt_layer:recipe.prompt_layer,legacy_prompt:recipe.legacy_prompt||undefined,legacy_full_body:recipe.legacy_full_body||undefined,
+      prompt_profile:recipe.prompt_profile,
+      overrides:walking?{[direction]:delta}:{}};
     update(current=>({...current,action_nodes:[...current.action_nodes,node]}));
     if(recipe.omitted_guides)onGuides(recipe.omitted_guides);
     jump(node.id);
@@ -81,20 +116,24 @@ export function Workbench({project,state,workspace,update,queue,run,busy,dark,ta
   card({id:designId,kind:'reference',title:t('inputs.references'),position:{x:0,y:0},
     state:readyDirections.length?'ready':'draft',badge:readyDirections.length+'/8',
     body:<ReferenceCard project={project} direction={direction} select={setDirection} name={workspace.name} busy={busy}
-      onName={name=>update(current=>({...current,name}))} run={run} onPreset={onPreset}/>});
+      onName={name=>update(current=>({...current,name}))} run={run} onPreset={onPreset}
+      global={global} actions={actions} onGlobal={global_prompt=>update(current=>({...current,global_prompt}))}/>});
 
   const actionById=new Map(actions.map(action=>[action.id,action]));
+  const finishLinks:string[]=[];
   let index=0, hasPixel=false, readyPixel=false;
   if(!actions.length){
     card({id:firstActionId,kind:'motion',title:t('stage.actions'),position:{x:382,y:0},state:canAdd?'draft':'locked',
-      body:canAdd?<div className="locked-card"><Button onClick={()=>addAction()}>{t('action.new')}</Button></div>:locked(t('board.needReference'))});
+      body:canAdd?<div className="locked-card"><AddMotion templates={state.action_templates} offerWalk disabled={false} add={addAction}/></div>:locked(t('board.needReference'))});
     links.push({from:designId,to:firstActionId,locked:!canAdd});
   }
   for(const [id,sources] of branches){
     const action=actionById.get(id);
     if(action&&!readyDirections.length&&!sources.length&&id!==actions[0].id)continue;
-    const y=index++*590, recipe=canvas.recipes[id]??sharedPixel;
-    const issue=action&&actionIssue(action,project,state.h3_options);
+    const y=index++*440, recipe=canvas.recipes[id]??sharedPixel;
+    const issue=action&&actionIssue(action,project,state.h3_options,global);
+    const configured=action&&selectedDirections(action,project)
+      .some(d=>!actionIssue(action,project,state.h3_options,global,[d]));
     const bound=sources.find(source=>source.id===canvas.inputs[id]);
     const mode=bound?.mode??sources[0]?.mode??'toonout';
     const recipeReady=!pixelIssue(recipe,state,mode);
@@ -103,12 +142,12 @@ export function Workbench({project,state,workspace,update,queue,run,busy,dark,ta
       const latest=sources[0];
       const active=project.jobs.filter(job=>job.action_id===id&&taskActive(job)).length;
       card({id,kind:'motion',title:action.name||t('action.newName'),position:{x:382,y},
-        state:!open?'locked':issue?'draft':'ready',
+        state:!open?'locked':configured?'ready':'draft',
         badge:active?t('board.activeBadge',{count:active}):undefined,
         body:open?<>
-          <MotionEditor node={action} onChange={next=>update(current=>({...current,action_nodes:current.action_nodes.map(row=>row.id===id?next:row)}))}
-            onDuplicate={canAdd?()=>addAction(action):undefined} onRemove={()=>removeAction(id)} onQueue={row=>queue([row])}
-            project={project} state={state} recipeReady={!pixelIssue(recipe,state,'toonout')} busy={busy} run={run}/>
+          <MotionEditor node={action} onChange={edit=>update(current=>({...current,action_nodes:current.action_nodes.map(row=>row.id===id?edit(row):row)}))}
+            onDuplicate={canAdd?()=>addAction(action.common.action,undefined,action):undefined} onRemove={()=>removeAction(id)} onQueue={row=>queue([row])}
+            project={project} state={state} global={global} recipeReady={!pixelIssue(recipe,state,'toonout')} busy={busy} run={run}/>
           {latest&&<InlinePreview project={project} picked={'source:'+latest.id} player={id+'/motion'}>
             <Button size="icon-sm" variant="ghost" aria-label={t('history.process')} title={t('history.process')} onClick={()=>jump(pixelId(id))}><ArrowDownRightIcon/></Button>
           </InlinePreview>}
@@ -116,11 +155,11 @@ export function Workbench({project,state,workspace,update,queue,run,busy,dark,ta
       links.push({from:designId,to:id,locked:!open});
       if(!open)continue;
     }
-    const open=!!sources.length||!issue;
+    const open=!!sources.length||!!configured;
     const name=action?.name||sources[0]?.label||t('pixel.imported');
     card({id:pixelId(id),kind:'pixels',title:t('board.finishTitle',{name}),position:{x:764,y},
       state:!open?'locked':recipeReady?'ready':'draft',
-      body:open?<FinishingCard project={project} state={state} branch={id} sources={sources} bound={bound} recipe={recipe}
+      body:open?<FinishingCard project={project} state={state} branch={id} actions={actions} sources={sources} bound={bound} recipe={recipe}
         overrides={bound?workspace.pixel_draft[bound.id]??sharedPixel:sharedPixel}
         onRecipe={patch=>editCanvas(value=>({...value,recipes:{...value.recipes,[id]:{...value.recipes[id],...patch}}}))}
         onVersion={patch=>{if(!bound)return;update(current=>{
@@ -133,18 +172,14 @@ export function Workbench({project,state,workspace,update,queue,run,busy,dark,ta
         run={run} busy={busy} loop={action?.loop??sources[0]?.provenance.loop??true}/>:
         locked(issue?translate(t,issue):t('board.needAction'))});
     if(action)links.push({from:id,to:pixelId(id),locked:!open});
-    if(open){hasPixel=true;readyPixel ||= recipeReady;}
+    if(open){hasPixel=true;readyPixel ||= recipeReady;finishLinks.push(id);}
   }
   if(hasPixel||project.renders.length>0){
     const open=readyPixel||project.renders.length>0;
     card({id:exportId,kind:'output',title:t('board.projectExport'),position:{x:1146,y:0},state:open?'ready':'locked',
       body:open?<ExportCard project={project} actions={actions} draft={canvas} edit={patch=>editCanvas(value=>({...value,...patch}))} run={run} busy={busy}/>:
         locked(t('board.needPixel'))});
-    for(const [id,sources] of branches){
-      const action=actionById.get(id);
-      if(sources.length||(action&&!actionIssue(action,project,state.h3_options)))
-        links.push({from:pixelId(id),to:exportId,locked:!open});
-    }
+    for(const id of finishLinks)links.push({from:pixelId(id),to:exportId,locked:!open});
   }
 
   const locate=(job:Job)=>{
@@ -172,7 +207,7 @@ export function Workbench({project,state,workspace,update,queue,run,busy,dark,ta
         </div>
       </Rail>
       <Canvas cards={cards} links={links} focus={focus} move={(id,position)=>void run('project.position',{id,...position,canvas:true})}
-        dark={dark} canAdd={canAdd} add={()=>addAction()} onImport={()=>setImporting(true)}/>
+        dark={dark} add={<AddMotion templates={state.action_templates} disabled={!canAdd} offerWalk={needsWalk} add={addAction}/>} onImport={()=>setImporting(true)}/>
       <Rail side="right" title={t('queue.title')} Icon={ListChecksIcon} open={tasks} toggle={toggleTasks}>
         <TaskCenter project={project} state={state} run={run} busy={busy} locate={locate} actionIds={new Set(actionById.keys())} canRecipe={canAdd}
           recipe={job=>void useRecipe({job:job.id})}

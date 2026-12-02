@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('studio', Object.freeze({
   preferences: change => ipcRenderer.invoke('studio:preferences', change),
   confirmEdits: () => ipcRenderer.invoke('studio:confirm-edits'),
   pendingEdits: draft => ipcRenderer.send('studio:pending-edits', draft),
+  invalidRaw: value => ipcRenderer.send('studio:invalid-raw', value),
   onSavedOnClose: callback => {
     const listener = () => callback();
     ipcRenderer.on('studio:saved-on-close', listener);

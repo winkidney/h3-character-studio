@@ -1,11 +1,13 @@
-import {FileImageIcon, ImagePlusIcon, ShapesIcon} from 'lucide-react';
+import {FileImageIcon, FileTextIcon, ImagePlusIcon, ShapesIcon, SlidersHorizontalIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
-import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger} from '@/components/ui/dialog';
+import {Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger} from '@/components/ui/dialog';
 import {Input} from '@/components/ui/input';
 import {NativeSelect} from '@/components/ui/native-select';
 import {Field} from './field';
+import {EditorDialog} from './editor-dialog';
 import {imageTitle, useI18n} from './i18n';
-import {asset, type Direction, type Invoke, type Project} from './types';
+import {PromptDialog} from './prompt-editor';
+import {asset, type ActionNode, type Direction, type Invoke, type Project, type PromptLayer} from './types';
 
 const compass: (Direction|null)[] = ['NW','N','NE','W',null,'E','SW','S','SE'];
 
@@ -14,9 +16,9 @@ export const directionImage = (project:Project,direction:Direction) => {
   return project.images.find(image=>image.id===master?.provenance.source) ?? master;
 };
 
-export function ReferenceCard({project,direction,select,name,onName,run,onPreset,busy}:{
+export function ReferenceCard({project,direction,select,name,onName,run,onPreset,busy,global,actions,onGlobal}:{
   project:Project;direction:Direction;select:(direction:Direction)=>void;name:string;onName:(name:string)=>void;
-  run:Invoke;onPreset:()=>void;busy:boolean;
+  run:Invoke;onPreset:()=>void;busy:boolean;global:PromptLayer;actions:ActionNode[];onGlobal:(layer:PromptLayer)=>void;
 }) {
   const {t}=useI18n();
   const design=project.images.find(image=>image.id===project.identity);
@@ -27,7 +29,6 @@ export function ReferenceCard({project,direction,select,name,onName,run,onPreset
     if(path)await run('image.import',{path,role,direction});
   };
   return <div className="reference-editor">
-    <Field label={t('design.projectName')}><Input value={name} maxLength={120} onChange={e=>onName(e.target.value)}/></Field>
     <div className="direction-board">
       <div className="inline spread input-label"><span>{t('inputs.directions')}</span><span className="mono soft-count">{Object.keys(project.masters).length}/8</span></div>
       <div className="reference-compass" aria-label={t('inputs.directions')}>
@@ -54,19 +55,33 @@ export function ReferenceCard({project,direction,select,name,onName,run,onPreset
       <small>{direction} · {view?.size?.join(' × ')??t('inputs.missing')}</small>
       <Button disabled={busy} variant="outline" size="sm" onClick={()=>void upload('master')}><ImagePlusIcon/>{t('masters.import',{direction})}</Button>
     </div>
-    <details><summary>{t('board.referenceOptions')}</summary>
-      <Field label={t('h3.identity')}><NativeSelect disabled={busy} value={project.identity??''}
-        onChange={e=>void run('image.identity',{id:e.target.value})}>
-        <option value="">{t('inputs.noDesign')}</option>
-        {options.map(i=><option key={i.id} value={i.id}>{imageTitle(t,i)}</option>)}
-      </NativeSelect></Field>
-      <Button disabled={busy} variant="outline" size="sm" onClick={()=>void upload('identity')}><ImagePlusIcon/>{t('inputs.importDesign')}</Button>
-      <small>{t('h3.identityHint')}</small>
-      <Field label={t('inputs.useExisting')}><NativeSelect disabled={busy} value="" onChange={e=>{if(e.target.value)void run('image.master',{id:e.target.value,direction});}}>
-        <option value="">{t('inputs.chooseExisting')}</option>
-        {options.map(i=><option key={i.id} value={i.id}>{imageTitle(t,i)}</option>)}
-      </NativeSelect></Field>
-    </details>
-    <Button size="sm" variant="ghost" onClick={onPreset}><ShapesIcon/>{t('board.fromPreset')}</Button>
+    <div className="inline wrap card-edit-actions">
+      <PromptDialog trigger={<Button variant="ghost" size="sm"><FileTextIcon/>{t('prompt.globalTitle')}</Button>}
+        project={project} global={global} actions={actions} direction={direction} onGlobal={onGlobal}/>
+      <Dialog>
+        <DialogTrigger asChild><Button variant="ghost" size="sm"><SlidersHorizontalIcon/>{t('editor.parameters')}</Button></DialogTrigger>
+        <EditorDialog title={t('board.referenceOptions')} description={t('editor.referenceHelp')}>
+          <div className="editor-settings">
+            <Field label={t('design.projectName')}><Input value={name} maxLength={120} onChange={e=>onName(e.target.value)}/></Field>
+            <Field label={t('h3.identity')}><NativeSelect disabled={busy} value={project.identity??''}
+              onChange={e=>void run('image.identity',{id:e.target.value})}>
+              <option value="">{t('inputs.noDesign')}</option>
+              {options.map(i=><option key={i.id} value={i.id}>{imageTitle(t,i)}</option>)}
+            </NativeSelect></Field>
+            <div className="inline wrap">
+              <Button disabled={busy} variant="outline" size="sm" onClick={()=>void upload('identity')}><ImagePlusIcon/>{t('inputs.importDesign')}</Button>
+              <small className="muted">{t('h3.identityHint')}</small>
+            </div>
+            <Field label={t('inputs.useExisting')+' · '+direction}>
+              <NativeSelect disabled={busy} value="" onChange={e=>{if(e.target.value)void run('image.master',{id:e.target.value,direction});}}>
+                <option value="">{t('inputs.chooseExisting')}</option>
+                {options.map(i=><option key={i.id} value={i.id}>{imageTitle(t,i)}</option>)}
+              </NativeSelect>
+            </Field>
+            <DialogClose asChild><Button size="sm" variant="outline" onClick={onPreset}><ShapesIcon/>{t('board.fromPreset')}</Button></DialogClose>
+          </div>
+        </EditorDialog>
+      </Dialog>
+    </div>
   </div>;
 }

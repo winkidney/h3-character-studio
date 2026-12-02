@@ -22,6 +22,16 @@ class Catalog:
     def choices(self):
         return [{"id": key, "name": entry["name"]} for key, entry in self.entries.items()]
 
+    @staticmethod
+    def action_fields(authored):
+        return {key: value for key, value in authored.items()
+                if key not in ("name", "directions", "overrides", "loop", "prompt_layer", "template")}
+
+    def action_templates(self):
+        return [dict(id=row["template"], name=row["name"], direction=row["directions"][0],
+                     settings=self.action_fields(row), prompt_layer=row["prompt_layer"], loop=row.get("loop", True))
+                for entry in self.entries.values() for row in entry["actions"] if "template" in row]
+
     def entry(self, key):
         if not isinstance(key, str) or key not in self.entries:
             raise ValueError("Unknown Studio character preset")
@@ -68,9 +78,10 @@ class Catalog:
         nodes = []
         for authored in entry["actions"]:
             title = authored["name"].get(locale, authored["name"]["en"])
-            common = {k: v for k, v in authored.items() if k not in ("name", "directions", "overrides", "loop")}
+            common = self.action_fields(authored)
             nodes.append(motion.node(store, dict(id=project.uid(), name=title, directions=authored["directions"],
                                                 common=common, overrides=authored.get("overrides", {}),
+                                                prompt_layer=authored.get("prompt_layer", {}),
                                                 loop=authored.get("loop", True),
                                                 prompt_profile=entry.get("prompt_profile"))))
         store.save_workspace({"action_nodes": nodes, "identity": refs["design"]["id"], "preset": key})

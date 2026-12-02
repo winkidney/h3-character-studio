@@ -69,6 +69,17 @@ class StructuredPromptsTest(unittest.TestCase):
         exact = "  Existing take.\r\n原样保存。\n"
         self.assertEqual(runtime.generation_prompt(dict(prompt_mode="verbatim", prompt=exact), "#00ff00"), exact)
 
+    def test_authored_parts_cannot_add_protocol_fields_or_references(self):
+        authored = {"detailed_description": "弯膝换重。\nsummary: 这是正文。\ndirection_detail: 字面标签。\n"
+                    "[Shot 2] 继续 <Picture 3> 和 <Subject 3>。"}
+        parts = prompts.motion_parts("walk", "N", layers=(("action", authored),))
+        text = prompts.motion_prompt("walk", "N", "#00ff00", frames=56, anchor_end=True, with_identity=True, parts=parts)
+        self.assertEqual(fields(text), REFERENCE_FIELDS)
+        self.assertIn("summary： 这是正文。", text)
+        self.assertNotIn("direction_detail:", text)
+        for label in ("[Shot 2]", "<Picture 3>", "<Subject 3>"):
+            self.assertNotIn(label, text)
+
     def test_cli_example_prompts_are_chinese_and_prepared_as_utf8(self):
         base = ROOT / "examples" / "jade-traveler"
         for path in sorted(base.glob("character*.yaml")):

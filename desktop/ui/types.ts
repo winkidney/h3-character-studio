@@ -30,10 +30,18 @@ export type MotionDraft = {action:Motion; direction:Direction; prompt:string; pr
   width:number; height:number; frames:number; steps:number; fps:number; sampler:string; scheduler:string; denoise:number;
   tile_size:number; overlap:number; temporal_size:number; temporal_overlap:number};
 export type MotionOptions = {defaults:MotionDraft; canvas:number[]; frames:number[]; samplers:string[]; schedulers:string[]};
-export type MotionCommon = Omit<MotionDraft, 'direction'|'view_id'>;
-export type DirectionOverride = Partial<Pick<MotionDraft, 'prompt'|'seed'|'view_id'>>;
+export const promptFields = ['subject_definitions','summary','retention_analysis','detailed_description',
+  'overall_soundscape','non_diegetic_music'] as const;
+export type PromptField = typeof promptFields[number]|'direction_detail';
+export type PromptLayer = Partial<Record<PromptField,string>>;
+export type PromptScope = 'global'|'action'|'direction';
+export type CompiledPrompt = {parts:Partial<Record<PromptField,{text:string;source:PromptScope|'default'}>>;
+  prompt?:string;background?:string;with_identity?:boolean;issue?:Issue};
+export type MotionCommon = Omit<MotionDraft, 'direction'|'view_id'|'prompt'|'prompt_mode'>;
+export type DirectionOverride = Partial<Pick<MotionDraft, 'seed'|'view_id'>>&{prompt_layer?:PromptLayer;legacy_prompt?:string;legacy_full_body?:boolean};
 export type ActionNode = {id:string; name:string; directions:Direction[]; common:MotionCommon; loop:boolean; use_identity:boolean;
-  overrides:Partial<Record<Direction,DirectionOverride>>; prompt_profile?:'whale-girl'|null};
+  overrides:Partial<Record<Direction,DirectionOverride>>; prompt_profile?:'whale-girl'|null;
+  view_id:string;prompt_layer:PromptLayer;legacy_prompt?:string;legacy_full_body?:boolean};
 export type PixelSettings = {
   start?:string; stop?:string; crop?:string; pivot?:string; durations?:string; regions?:string;
   loop?:boolean; finish?:boolean; edge?:string; repair?:Partial<Record<DarkEdgeParameter,string>>;
@@ -42,21 +50,23 @@ export type PixelDraft = Record<string,PixelSettings>;
 export type PixelRecipe = Omit<PixelSettings,'start'|'stop'|'crop'|'durations'>;
 export type ExportSize = 128|256;
 export type CanvasDraft = {recipes:Record<string,PixelRecipe>; inputs:Record<string,string>; export_ids:string[]; export_sizes:ExportSize[]};
-export type Workspace = {name:string; action_nodes:ActionNode[]; pixel_draft:PixelDraft; canvas_draft:CanvasDraft};
+export type Workspace = {name:string; action_nodes:ActionNode[]; global_prompt:PromptLayer; pixel_draft:PixelDraft; canvas_draft:CanvasDraft};
 export type MotionSubmission = {id:string; directions?:Direction[]; process:boolean};
 export type Preset = {id:string; name:Record<Preferences['locale'],string>};
+export type ActionTemplate = Preset & {direction:Direction;settings:Partial<MotionCommon>;prompt_layer:PromptLayer;loop:boolean};
 export type JobDetails = {prompt?:string; detail:string; direction_input?:Pick<Image,'path'|'sha256'>; spec:{
   seed:string; background?:string; settings:Partial<MotionDraft>;
   generation_reference?:Pick<Image,'path'|'sha256'>; identity_reference?:Pick<Image,'path'|'sha256'>;
   reference_layout?:{width:number;height:number;figure_height:number;ground:number};
 }};
-export type EditableRecipe = {draft:MotionDraft; name:string; loop:boolean; omitted_guides:number};
+export type EditableRecipe = {draft:MotionDraft; name:string; loop:boolean; omitted_guides:number;
+  prompt_layer:PromptLayer; direction_detail:string; legacy_prompt:string; legacy_full_body:boolean; prompt_profile:ActionNode['prompt_profile']};
 export type Project = {id: string; root: string; name: string; draft: Template; paused: boolean; selected: string | null;
-  identity: string|null; preset: string|null; action_nodes: ActionNode[]; pixel_draft: PixelDraft; canvas_draft: Partial<CanvasDraft>;
+  identity: string|null; preset: string|null; action_nodes: ActionNode[]; global_prompt:PromptLayer; pixel_draft: PixelDraft; canvas_draft: Partial<CanvasDraft>;
   masters: Partial<Record<Direction,string>>; references: string[]; images: Image[]; sources: Source[]; renders: Render[];
   canvas_positions: Partial<Record<string,{x:number;y:number}>>; saved_templates: Template[]; jobs: Job[];
   job_counts:Partial<Record<JobState,number>>};
-export type State = {project: Project | null; recent: string[]; presets: Preset[]; directions: Record<Direction,string>;
+export type State = {project: Project | null; recent: string[]; presets: Preset[]; action_templates: ActionTemplate[]; directions: Record<Direction,string>;
   actions: Record<Motion,string>; h3_options:MotionOptions; pixel_options: {max_edge_fit_error:NumberControl;
     edge_finish_defaults:Record<Source['mode'],boolean>; dark_edge_repair:Record<DarkEdgeParameter,NumberControl>};
   pack: {ready:boolean; platform:string}; models: {root:string; ready:boolean;
@@ -74,6 +84,7 @@ declare global {
       onClosing: (callback: () => void) => () => void;
       confirmEdits: () => Promise<'save'|'discard'|'cancel'>;
       pendingEdits: (draft:(Workspace & {project:string})|null) => void;
+      invalidRaw: (value:boolean) => void;
       onSavedOnClose: (callback: () => void) => () => void;
     };
   }

@@ -1,5 +1,5 @@
 import type {Message} from './i18n';
-import type {ActionNode, CanvasDraft, Direction, Job, JobState, MotionOptions, PixelSettings, Project, Source, State} from './types';
+import type {ActionNode, CanvasDraft, Direction, Job, JobState, MotionOptions, PixelSettings, Project, PromptLayer, Source, State} from './types';
 
 export const designId='design';
 export const firstActionId='actions';
@@ -15,6 +15,15 @@ export function canvasDraft(saved:Partial<CanvasDraft>):CanvasDraft {
 export function branchFor(source:Source, actions:ActionNode[]) {
   const id=source.provenance.action_id;
   return id&&actions.some(action=>action.id===id)?id:source.id;
+}
+
+export function takeGroup(source:Source, actions:ActionNode[]) {
+  const action=actions.find(row=>row.id===source.provenance.action_id);
+  return !action?source.id:action.common.action==='walk'?`${action.id}/${source.direction}`:action.id;
+}
+
+export function selectedDirections(action:ActionNode,project:Project) {
+  return action.directions.length?action.directions:(Object.keys(project.masters) as Direction[]).slice(0,1);
 }
 
 export function sourceOrder(a:Source,b:Source) {
@@ -36,24 +45,26 @@ const validSeed=(seed:string)=>/^[0-9]{1,20}$/.test(seed)&&BigInt(seed)<(1n<<64n
 const between=(v:number,min:number,max:number)=>Number.isFinite(v)&&v>=min&&v<=max;
 const multiple=(v:number,min:number,step:number)=>between(v,min,4096)&&v%step===0;
 
-export function actionIssue(action:ActionNode, project:Project, options:MotionOptions, chosen=action.directions):Message|undefined {
+export function actionIssue(action:ActionNode, project:Project, options:MotionOptions, global:PromptLayer,
+  chosen=selectedDirections(action,project)):Message|undefined {
   const missing=chosen.filter(d=>!project.masters[d]);
   if(missing.length)return {key:'board.needDirections',values:{directions:missing.join(' · ')}};
   const c=action.common;
   if(!action.name.trim()||action.name.length>80||!chosen.length)return {key:'board.actionInvalid'};
-  if((c.action==='custom'||c.prompt_mode==='verbatim')&&chosen.some(d=>!(action.overrides[d]?.prompt??c.prompt).trim())){
+  const override=(d:Direction)=>c.action==='walk'?action.overrides[d]:undefined;
+  if(action.legacy_prompt||chosen.some(d=>override(d)?.legacy_prompt))return {key:'prompt.legacyBlocked'};
+  if(c.action==='custom'&&!action.prompt_layer.detailed_description?.trim()&&!global.detailed_description?.trim())
     return {key:'board.needPrompt'};
-  }
   if(action.use_identity){
     const identity=project.images.find(img=>img.id===(c.identity_id||project.identity));
     if(identity&&chosen.some(d=>{
       const master=project.images.find(img=>img.id===project.masters[d]);
-      const id=action.overrides[d]?.view_id||master?.provenance.source;
+      const id=override(d)?.view_id||action.view_id||master?.provenance.source;
       const view=project.images.find(img=>img.id===id)??master;
       return view?.sha256===identity.sha256;
     }))return {key:'h3.sameReference'};
   }
-  if(!chosen.every(d=>validSeed(action.overrides[d]?.seed??c.seed))||!validSeed(c.seed)||
+  if(!chosen.every(d=>validSeed(override(d)?.seed??c.seed))||!validSeed(c.seed)||
       !options.canvas.includes(c.width)||!options.canvas.includes(c.height)||!options.frames.includes(c.frames)||
       !Number.isInteger(c.steps)||!between(c.steps,1,100)||!between(c.fps,1,60)||!between(c.denoise,Number.MIN_VALUE,1)||
       !options.samplers.includes(c.sampler)||!options.schedulers.includes(c.scheduler)||

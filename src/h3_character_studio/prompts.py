@@ -1,4 +1,6 @@
 """Chinese motion text with the field names, labels and alignment lines from H3."""
+import re
+
 
 NATIVE_FPS = 24
 DIRECTION_TEXT = {
@@ -29,7 +31,22 @@ ACTION_TEXT = {
 }
 
 
-def keyframe_prompt(shot, *, frames, anchor_end):
+FIELDS = ("subject_definitions", "summary", "retention_analysis", "detailed_description",
+          "overall_soundscape", "non_diegetic_music")
+DIRECTION_DETAIL = "direction_detail"
+_FIELD_LINE = re.compile(r"^([a-zA-Z][\w-]*):", re.MULTILINE)
+_ROLE_TAG = re.compile(r"\[(?:Shot\s+\d+|keyframe completion \+ reference generation)\]|<(?:Picture|Subject)\s+\d+>",
+                       re.IGNORECASE)
+_LITERAL_TAG = str.maketrans("[]<>", "［］＜＞")
+
+
+def literal_body(text):
+    # Parts are prose, not protocol. Keep literal headings and labels legible
+    # without letting them create a second H3 field, shot or reference.
+    return _ROLE_TAG.sub(lambda tag: tag[0].translate(_LITERAL_TAG), _FIELD_LINE.sub(r"\1：", text))
+
+
+def keyframe_prompt(shot, *, frames, anchor_end, sound="N/A", music="N/A"):
     """Keep H3's base-mode alignment line as written in the upstream format."""
     if anchor_end:
         duration = frames / NATIVE_FPS
@@ -40,25 +57,28 @@ def keyframe_prompt(shot, *, frames, anchor_end):
         alignment = ("For the target video, at 0.00 seconds into the target video, "
                      "<Picture 1> (from [Shot 1]) is fully referenced.")
     return (f"{alignment}\n\nintegrated_multimodal_description: [Shot 1] {shot}\n\n"
-            "overall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A")
+            f"overall_soundscape:\n{sound}\n\nnon_diegetic_music:\n{music}")
 
 
-def action_description(action, direction, *, whale=False):
+def walk_direction_detail(direction, *, whale=False):
+    detail = {
+        "N": "正背面，向前摆的手远离镜头，向后摆的手在髋侧略露。",
+        "S": "正面，向前摆的手靠近镜头，向后摆的手自然退到身侧。",
+        "E": "侧面可见两条腿前后错开，近侧手臂与近侧腿做相反方向的摆动。",
+        "W": "侧面可见两条腿前后错开，近侧手臂与近侧腿做相反方向的摆动。",
+    }.get(direction, "双手沿参考图所示的斜向前后摆动，依原来透视关系在身侧自然显露。")
+    if whale:
+        detail += ("鲸尾留在原图所在的一侧，尾根随髋部轻动，尾鳍稍后跟随，与脚踝保持间隙。"
+                   "长发和裙摆以小幅度跟着步态回落。")
+    return detail
+
+
+def action_description(action, direction, *, whale=False, include_detail=True):
     if action == "walk":
-        arm_view = {
-            "N": "正背面，向前摆的手远离镜头，向后摆的手在髋侧略露。",
-            "S": "正面，向前摆的手靠近镜头，向后摆的手自然退到身侧。",
-            "E": "侧面可见两条腿前后错开，近侧手臂与近侧腿做相反方向的摆动。",
-            "W": "侧面可见两条腿前后错开，近侧手臂与近侧腿做相反方向的摆动。",
-        }.get(direction, "双手沿参考图所示的斜向前后摆动，依原来透视关系在身侧自然显露。")
         body = ("前脚落地承重，后脚蹬离地面，低抬并贴近地面向前经过，再交换支撑脚。"
                 "髋部在落脚换重时略降，在摆动脚经过支撑脚旁时略升。"
-                "手臂由肩部带动，在腰线以下小幅前后摆动。右脚前迈时左手向前，下一步左右交换。"
-                + arm_view)
-        if whale:
-            body += ("鲸尾留在原图所在的一侧，尾根随髋部轻动，尾鳍稍后跟随，与脚踝保持间隙。"
-                     "长发和裙摆以小幅度跟着步态回落。")
-        return body
+                "手臂由肩部带动，在腰线以下小幅前后摆动。右脚前迈时左手向前，下一步左右交换。")
+        return body + (walk_direction_detail(direction, whale=whale) if include_detail else "")
     if action == "idle-breathe":
         body = "双脚踏实，脚跟保持原位。膝盖放松，重心在双脚之间微移，躯干、肩和头随呼吸整体轻轻起伏，衣摆滞后一拍回落。"
         return body if direction in ("N", "NE", "NW") else body + "面部沿用参考图表情，在呼气时自然眨一次眼。"
@@ -78,27 +98,59 @@ def action_description(action, direction, *, whale=False):
     raise ValueError("Unknown H3 motion")
 
 
-def motion_prompt(action, direction, background, *, frames, anchor_end, with_identity, notes="", whale=False):
-    """Write a new take from the actual reference roles, not from archived text."""
-    notes = notes.strip()
-    motion = notes or action_description(action, direction, whale=whale)
-    summary = notes.split("。", 1)[0].splitlines()[0][:72].rstrip("，。；") if notes else ACTION_TEXT[action]
-    character = "像素鲸鱼少女" if whale else "像素角色"
+def motion_parts(action, direction, *, layers=(), whale=False, default_direction_detail=True):
+    """Resolve editable slots independently. Reference and shot facts are not slots."""
+    supplied, origins = {}, {}
+    for scope, layer in layers:
+        for key, value in layer.items():
+            if value.strip():
+                supplied[key], origins[key] = value.strip(), scope
+    body = supplied.get("detailed_description", "")
+    summary = body.splitlines()[0].split("。", 1)[0][:72].rstrip("，。；") if body else ACTION_TEXT[action]
     keep = "保留参考图中的比例、原生像素色块、描边和服装配色"
     if whale:
         keep += "，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾"
         if direction == "S" and action in ("walk", "idle-tail"):
             keep += "，唇线始终轻闭"
+    defaults = dict(subject_definitions="", summary=summary, retention_analysis=keep,
+                    detailed_description=action_description(action, direction, whale=whale, include_detail=False),
+                    overall_soundscape="N/A", non_diegetic_music="N/A")
+    if body and "summary" not in supplied:
+        origins["summary"] = origins["detailed_description"]
+    if action == "walk":
+        defaults[DIRECTION_DETAIL] = walk_direction_detail(direction, whale=whale) if default_direction_detail else ""
+    return {key: {"text": supplied.get(key, value), "source": origins.get(key, "default")}
+            for key, value in defaults.items()}
+
+
+def motion_prompt(action, direction, background, *, frames, anchor_end, with_identity, notes="", whale=False, parts=None):
+    """Write a new take from the actual reference roles, not from archived text."""
+    structured = parts is not None
+    if parts is None:
+        # Historical notes replaced the entire motion, including stock
+        # directions. New structured bodies and direction details are orthogonal.
+        parts = motion_parts(action, direction, layers=(("action", {"detailed_description": notes}),), whale=whale,
+                             default_direction_detail=not notes.strip())
+    value = {key: literal_body(field["text"]) if structured else field["text"] for key, field in parts.items()}
+    motion, detail = value["detailed_description"], value.get(DIRECTION_DETAIL, "")
+    authored_motion = parts["detailed_description"]["source"] != "default"
+    motion += ("\n\n" if detail and (authored_motion or parts[DIRECTION_DETAIL]["source"] != "default") else "") + detail
+    summary = value["summary"].rstrip("。")
+    character = "像素鲸鱼少女" if whale else "像素角色"
+    keep = value["retention_analysis"].rstrip("。")
+    subject = value["subject_definitions"]
+    sound, music = value["overall_soundscape"], value["non_diegetic_music"]
     framing = (f"固定全身镜头，保持{DIRECTION_TEXT[direction]}。"
                "全身与随动作摆动的附属物留在画面内，角色大小及脚底基准保持稳定。"
                f"从首帧到末帧，背景始终是均匀的 {background.upper()} 纯色。")
     if not with_identity:
         first = "Picture 1" if anchor_end else "<Picture 1>"
         ending = "末段随着动作自然接回 Picture 2 的姿势和构图。" if anchor_end else ""
-        shot = f"从 {first} 的{character}和姿势开始。{keep}。{framing}\n\n{motion}"
+        subject_text = subject + "\n\n" if subject else ""
+        shot = f"从 {first} 的{character}和姿势开始。{keep}。{framing}\n\n{subject_text}{motion}"
         if ending:
             shot += f"\n\n{ending}"
-        return keyframe_prompt(shot, frames=frames, anchor_end=anchor_end)
+        return keyframe_prompt(shot, frames=frames, anchor_end=anchor_end, sound=sound, music=music)
 
     endpoints = "首帧和末帧" if anchor_end else "首帧"
     role = "首尾沿用同一参考姿势和构图。" if anchor_end else "首帧沿用参考姿势和构图。"
@@ -110,10 +162,11 @@ def motion_prompt(action, direction, background, *, frames, anchor_end, with_ide
     return (
         f"subject_definitions:\n<Subject 1> 是 <Picture 1> 中的{character}。画风、比例和朝向以 <Picture 1> 为准。"
         "<Picture 2> 仅用于核对同一角色的身份和服装。\n"
-        f"<Picture 1> 是 [Shot 1] 的{endpoints}参考。\n\n"
+        f"<Picture 1> 是 [Shot 1] 的{endpoints}参考。"
+        + (f"\n{subject}" if subject else "") + "\n\n"
         f"summary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中{summary}。\n\n"
         f"retention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - {keep}。\n"
         f"<Picture 1> ([Shot 1] {'first and last frames' if anchor_end else 'first frame'}): fully_preserved - {role}\n\n"
         f"detailed_description:\n{description}\n\n"
-        "overall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
+        f"overall_soundscape:\n{sound}\n\nnon_diegetic_music:\n{music}"
     )

@@ -1,4 +1,5 @@
 import json
+from hashlib import sha256
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
@@ -7,7 +8,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from h3_character_studio import core, reference, workflow
+from h3_character_studio import core, prompts, reference, workflow
 from h3_character_studio.studio import motion, pixels, project
 from h3_character_studio.studio.worker import Studio
 
@@ -30,20 +31,33 @@ class WorkbenchTest(unittest.TestCase):
         return self.studio.new_preset(folder, preset, "zh-CN")
 
     def test_shipped_presets_have_eight_original_views_and_chinese_graphs(self):
-        base_count = 0
-        special_count = 0
+        recipe_count = 0
+        specialty_prompts = {
+            "吃白饭": ("SE", "2110212806", 12, "ca10fba246e83fc24a8ebac46455a1b7bc394720160ee65e4d53b8ac5b051729"),
+            "戴不锈钢脸盆": ("SW", "2110212809", 15, "0401a4dcc1e763faf50ba1d45b0eaacb5306dc668f88fe643086b53ca3a86d90"),
+        }
         for key in ("acheng", "deepseek", "moon"):
             with self.subTest(preset=key):
                 p = self.create(key)
                 assets = self.studio.presets.verify(key)
-                for action in p.get("action_nodes"):
+                authored = p.get("action_nodes")
+                self.assertEqual(set(p.get("masters")), set(prompts.DIRECTION_TEXT))
+                self.assertEqual([a["common"]["action"] for a in authored],
+                                 ["walk", "idle-tail", "custom", "custom"] if key == "deepseek" else ["walk", "idle-breathe"])
+                for action in authored:
                     specs = motion.compile_node(p, action)
-                    if action["common"]["action"] in ("walk", "idle-breathe", "idle-tail"):
-                        self.assertEqual(len(specs), 8)
-                        base_count += len(specs)
+                    self.assertEqual(len(specs), 8 if action["common"]["action"] == "walk" else 1)
+                    recipe_count += len(specs)
+                    if action["common"]["action"].startswith("idle"):
+                        self.assertEqual(specs[0]["direction"], "SW" if key == "moon" else "S")
                     if action["common"]["action"] == "custom":
-                        self.assertEqual({s["direction"] for s in specs}, {"SE", "SW"})
-                        special_count += len(specs)
+                        direction, seed, fps, digest = specialty_prompts[action["name"]]
+                        self.assertEqual(specs[0]["direction"], direction)
+                        self.assertEqual(specs[0]["seed"], seed)
+                        self.assertEqual(specs[0]["settings"]["fps"], fps)
+                        self.assertEqual(specs[0]["settings"]["frames"], 107)
+                        self.assertEqual(sha256(specs[0]["final_prompt"].encode()).hexdigest(), digest)
+                        self.assertFalse(action["loop"])
                     heights, grounds = set(), set()
                     for s in specs:
                         d = s["direction"]
@@ -78,8 +92,9 @@ class WorkbenchTest(unittest.TestCase):
                     self.assertLessEqual(max(grounds) - min(grounds), 1)
                     one = motion.compile_node(p, {**action, "directions": [specs[0]["direction"]]})[0]
                     self.assertEqual(one["reference_layout"], specs[0]["reference_layout"])
-        self.assertEqual(base_count, 48)
-        self.assertEqual(special_count, 4)
+        self.assertEqual(recipe_count, 29)
+        self.assertEqual({row["id"]: row["direction"] for row in self.studio.presets.action_templates()},
+                         {"eat-rice": "SE", "wear-basin": "SW"})
 
     def test_explicit_chroma_conflict_stops_auto_matting_before_gpu(self):
         p = self.create("deepseek")
@@ -90,12 +105,13 @@ class WorkbenchTest(unittest.TestCase):
         manual["common"]["auto_pixels"] = False
         self.assertTrue(all(row["background"] == "#00ff00" for row in motion.compile_node(p, manual)))
 
-    def test_custom_drafts_override_one_direction_and_freeze_each_attempt(self):
+    def test_walk_drafts_override_one_direction_and_freeze_each_attempt(self):
         p = self.create("acheng")
         initial = p.get("action_nodes")
-        edited = {**initial[0], "name": "挥手", "directions": ["S", "N"],
-                  "common": {**initial[0]["common"], "action": "custom", "seed": "17", "prompt": "抬起右手挥手。"},
-                  "overrides": {"N": {"seed": "40", "prompt": "背对镜头抬右手，随后放下。"}}}
+        edited = {**initial[0], "name": "短步行走", "directions": ["S", "N"],
+                  "common": {**initial[0]["common"], "seed": "17"},
+                  "prompt_layer": {"detailed_description": "缓慢交换支撑脚。"},
+                  "overrides": {"N": {"seed": "40", "prompt_layer": {"direction_detail": "手背在髋侧露出。"}}}}
         p.set("paused", True)
         args = dict(workspace={"name": "试跑", "action_nodes": [edited], "pixel_draft": {}},
                     actions=[{"id": edited["id"]}])
@@ -111,15 +127,123 @@ class WorkbenchTest(unittest.TestCase):
         self.assertEqual(p.job(n[0]["id"])["spec"]["seed"], "40")
         self.assertEqual(p.job(s["id"])["spec"]["seed"], "17")
         frozen = p.job(n[0]["id"])["spec"]
-        workspace = {**args["workspace"], "action_nodes": [{**edited, "name": "新版挥手"}]}
+        workspace = {**args["workspace"], "global_prompt": {"retention_analysis": "新版造型"},
+                     "action_nodes": [{**edited, "name": "新版行走", "prompt_layer": {}}]}
         p.save_workspace(self.studio.workspace(p, workspace))
         with_reopened = project.Project(p.root)
         try:
-            self.assertEqual(with_reopened.get("action_nodes")[0]["name"], "新版挥手")
+            self.assertEqual(with_reopened.get("action_nodes")[0]["name"], "新版行走")
             self.assertEqual(with_reopened.job(n[0]["id"])["spec"], frozen)
             self.assertEqual(with_reopened.snapshot()["jobs"][0]["version"], n[0]["version"])
         finally:
             with_reopened.close()
+
+    def test_layered_preview_is_read_only_and_freezes_exact_h3_formats(self):
+        p = self.create("deepseek")
+        p.set("paused", True)
+        walk, idle, *_ = p.get("action_nodes")
+        global_layer = {"subject_definitions": "银扣始终留在衣领。", "retention_analysis": "保留蓝白配色",
+                        "summary": "实验摘要", "overall_soundscape": "鞋声很轻。"}
+        walk["directions"] = ["N", "S"]
+        walk["prompt_layer"] = {"detailed_description": "短步换重，保留本动作的节奏。"}
+        walk["overrides"] = {"N": {"prompt_layer": {"direction_detail": "远侧手不越出肩部。", "summary": "北向摘要"}}}
+
+        def preview(node, direction):
+            return self.studio.dispatch("h3.previewPrompt", {"project": p.get("id"), "action": node,
+                                        "direction": direction, "global_prompt": global_layer})
+
+        before = p.snapshot()
+        with patch.object(self.studio.runtime, "layout", side_effect=AssertionError("Preview started the runtime")):
+            n, s = preview(walk, "N"), preview(walk, "S")
+            idle_s = preview(idle, "S")
+            single = preview({**walk, "use_identity": False, "common": {**walk["common"], "frames": 73, "fps": 12}}, "N")
+            first = preview({**walk, "use_identity": False, "common": {**walk["common"], "anchor_end": False}}, "N")
+        self.assertEqual(before, p.snapshot())
+        self.assertEqual(n["parts"]["detailed_description"]["source"], "action")
+        self.assertEqual(n["parts"]["summary"], {"text": "北向摘要", "source": "direction"})
+        self.assertEqual(n["parts"]["retention_analysis"]["source"], "global")
+        self.assertIn("短步换重，保留本动作的节奏。\n\n远侧手不越出肩部。", n["prompt"])
+        self.assertNotIn("direction_detail:", n["prompt"])
+        self.assertNotIn("远侧手不越出肩部", s["prompt"])
+        self.assertIn(prompts.walk_direction_detail("S", whale=True), s["prompt"])
+        self.assertIn("实验摘要", s["prompt"])
+        self.assertNotIn("北向摘要", idle_s["prompt"])
+        self.assertNotIn("短步换重", idle_s["prompt"])
+        self.assertNotIn("direction_detail", idle_s["parts"])
+        self.assertIn("3.04-second mark", single["prompt"])
+        self.assertIn("at 0.00 seconds", first["prompt"])
+        self.assertNotIn("Picture 2", first["prompt"])
+        self.assertIn("鞋声很轻。", first["prompt"])
+        self.assertIn("银扣始终留在衣领。", single["prompt"])
+        self.assertNotIn("北向摘要", single["prompt"])
+        self.assertEqual(n["background"], "#00ff00")
+
+        cleared = {**walk, "overrides": {"N": {"prompt_layer": {"summary": "   "}}}}
+        self.assertEqual(preview(cleared, "N")["parts"]["summary"]["source"], "global")
+        with self.assertRaisesRegex(ValueError, "supported H3 parts"):
+            motion.prompt_layer({"direction_detail": "不允许在全局写入"})
+        with self.assertRaisesRegex(ValueError, "at most 16,000"):
+            motion.prompt_layer({"summary": "字" * 16001})
+
+        workspace = {"name": p.get("name"), "action_nodes": [walk, idle], "global_prompt": global_layer}
+        with patch.object(self.studio.runtime, "layout"), patch.object(self.studio.models, "paths"):
+            self.studio.queue_nodes(p, {"workspace": workspace, "actions": [{"id": walk["id"], "process": False}]})
+        for job in p.snapshot()["jobs"]:
+            details = self.studio.dispatch("h3.details", {"project": p.get("id"), "job": job["id"]})
+            self.assertEqual(details["prompt"], (n if job["direction"] == "N" else s)["prompt"])
+            if job["direction"] == "N":
+                editable = motion.from_take(p, details["spec"])
+                self.assertEqual(editable["direction_detail"], "远侧手不越出肩部。")
+                self.assertEqual(editable["legacy_prompt"], "")
+        self.assertEqual(p.get("global_prompt"), global_layer)
+        with self.assertRaisesRegex(ValueError, "one reference direction"):
+            motion.node(p, {**idle, "directions": ["N", "S"]}, editing=True)
+
+    def test_migration_keeps_old_action_ids_choices_and_frozen_verbatim(self):
+        p = self.create("acheng")
+        p.set("paused", True)
+        walk, idle = p.get("action_nodes")
+        view = p.artifact(p.get("masters")["S"], "image")["provenance"]["source"]
+        legacy_walk = {key: value for key, value in walk.items() if key != "prompt_layer"}
+        legacy_walk["common"]["prompt"] = "原来共用的步态。"
+        legacy_walk["overrides"] = {"N": {"prompt": "以前北向整段替换。"}}
+        legacy_idle = {key: value for key, value in idle.items() if key != "prompt_layer"}
+        legacy_idle.update(directions=["NE", "S", "N"], overrides={
+            "S": {"seed": "17", "view_id": view, "prompt": "站立，轻轻呼吸。"},
+            "NE": {"seed": "19", "prompt": "旧的东北动作。"},
+        })
+        precise = "  原有完整提示词。\r\n不要改写。\n"
+        legacy_verbatim = {**legacy_idle, "id": project.uid(), "directions": ["N"],
+                           "overrides": {}, "common": {**legacy_idle["common"], "prompt_mode": "verbatim", "prompt": precise}}
+        job_spec = motion.compile_take(p, {**legacy_verbatim["common"], "direction": "N",
+                                          "action_id": legacy_verbatim["id"], "background": "#00ff00"})
+        [job] = p.enqueue([("h3", job_spec, None)])
+        p.update(job, "failed")
+        original_version = p.snapshot()["jobs"][0]["version"]
+        p.set("action_nodes", [legacy_walk, legacy_idle, legacy_verbatim])
+        self.studio.initialize_actions(p, "zh-CN")
+        migrated_walk, migrated_idle, archived = p.get("action_nodes")
+        self.assertEqual(migrated_idle["id"], idle["id"])
+        self.assertEqual(migrated_idle["directions"], ["S"])
+        self.assertEqual(migrated_idle["common"]["seed"], "17")
+        self.assertEqual(migrated_idle["view_id"], view)
+        self.assertEqual(migrated_idle["prompt_layer"], {"detailed_description": "站立，轻轻呼吸。"})
+        self.assertEqual(p.get("action_migration_archive")[idle["id"]]["overrides"]["NE"]["seed"], "19")
+        north = motion.preview_node(p, migrated_walk, "N", {})["prompt"]
+        self.assertIn("以前北向整段替换。", north)
+        self.assertNotIn("原来共用的步态。", north)
+        self.assertNotIn(prompts.walk_direction_detail("N"), north)
+        self.assertEqual(archived["directions"], ["N"])
+        self.assertEqual(archived["legacy_prompt"], precise)
+        self.assertEqual(motion.preview_node(p, archived, "N", {})["issue"]["key"], "prompt.legacyBlocked")
+        self.assertEqual(motion.from_take(p, job_spec)["legacy_prompt"], precise)
+        self.assertEqual(p.job(job)["spec"], job_spec)
+        self.assertEqual(p.snapshot()["jobs"][0]["version"], original_version)
+        self.studio.initialize_actions(p, "zh-CN")
+        self.assertEqual(p.get("action_nodes"), [migrated_walk, migrated_idle, archived])
+        p.set("masters", {})
+        no_masters = motion.node(p, {**legacy_idle, "directions": ["N", "S"]}, editing=True)
+        self.assertEqual(no_masters["directions"], ["N"])
 
     def test_legacy_results_are_numbered_and_export_can_choose_one_size(self):
         root = self.temp / "old"
