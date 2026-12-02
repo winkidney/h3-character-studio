@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from .. import core
-from . import motion, project, runtime
+from . import canvas, motion, project, runtime
 from .install import read_json
 from .pixels import read_png
 
@@ -20,7 +20,8 @@ class Catalog:
         self.entries = {entry["id"]: entry for entry in data["presets"]}
 
     def choices(self):
-        return [{"id": key, "name": entry["name"]} for key, entry in self.entries.items()]
+        return [{"id": key, "name": entry["name"], "animated_preview": bool(entry.get("preview"))}
+                for key, entry in self.entries.items()]
 
     @staticmethod
     def action_fields(authored):
@@ -39,6 +40,12 @@ class Catalog:
 
     def asset(self, key, role, *, verify=False):
         entry = self.entry(key)
+        if role == "preview" and entry.get("preview"):
+            record = entry["preview"]
+            path = core.contained(self.root, record["path"])
+            if path.suffix != ".webp" or core.digest(path) != record["sha256"]:
+                raise ValueError("Character preview does not match the catalog")
+            return path, record
         if role != "design" and (not isinstance(role, str) or role not in runtime.DIRECTIONS):
             raise ValueError("Unknown preset image")
         record = entry["design"] if role == "design" else entry["directions"][role]
@@ -84,4 +91,9 @@ class Catalog:
                                                 prompt_layer=authored.get("prompt_layer", {}),
                                                 loop=authored.get("loop", True),
                                                 prompt_profile=entry.get("prompt_profile"))))
-        store.save_workspace({"action_nodes": nodes, "identity": refs["design"]["id"], "preset": key})
+        workspace = {"action_nodes": nodes, "identity": refs["design"]["id"], "preset": key,
+                     "global_prompt": motion.prompt_layer(entry.get("global_prompt", {}))}
+        if recipe := entry.get("pixel_recipe"):
+            recipes = {node["id"]: recipe for node in nodes}
+            workspace["canvas_draft"] = canvas.workspace(store, {"recipes": recipes}, nodes)
+        store.save_workspace(workspace)

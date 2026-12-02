@@ -30,7 +30,7 @@ def export_frames(frames, report, directory):
                         "source": report["sources"][i], "duration_ms": report["durations_ms"][i]})
     (directory / "atlas.png").write_bytes(canonical_png(atlas))
     frames[0].save(directory / "preview.webp", format="WEBP", save_all=True,
-                   append_images=frames[1:], duration=report["durations_ms"], loop=0,
+                   append_images=frames[1:], duration=report["durations_ms"], loop=0 if report["loop"] else 1,
                    lossless=True, exact=True)
     data = {"version": VERSION, "size": [w,h], "pivot": report["pivot"], "loop": report["loop"],
             "atlas": "atlas.png", "effective_source_size": report["effective_source_size"],

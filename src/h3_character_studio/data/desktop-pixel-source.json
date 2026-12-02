@@ -6,8 +6,8 @@
       "source": "src/asset_workbench/animation/core.py",
       "source_sha256": "05cc90420d99643314aee487c5089c4eae02fc7f5ca92eec487dec2c60401218",
       "target": "src/h3_character_studio/studio/aw/core.py",
-      "target_sha256": "fa587214667789491bb72d506a21d2402440ad57190ba63b30c02b473aab9c31",
-      "adaptation": "Keep the frame and atlas serializer only; forward deterministic helpers to the shared core."
+      "target_sha256": "ce899cf31cc37897ca38a6dafd0dac5205e806946d4b500c26fc602b89dd06b5",
+      "adaptation": "Keep the frame and atlas serializer only; forward deterministic helpers to the shared core. Encode the authored loop setting in WebP previews."
     },
     {
       "source": "src/asset_workbench/animation/chroma.py",

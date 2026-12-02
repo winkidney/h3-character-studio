@@ -41,6 +41,19 @@ class PipelineTests(unittest.TestCase):
                        palette_colors=[[195, 130, 65]])]
         self.geo.write_text(yaml.safe_dump(dict(schema_version=1, keyframes={0: shapes})))
 
+    def test_exported_webp_follows_animation_loop_setting(self):
+        from h3_character_studio.studio.aw import core as studio_core
+
+        frames = [Image.new("RGBA", (8, 8), color) for color in ("red", "blue")]
+        for name, serializer in (("pipeline", core), ("studio", studio_core)):
+            for loop in (False, True):
+                directory = self.root / f"{name}-{loop}"
+                report = dict(loop=loop, sources=[0, 1], durations_ms=[50, 50],
+                              pivot=[4, 7], effective_source_size=[8, 8], palette_rgb=[])
+                serializer.export_frames(frames, report, directory)
+                with Image.open(directory / "preview.webp") as preview:
+                    self.assertEqual(preview.info["loop"], 0 if loop else 1)
+
     def build_normals(self, animation, geo, target, **kwargs):
         # The fixture's copper rectangle is authored in setUp. Bind its exact
         # pixel ownership to each exported frame, rather than infer from a rig.

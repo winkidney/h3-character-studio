@@ -208,7 +208,11 @@ test('three bundled presets, Mini rails, direction overrides and saved card layo
     let page=await app.firstWindow();
     const presets=page.getByRole('button',{name:/8 views/});
     await expect(presets).toHaveCount(3);
-    await expect.poll(()=>page.locator('.preset-art img').first().evaluate(e=>e.naturalWidth)).toBeGreaterThan(300);
+    const previewImages=['A-Cheng','Moon Charm Girl'].map(title=>presets.filter({hasText:title}).locator('img'));
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    for(const image of previewImages) await expect.poll(()=>image.evaluate(e=>e.naturalWidth)).toBe(128);
+    await page.emulateMedia({reducedMotion:'reduce'});
+    for(const image of previewImages) await expect.poll(()=>image.evaluate(e=>e.naturalWidth)).toBeGreaterThan(300);
     for(const [id,title] of [['acheng','A-Cheng'],['moon','Moon Charm Girl'],['deepseek','DeepSeek Whale Girl']]){
       const dest=path.join(root,id);
       await mkdir(dest);
@@ -310,7 +314,7 @@ test('prompt layers stay synchronized without moving the canvas or leaking into 
     const globalTrigger=card(page,'design').getByRole('button',{name:'Global prompt',exact:true});
     await globalTrigger.click();
     let dialog=page.getByRole('dialog');
-    await dialog.getByRole('button',{name:'What stays the same',exact:true}).click();
+    await dialog.getByRole('button',{name:/^What stays the same/}).click();
     await dialog.getByLabel('What stays the same',{exact:true}).fill('始终保留靛蓝外套的描边。');
     await closeEditor(dialog);
     await expect(globalTrigger).toBeFocused();
@@ -399,12 +403,12 @@ test('prompt layers stay synchronized without moving the canvas or leaking into 
     await page.getByRole('button',{name:'Add motion',exact:true}).click();
     await page.getByRole('dialog').getByRole('button',{name:/^Eat white rice/}).click();
     await page.keyboard.press('Control+s');
-    await expect.poll(async()=>(await state(page)).project.action_nodes.length).toBe(3);
+    await expect.poll(async()=>(await state(page)).project.action_nodes.length).toBe(snapshot.action_nodes.length+1);
     const saved=(await state(page)).project;
     expect(saved.global_prompt.retention_analysis).toBe('始终保留靛蓝外套的描边。');
     expect(saved.action_nodes[0].overrides.N.prompt_layer.direction_detail).toBe(northDetail);
     expect(saved.action_nodes[1].directions).toEqual(['N']);
-    expect(saved.action_nodes[2]).toMatchObject({directions:['SE'],common:{frames:107,steps:40,fps:12}});
+    expect(saved.action_nodes.at(-1)).toMatchObject({directions:['SE'],common:{frames:107,steps:40,fps:12}});
     const oversized=await page.evaluate(project=>window.studio.call('project.save',{project,text:'x'.repeat(4*1024*1024)}),saved.id);
     expect(oversized).toMatchObject({ok:false,issue:{key:'error.requestTooLarge'}});
     expect((await state(page)).project.id).toBe(saved.id);

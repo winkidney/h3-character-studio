@@ -52,7 +52,7 @@ export type ExportSize = 128|256;
 export type CanvasDraft = {recipes:Record<string,PixelRecipe>; inputs:Record<string,string>; export_ids:string[]; export_sizes:ExportSize[]};
 export type Workspace = {name:string; action_nodes:ActionNode[]; global_prompt:PromptLayer; pixel_draft:PixelDraft; canvas_draft:CanvasDraft};
 export type MotionSubmission = {id:string; directions?:Direction[]; process:boolean};
-export type Preset = {id:string; name:Record<Preferences['locale'],string>};
+export type Preset = {id:string; animated_preview?:boolean; name:Record<Preferences['locale'],string>};
 export type ActionTemplate = Preset & {direction:Direction;settings:Partial<MotionCommon>;prompt_layer:PromptLayer;loop:boolean};
 export type JobDetails = {prompt?:string; detail:string; direction_input?:Pick<Image,'path'|'sha256'>; spec:{
   seed:string; background?:string; settings:Partial<MotionDraft>;
@@ -91,5 +91,5 @@ declare global {
 }
 
 export const asset = (project: string, path: string) => 'studio-asset://project/preview?' + new URLSearchParams({id: project, path});
-export const presetAsset = (id: string, role: 'design'|Direction) => 'studio-asset://preset/preview?' + new URLSearchParams({id, role});
+export const presetAsset = (id: string, role: 'design'|'preview'|Direction) => 'studio-asset://preset/preview?' + new URLSearchParams({id, role});
 export const seconds = (frac: string) => {const [n,d='1'] = frac.split('/');return Number(n)/Number(d);};

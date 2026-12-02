@@ -140,7 +140,10 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   const presets=<div className="preset-gallery" aria-label={t('welcome.presets')}>
     {(state?.presets??[]).map(preset=><button type="button" className="preset-card" key={preset.id} disabled={busy}
       onClick={()=>void pickProject('new',preset.id)}>
-      <span className="preset-art"><img src={presetAsset(preset.id,'S')} alt=""/></span>
+      <picture className="preset-art">
+        {preset.animated_preview && <source media="(prefers-reduced-motion: no-preference)" srcSet={presetAsset(preset.id,'preview')}/>}
+        <img src={presetAsset(preset.id,'S')} alt=""/>
+      </picture>
       <span className="preset-footer"><span><strong>{preset.name[locale]}</strong><small>{t('welcome.presetSummary')}</small></span><ArrowRightIcon/></span>
     </button>)}
   </div>;

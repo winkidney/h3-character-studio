@@ -206,7 +206,29 @@
             "SW",
             "W",
             "NW"
-          ]
+          ],
+          "seed": "41",
+          "fps": 24.0,
+          "steps": 40,
+          "frames": 56,
+          "overrides": {
+            "N": {
+              "seed": "2026102912"
+            },
+            "S": {
+              "seed": "2026102901"
+            },
+            "E": {
+              "seed": "2026102903",
+              "prompt_layer": {
+                "direction_detail": "保持朝画面右方的侧面。在镜头内平稳地连续走完两个完整循环，每个循环先迈左脚、再迈右脚，步幅短而均匀。近侧带扣的靴子前迈时近侧手向后摆，换脚时近侧手向前摆。双腿在身下交会，承重脚贴地，两次循环的节奏一致。"
+              }
+            },
+            "W": {
+              "seed": "2026102904"
+            }
+          },
+          "loop": true
         },
         {
           "name": {
@@ -216,9 +238,43 @@
           "action": "idle-breathe",
           "directions": [
             "S"
-          ]
+          ],
+          "seed": "2026102900",
+          "fps": 14,
+          "steps": 40,
+          "frames": 56,
+          "loop": true
+        },
+        {
+          "name": {
+            "en": "Welcome wave",
+            "zh-CN": "南向招手"
+          },
+          "action": "custom",
+          "directions": [
+            "S"
+          ],
+          "seed": "2026102905",
+          "fps": 28,
+          "steps": 40,
+          "frames": 56,
+          "prompt_layer": {
+            "summary": "阿澄面向来客，抬起右手招呼一次。",
+            "detailed_description": "阿澄从参考图的站姿开始，把空着的右手抬到肩与脸颊之间，手腕带动手掌向两侧轻摆两次。她看向来客轻轻微笑，放下右手回到起始站姿。双脚始终踩在原处，另一只手放松垂在身旁。"
+          },
+          "loop": false
         }
-      ]
+      ],
+      "preview": {
+        "path": "acheng/preview.webp",
+        "sha256": "6fabb15d349c718b264b73c1dc94c0886f84867bf66e630b9864fde002534d45"
+      },
+      "global_prompt": {
+        "retention_analysis": "保持原图的身高比例、银蓝色短发、猫耳、深蓝短外套和棕靴，钥匙随角色左腰一起移动"
+      },
+      "pixel_recipe": {
+        "edge": "0.08"
+      }
     },
     {
       "id": "deepseek",
@@ -671,7 +727,25 @@
             "SW",
             "W",
             "NW"
-          ]
+          ],
+          "seed": "41",
+          "fps": 24.0,
+          "steps": 40,
+          "frames": 56,
+          "overrides": {
+            "N": {
+              "seed": "2026102912",
+              "prompt_layer": {
+                "direction_detail": "正背面，角色沿两条平行的脚印向前走。左靴始终在左髋下方，右靴在右髋下方，两只靴子之间留有可见间距。一只脚掌稳定踏地时，另一只脚跟抬起，鞋底短暂朝向镜头；随后两脚交换承重。手臂在髋侧对侧轻摆，双辫稍后跟随。"
+              }
+            },
+            "S": {
+              "prompt_layer": {
+                "direction_detail": "正面。左脚迈向镜头时，右手从腰侧摆到围裙前方，右袖口遮住一小块裙面；左手沿身体另一侧退到胯旁。随后右脚前迈，左手摆到围裙前方，右手退到胯旁。两次交替中双肩放松，双辫和袖口分开可辨。嘴唇保持首帧的闭合表情。"
+              }
+            }
+          },
+          "loop": true
         },
         {
           "name": {
@@ -681,9 +755,27 @@
           "action": "idle-breathe",
           "directions": [
             "SW"
-          ]
+          ],
+          "seed": "41",
+          "fps": 24.0,
+          "steps": 40,
+          "frames": 56,
+          "prompt_layer": {
+            "detailed_description": "双脚踏实，肩和胸廓随着一次缓慢呼吸微微升降。头随肩自然回落，发梢和衣摆稍后停稳。月形饰物贴随原来的佩戴位置，角色保持原站姿。"
+          },
+          "loop": true
         }
-      ]
+      ],
+      "preview": {
+        "path": "moon/preview.webp",
+        "sha256": "b3b6cc627dfc562e51064fe774620592aec5f888f50dd5315d93ad9461369587"
+      },
+      "global_prompt": {
+        "retention_analysis": "保持原图身高比例、发型、衣摆轮廓及服装色块。仅保留当前方向参考图可见的月形饰物，沿用其位置和朝向，面部沿用参考图的表情"
+      },
+      "pixel_recipe": {
+        "edge": "0.08"
+      }
     }
   ]
 }

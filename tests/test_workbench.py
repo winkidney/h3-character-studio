@@ -9,7 +9,7 @@ from unittest.mock import patch
 from PIL import Image
 
 from h3_character_studio import core, prompts, reference, workflow
-from h3_character_studio.studio import motion, pixels, project
+from h3_character_studio.studio import motion, pixels, presets, project
 from h3_character_studio.studio.worker import Studio
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,20 +43,26 @@ class WorkbenchTest(unittest.TestCase):
                 authored = p.get("action_nodes")
                 self.assertEqual(set(p.get("masters")), set(prompts.DIRECTION_TEXT))
                 self.assertEqual([a["common"]["action"] for a in authored],
-                                 ["walk", "idle-tail", "custom", "custom"] if key == "deepseek" else ["walk", "idle-breathe"])
+                                 {"deepseek": ["walk", "idle-tail", "custom", "custom"],
+                                  "acheng": ["walk", "idle-breathe", "custom"],
+                                  "moon": ["walk", "idle-breathe"]}[key])
                 for action in authored:
                     specs = motion.compile_node(p, action)
                     self.assertEqual(len(specs), 8 if action["common"]["action"] == "walk" else 1)
                     recipe_count += len(specs)
                     if action["common"]["action"].startswith("idle"):
                         self.assertEqual(specs[0]["direction"], "SW" if key == "moon" else "S")
-                    if action["common"]["action"] == "custom":
+                    if action["common"]["action"] == "custom" and key == "deepseek":
                         direction, seed, fps, digest = specialty_prompts[action["name"]]
                         self.assertEqual(specs[0]["direction"], direction)
                         self.assertEqual(specs[0]["seed"], seed)
                         self.assertEqual(specs[0]["settings"]["fps"], fps)
                         self.assertEqual(specs[0]["settings"]["frames"], 107)
                         self.assertEqual(sha256(specs[0]["final_prompt"].encode()).hexdigest(), digest)
+                        self.assertFalse(action["loop"])
+                    if key == "acheng" and action["common"]["action"] == "custom":
+                        self.assertEqual(specs[0]["direction"], "S")
+                        self.assertEqual(specs[0]["seed"], "2026102905")
                         self.assertFalse(action["loop"])
                     heights, grounds = set(), set()
                     for s in specs:
@@ -92,9 +98,37 @@ class WorkbenchTest(unittest.TestCase):
                     self.assertLessEqual(max(grounds) - min(grounds), 1)
                     one = motion.compile_node(p, {**action, "directions": [specs[0]["direction"]]})[0]
                     self.assertEqual(one["reference_layout"], specs[0]["reference_layout"])
-        self.assertEqual(recipe_count, 29)
+        self.assertEqual(recipe_count, 30)
         self.assertEqual({row["id"]: row["direction"] for row in self.studio.presets.action_templates()},
                          {"eat-rice": "SE", "wear-basin": "SW"})
+
+    def test_preset_preview_resolves_only_its_catalogued_webp(self):
+        catalog = presets.Catalog(self.temp)
+        image = self.temp / "preview.webp"
+        frames = [Image.new("RGBA", (8, 8), color) for color in ("red", "blue")]
+        frames[0].save(image, save_all=True, append_images=frames[1:], duration=100, loop=0)
+        record = {"path": image.name, "sha256": core.digest(image)}
+        catalog.entries = {"moon": {"name": {"en": "Moon"}, "preview": record}}
+        self.assertTrue(catalog.choices()[0]["animated_preview"])
+        self.assertEqual(catalog.asset("moon", "preview"), (image, record))
+        image.write_bytes(b"damaged")
+        with self.assertRaisesRegex(ValueError, "does not match the catalog"):
+            catalog.asset("moon", "preview")
+        image.unlink()
+        with self.assertRaises(FileNotFoundError):
+            catalog.asset("moon", "preview")
+
+    def test_preset_prompt_and_finishing_recipe_survive_reopen(self):
+        entry = self.studio.presets.entry("acheng")
+        entry["global_prompt"] = {"retention_analysis": "保持参考图中的身高与服装比例"}
+        entry["pixel_recipe"] = {"edge": "0.08"}
+        self.create("acheng")
+        p = self.studio.open(self.temp / "acheng")
+        self.assertEqual(p.get("global_prompt"), entry["global_prompt"])
+        for node in p.get("action_nodes"):
+            self.assertEqual(p.get("canvas_draft")["recipes"][node["id"]], {"edge": "0.08"})
+            for spec in motion.compile_node(p, node):
+                self.assertIn(entry["global_prompt"]["retention_analysis"], spec["final_prompt"])
 
     def test_explicit_chroma_conflict_stops_auto_matting_before_gpu(self):
         p = self.create("deepseek")
@@ -202,7 +236,8 @@ class WorkbenchTest(unittest.TestCase):
     def test_migration_keeps_old_action_ids_choices_and_frozen_verbatim(self):
         p = self.create("acheng")
         p.set("paused", True)
-        walk, idle = p.get("action_nodes")
+        actions = {a["common"]["action"]: a for a in p.get("action_nodes")}
+        walk, idle = actions["walk"], actions["idle-breathe"]
         view = p.artifact(p.get("masters")["S"], "image")["provenance"]["source"]
         legacy_walk = {key: value for key, value in walk.items() if key != "prompt_layer"}
         legacy_walk["common"]["prompt"] = "原来共用的步态。"
