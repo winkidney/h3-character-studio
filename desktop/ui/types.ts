@@ -2,8 +2,6 @@ import type {Issue, Message, Preferences} from './i18n';
 
 export type Direction = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
 export type Motion = 'walk' | 'idle-breathe' | 'idle-look' | 'idle-tail' | 'dance' | 'custom';
-export type NodeId = 'design' | 'actions' | 'pixel' | 'export';
-export const stages: NodeId[] = ['design', 'actions', 'pixel', 'export'];
 export const directions: Direction[] = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 export const fields = ['role', 'style', 'silhouette', 'outfit', 'colors', 'notes'] as const;
 export type Template = {id: string; title: string} & Record<typeof fields[number], string>;
@@ -41,7 +39,11 @@ export type PixelSettings = {
   loop?:boolean; finish?:boolean; edge?:string; repair?:Partial<Record<DarkEdgeParameter,string>>;
 };
 export type PixelDraft = Record<string,PixelSettings>;
-export type Workspace = {name:string; action_nodes:ActionNode[]; pixel_draft:PixelDraft};
+export type PixelRecipe = Omit<PixelSettings,'start'|'stop'|'crop'|'durations'>;
+export type ExportSize = 128|256;
+export type CanvasDraft = {recipes:Record<string,PixelRecipe>; inputs:Record<string,string>; export_ids:string[]; export_sizes:ExportSize[]};
+export type Workspace = {name:string; action_nodes:ActionNode[]; pixel_draft:PixelDraft; canvas_draft:CanvasDraft};
+export type MotionSubmission = {id:string; directions?:Direction[]; process:boolean};
 export type Preset = {id:string; name:Record<Preferences['locale'],string>};
 export type JobDetails = {prompt?:string; detail:string; direction_input?:Pick<Image,'path'|'sha256'>; spec:{
   seed:string; background?:string; settings:Partial<MotionDraft>;
@@ -50,9 +52,10 @@ export type JobDetails = {prompt?:string; detail:string; direction_input?:Pick<I
 }};
 export type EditableRecipe = {draft:MotionDraft; name:string; loop:boolean; omitted_guides:number};
 export type Project = {id: string; root: string; name: string; draft: Template; paused: boolean; selected: string | null;
-  identity: string|null; preset: string|null; action_nodes: ActionNode[]; pixel_draft: PixelDraft;
+  identity: string|null; preset: string|null; action_nodes: ActionNode[]; pixel_draft: PixelDraft; canvas_draft: Partial<CanvasDraft>;
   masters: Partial<Record<Direction,string>>; references: string[]; images: Image[]; sources: Source[]; renders: Render[];
-  positions: Partial<Record<string,{x:number;y:number}>>; saved_templates: Template[]; jobs: Job[]};
+  canvas_positions: Partial<Record<string,{x:number;y:number}>>; saved_templates: Template[]; jobs: Job[];
+  job_counts:Partial<Record<JobState,number>>};
 export type State = {project: Project | null; recent: string[]; presets: Preset[]; directions: Record<Direction,string>;
   actions: Record<Motion,string>; h3_options:MotionOptions; pixel_options: {max_edge_fit_error:NumberControl;
     edge_finish_defaults:Record<Source['mode'],boolean>; dark_edge_repair:Record<DarkEdgeParameter,NumberControl>};

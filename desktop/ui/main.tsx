@@ -1,20 +1,16 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {ArrowRightIcon, FolderOpenIcon, ListOrderedIcon, PlusIcon, SaveIcon, Settings2Icon, XIcon} from 'lucide-react';
+import {ArrowRightIcon, FolderOpenIcon, PlusIcon, SaveIcon, Settings2Icon, XIcon} from 'lucide-react';
 import {Alert, AlertDescription, AlertTitle} from '@/components/ui/alert';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import logo from '../branding/copper-courier.png';
-import {Canvas} from './canvas';
-import {History} from './history';
-import {InputEditor, Inputs} from './inputs';
-import {ExportEditor, PixelEditor} from './inspector';
+import {canvasDraft} from './canvas-model';
 import {Language, translate, useI18n, type Issue, type Preferences} from './i18n';
-import {MotionEditor} from './motion-editor';
-import {Queue} from './queue';
+import {TaskCounter} from './queue';
 import {Settings} from './settings';
-import {presetAsset, stages, type ActionNode, type Direction, type EditableRecipe, type Invoke, type NodeId,
-  type PixelSettings, type State, type Workspace} from './types';
+import {Workbench} from './workbench';
+import {presetAsset, type Invoke, type MotionSubmission, type State, type Workspace} from './types';
 import './studio.css';
 
 function useDark(preference:Preferences['theme']) {
@@ -46,8 +42,6 @@ function Desktop({initial}:{initial:Preferences}) {
     preferenceError={preferenceError} dismissPreferenceError={()=>setPreferenceError(false)} dark={dark}/></Language>;
 }
 
-const uid=()=> 'r-'+crypto.randomUUID().replaceAll('-','');
-
 function App({preferences,updatePreferences,preferenceError,dismissPreferenceError,dark}:{
   preferences:Preferences;updatePreferences:(change:Partial<Preferences>)=>void;
   preferenceError:boolean;dismissPreferenceError:()=>void;dark:boolean;
@@ -57,12 +51,8 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   const [notice,setNotice]=useState<{error:boolean;issue:Issue}>();
   const [busy,setBusy]=useState(false);
   const [closing,setClosing]=useState(false);
-  const [nodeId,selectNode]=useState('design');
-  const [picked,pick]=useState('');
-  const [direction,setDirection]=useState<Direction>('S');
-  const [pixelSource,setPixelSource]=useState('');
-  const [draft,setDraft]=useState<Workspace|null>(null);
-  const [exportSelection,setExportSelection]=useState(0);
+  const [edits,setEdits]=useState<{key:string;value:Workspace}>();
+  const [tasks,setTasks]=useState(false);
   const [projectDialog,setProjectDialog]=useState<'new'|'open'>();
   const currentCommand=useRef(false);
   const epoch=useRef(0);
@@ -82,17 +72,19 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   },[showError]);
   useEffect(()=>{void refresh();const timer=setInterval(refresh,1300);return()=>clearInterval(timer);},[refresh]);
   const project=state?.project??null;
-  const workspace=draft??(project?{name:project.name,action_nodes:project.action_nodes,pixel_draft:project.pixel_draft}:null);
-  const actions=workspace?.action_nodes??[];
-  const action=actions.find(a=>a.id===nodeId)??actions[0];
-  const panel:NodeId=stages.includes(nodeId as NodeId)?nodeId as NodeId:'actions';
-  useEffect(()=>{
-    selectNode('design');pick('');setPixelSource('');setDirection('S');setDraft(null);
-  },[project?.id,project?.root]);
+  const key=project?project.root+'\x00'+project.id:'';
+  const draft=edits?.key===key?edits.value:undefined;
+  const base=project?{name:project.name,action_nodes:project.action_nodes,pixel_draft:project.pixel_draft,
+    canvas_draft:canvasDraft(project.canvas_draft)}:null;
+  const workspace=draft??base;
+  const update=(edit:(previous:Workspace)=>Workspace)=>{
+    if(base)setEdits(current=>({key,value:edit(current?.key===key?current.value:base)}));
+  };
+  useEffect(()=>setTasks(false),[key]);
   useEffect(()=>{
     window.studio.pendingEdits(draft&&project?{...draft,project:project.id}:null);
   },[draft,project?.id]);
-  useEffect(()=>window.studio.onSavedOnClose(()=>{setDraft(null);void refresh();}),[refresh]);
+  useEffect(()=>window.studio.onSavedOnClose(()=>{setEdits(undefined);void refresh();}),[refresh]);
 
   const run:Invoke=async(method,params={})=>{
     const silent=method==='project.position';
@@ -116,7 +108,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
 
   const save=async()=>{
     if(!draft)return true;
-    if(await run('project.save',draft)){setDraft(current=>current===draft?null:current);return true;}
+    if(await run('project.save',draft)){setEdits(current=>current?.value===draft?undefined:current);return true;}
     return false;
   };
   useEffect(()=>{
@@ -134,44 +126,16 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       const choice=await window.studio.confirmEdits();
       if(choice==='cancel'||choice==='save'&&!await save())return;
     }
-    if(await run(method,params)){setDraft(null);setProjectDialog(undefined);}
+    if(await run(method,params)){setEdits(undefined);setProjectDialog(undefined);}
   };
   const pickProject=async(kind:'new'|'open',preset?:string)=>{
     const [path]=await window.studio.choose('folder');
     if(path)await changeProject('project.'+kind,{path,...(preset?{preset}:{})});
   };
-  const change=(edit:Partial<Workspace>)=>{if(workspace)setDraft({...workspace,...edit});};
-  const editAction=(node:ActionNode)=>change({action_nodes:actions.map(a=>a.id===node.id?node:a)});
-  const addAction=(copy?:ActionNode)=>{
-    if(!state||actions.length>=32)return;
-    const {direction:_,view_id:__,...defaults}=state.h3_options.defaults;
-    const node:ActionNode=copy?{...copy,id:uid(),name:t('action.copyName',{name:copy.name}).slice(0,80)}:
-      {id:uid(),name:t('action.newName'),directions:[direction],common:{...defaults,action:'custom'},
-        loop:true,use_identity:true,overrides:{}};
-    change({action_nodes:[...actions,node]});selectNode(node.id);
+  const queue=async(rows:MotionSubmission[])=>{
+    if(workspace&&await run('h3.enqueueNodes',{workspace,actions:rows}))setEdits(current=>current?.value===draft?undefined:current);
   };
-  const fromRecipe=(recipe:EditableRecipe)=>{
-    if(actions.length>=32)return;
-    const {direction,view_id,...common}=recipe.draft;
-    const node:ActionNode={id:uid(),name:recipe.name,directions:[direction],common,loop:recipe.loop,
-      use_identity:!!common.identity_id,overrides:view_id?{[direction]:{view_id}}:{}};
-    change({action_nodes:[...actions,node]});selectNode(node.id);setDirection(direction);
-    if(recipe.omitted_guides)setNotice({error:false,issue:{key:'h3.guidesOmitted',values:{count:recipe.omitted_guides}}});
-  };
-  const queue=async(rows:{id:string;directions?:Direction[]}[])=>{
-    if(workspace&&await run('h3.enqueueNodes',{workspace,actions:rows}))setDraft(current=>current===draft?null:current);
-  };
-  const inspect=(id:string)=>{
-    selectNode(id);
-    if(id==='pixel'){
-      const source=picked.startsWith('source:')?picked.slice(7):project?.renders.find(r=>r.id===picked)?.source;
-      if(source)setPixelSource(source);
-    }
-  };
-  const goToPixels=(id:string)=>{setPixelSource(id);pick('source:'+id);selectNode('pixel');};
-  const goToExport=(id:string)=>{pick(id);setExportSelection(n=>n+1);selectNode('export');};
-  const editPixel=(id:string,settings:PixelSettings)=>workspace&&change({pixel_draft:{...workspace.pixel_draft,[id]:settings}});
-  const activeCount=project?.jobs.filter(j=>['queued','running','reconcile','cancelling','unknown'].includes(j.state)).length??0;
+  const toggleTasks=()=>setTasks(value=>!value);
   const alert=preferenceError?{error:true,issue:{key:'error.preferences'}}:notice;
   const presets=<div className="preset-gallery" aria-label={t('welcome.presets')}>
     {(state?.presets??[]).map(preset=><button type="button" className="preset-card" key={preset.id} disabled={busy}
@@ -194,9 +158,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
         <Button variant="ghost" size="sm" onClick={()=>setProjectDialog('new')}><PlusIcon/>{t('shell.new')}</Button>
         <Button variant="ghost" size="sm" onClick={()=>state?.recent.length?setProjectDialog('open'):void pickProject('open')}><FolderOpenIcon/>{t('shell.open')}</Button>
         {project&&<Button variant="outline" size="sm" disabled={!draft||busy} onClick={()=>void save()} title="Ctrl+S"><SaveIcon/>{t('edit.save')}</Button>}
-        <Queue state={state} project={project} run={run} trigger={<Button variant="outline" size="sm" className={activeCount?'queue-live':''}>
-          <ListOrderedIcon/>{t('shell.queue')}<output>{activeCount}</output>
-        </Button>}/>
+        {project&&<TaskCounter project={project} open={tasks} toggle={toggleTasks}/>}
         <Settings preferences={preferences} setPreferences={updatePreferences} state={state} run={run}
           trigger={<Button variant="outline" size="sm"><Settings2Icon/>{t('shell.settings')}</Button>}/>
       </nav>
@@ -219,24 +181,9 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       {!!state?.recent.length&&<section className="recent"><h2>{t('welcome.recent')}</h2>
         {recent}
       </section>}
-    </main>:<main className="desk">
-      <Inputs project={project} direction={direction} select={d=>{if(d)setDirection(d);selectNode('design');}}/>
-      <div className="canvas-column" key={project.root+project.id}>
-        <Canvas project={project} actions={actions} dark={dark} selected={nodeId} select={inspect} add={()=>addAction()} run={run}/>
-        <History project={project} picked={picked} onPick={pick} run={run} onRecipe={fromRecipe}
-          onProcess={goToPixels} onExport={goToExport} nativeReady={Boolean(state?.pack.ready&&state.models.ready)}/>
-      </div>
-      <aside className="inspector" aria-label={t('workbench.inspector')}>
-        <div className="eyebrow">{t('workbench.inspector')}</div><h2>{t(`stage.${panel}`)}</h2>
-        {panel==='design'&&<InputEditor project={project} direction={direction} name={workspace.name} onName={name=>change({name})} run={run}/>}
-        {panel==='actions'&&state&&<MotionEditor key={action?.id} node={action} actions={actions} select={selectNode} onChange={editAction}
-          onAdd={addAction} onRemove={id=>{change({action_nodes:actions.filter(a=>a.id!==id)});selectNode('actions');}} onQueue={rows=>void queue(rows)}
-          project={project} state={state} direction={direction} onDirection={setDirection} run={run}/>}
-        {panel==='pixel'&&state&&<PixelEditor key={project.id} project={project} state={state} sourceId={pixelSource}
-          onSource={id=>{setPixelSource(id);pick('source:'+id);}} pixel={workspace.pixel_draft} onEdit={editPixel} run={run}/>}
-        {panel==='export'&&<ExportEditor key={project.id+exportSelection} project={project} picked={picked} onPick={pick} run={run}/>}
-      </aside>
-    </main>}
+    </main>:state&&<Workbench key={key} project={project} state={state} workspace={workspace} update={update} queue={queue}
+      run={run} busy={busy||closing} dark={dark} tasks={tasks} toggleTasks={toggleTasks} onPreset={()=>setProjectDialog('new')}
+      onGuides={count=>setNotice({error:false,issue:{key:'h3.guidesOmitted',values:{count}}})}/>}
     <Dialog open={!!projectDialog} onOpenChange={on=>{if(!on)setProjectDialog(undefined);}}>
       {projectDialog&&<DialogContent className={projectDialog==='new'?'preset-dialog':'recent-dialog'}>
         <DialogHeader><DialogTitle>{t(projectDialog==='new'?'shell.new':'shell.open')}</DialogTitle>

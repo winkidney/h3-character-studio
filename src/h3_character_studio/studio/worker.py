@@ -14,13 +14,13 @@ import time
 import traceback
 
 from .. import core, generation, workflow
-from . import edge_worker, install, motion, pixels, presets, project, runtime
+from . import canvas, edge_worker, install, motion, pixels, presets, project, runtime
 from .aw import chroma, dark_edges
 from .messages import Notice, Progress
 from .process_tree import OwnedTree
 
 
-BACKGROUND_READS = {"state", "asset.path", "preset.asset", "project.position", "pixels.edge_failure", "h3.details"}
+BACKGROUND_READS = {"state", "asset.path", "preset.asset", "project.position", "pixels.edge_failure", "h3.details", "queue.history"}
 
 
 class Studio:
@@ -125,12 +125,13 @@ class Studio:
             raise Notice("error.projectName", "Give the project a name of at most 120 characters")
         if not isinstance(nodes, list) or len(nodes) > 32:
             raise ValueError("Use at most 32 action nodes")
-        actions = [motion.node(p, row) for row in nodes]
+        actions = [motion.node(p, row, editing=True) for row in nodes]
         if len({row["id"] for row in actions}) != len(actions):
             raise ValueError("Action node identities must be distinct")
         if not isinstance(pixel, dict) or len(json.dumps(pixel)) > 256 * 1024:
             raise ValueError("Invalid pixel workspace draft")
-        return {"name": name.strip(), "action_nodes": actions, "pixel_draft": pixel}
+        return {"name": name.strip(), "action_nodes": actions, "pixel_draft": pixel,
+                "canvas_draft": canvas.workspace(p, args.get("canvas_draft", p.get("canvas_draft")), actions)}
 
     def queue_nodes(self, p, args):
         workspace = self.workspace(p, args["workspace"])
@@ -148,7 +149,14 @@ class Studio:
             if (not isinstance(directions, list) or not directions or len(set(directions)) != len(directions)
                     or set(directions) - set(row["directions"])):
                 raise ValueError("Choose a selected direction from the action")
-            takes.extend(motion.compile_node(p, {**row, "directions": directions}))
+            process = selection.get("process", row["common"]["auto_pixels"])
+            if type(process) is not bool:
+                raise ValueError("Choose whether to process the generated footage")
+            validated = motion.node(p, {**row, "directions": directions,
+                                        "common": {**row["common"], "auto_pixels": process}})
+            recipe = workspace["canvas_draft"]["recipes"].get(row["id"], {})
+            options = pixels.options_from_draft("toonout", recipe, loop=row["loop"]) if process else None
+            takes.extend(motion.compile_node(p, validated, pixel_options=options))
         if len(takes) > 32:
             raise ValueError("Generate at most 32 clips at once")
         self.runtime.layout()
@@ -157,7 +165,7 @@ class Studio:
         self.wake.set()
         return self.current()
 
-    def open_sample(self):
+    def open_sample(self, locale="en"):
         meta = install.read_json(self.sample / "sample.json")
         target = self.home / "examples" / meta["id"]
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -175,12 +183,26 @@ class Studio:
                     masters = {letter: sample.accept_master(entry["id"], letter,
                                preserve_canvas=meta.get("preserve_master_canvas") is True)
                                for letter, entry in assets.items()}
+                    by_action = {}
+                    for clip in meta["clips"]:
+                        kind = clip.get("action")
+                        if kind not in runtime.ACTIONS or "recipe" not in clip:
+                            continue
+                        if kind not in by_action:
+                            name = {"walk": "行走", "idle-tail": "摆尾待机"}.get(kind, runtime.ACTIONS[kind]) if locale == "zh-CN" else runtime.ACTIONS[kind]
+                            by_action[kind] = dict(id=project.uid(), name=name, directions=[], common={"action": kind}, use_identity=False)
+                        if clip["direction"] not in by_action[kind]["directions"]:
+                            by_action[kind]["directions"].append(clip["direction"])
+                    if by_action:
+                        sample.set("action_nodes", [motion.node(sample, row) for row in by_action.values()])
                     for clip in meta["clips"]:
                         entry = project.uid()
                         options = clip.get("pixel_options", {})
                         origin = dict(provider=clip["provider"], sample=True, master=masters[clip["direction"]])
                         if "recipe" in clip:
                             origin.update(sample_id=meta["id"], sample_recipe=clip["key"], action=clip["action"])
+                            if branch := by_action.get(clip["action"]):
+                                origin.update(action_id=branch["id"], name=branch["name"])
                             recipe = clip["recipe"]
                             pose_specs = recipe.get("poses", [])
                             reference = recipe.get("generation_reference")
@@ -322,7 +344,7 @@ class Studio:
             return self.current()
         if method in ("project.open", "project.new", "project.sample"):
             if method == "project.sample":
-                self.open_sample()
+                self.open_sample(args.get("locale", "en"))
             elif method == "project.new" and args.get("preset"):
                 self.new_preset(args["path"], args["preset"], args.get("locale", "en"))
             else:
@@ -386,6 +408,20 @@ class Studio:
         elif method == "project.position":
             id = args["id"]
             x, y = args["x"], args["y"]
+            if args.get("canvas") is True:
+                if not isinstance(id, str):
+                    raise ValueError("Invalid canvas card")
+                if id not in {"design", "actions", "export"}:
+                    project.assert_id(id.removeprefix("pixel-"))
+                if not (-250000 < x < 250000 and -250000 < y < 250000):
+                    raise ValueError("Invalid canvas position")
+                with p.lock:
+                    positions = p.get("canvas_positions")
+                    positions.pop(id, None)
+                    if len(positions) >= 2048:
+                        positions.pop(next(iter(positions)))
+                    p.set("canvas_positions", {**positions, id: {"x": x, "y": y}})
+                return None
             if id not in {"design", "masters", "actions", "pixel", "export"}:
                 project.assert_id(id)
             if not (-10000 < x < 10000 and -10000 < y < 10000):
@@ -528,7 +564,8 @@ class Studio:
             return {"source": p.put("source", source, entry)["id"]}
         elif method == "pixels.enqueue":
             source = p.artifact(args["source"], "source")
-            options = pixels.freeze_options(source, args.get("options", {}), new_job=True)
+            options = (pixels.options_from_draft(source["mode"], args["recipe"], loop=source.get("provenance", {}).get("loop", True))
+                       if "recipe" in args else pixels.freeze_options(source, args.get("options", {}), new_job=True))
             pixels.validate_options(source, options)
             self.start_job(p, "pixels", dict(label=source["label"], source=source, options=options))
         elif method == "pixels.edge_failure":
@@ -540,6 +577,10 @@ class Studio:
             return p.export(args["folder"], args["ids"], args.get("sizes", (128, 256)))
         elif method == "queue.pause":
             p.set("paused", args["paused"] is True)
+        elif method == "queue.history":
+            if "ids" in args:
+                return {"jobs": p.task_statuses(args["ids"])}
+            return p.task_page(args["before"], failed=args.get("failed") is True)
         elif method == "queue.cancel":
             p.cancel(p.job(args["id"])["id"])
         elif method == "queue.retry":

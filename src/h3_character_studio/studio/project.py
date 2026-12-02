@@ -71,7 +71,9 @@ class Project:
             db.executemany("INSERT OR IGNORE INTO project VALUES (?,?)", (
                 ("branches", "[]"), ("masters_by_design", "{}"), ("identity", json.dumps(self.get("selected"))),
                 ("preset", "null"), ("action_nodes", "null"), ("pixel_draft", "{}"),
+                ("canvas_draft", "{}"), ("canvas_positions", "{}"),
             ))
+            db.execute("CREATE INDEX IF NOT EXISTS job_newest ON job(created DESC,id DESC)")
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='version'").fetchone():
                 db.execute("""CREATE TABLE version(id TEXT PRIMARY KEY, scope TEXT NOT NULL,
                               number INTEGER NOT NULL, created REAL NOT NULL, UNIQUE(scope, number))""")
@@ -319,33 +321,62 @@ class Project:
             db.execute("UPDATE job SET state=CASE WHEN state='running' THEN 'cancelling' ELSE 'cancelled' END,"
                        " detail='Cancellation requested' WHERE id=? AND state IN ('queued','running','reconcile')", (id,))
 
+    @staticmethod
+    def task_summary(row, version):
+        row = dict(row)
+        spec = json.loads(row.pop("spec"))
+        row.pop("result", None)
+        row["version"] = version
+        row["label"] = spec.get("label", row["kind"])
+        for key in ("action", "direction", "action_id", "name"):
+            if key in spec:
+                row[key] = spec[key]
+        if row["kind"] == "pixels" and "source" in spec:
+            row["source"] = spec["source"].get("id")
+            options = spec.get("options", {})
+            row["edge_finish"] = options.get("edge_finish", False)
+            if spec["source"].get("mode") == "toonout":
+                row["max_edge_fit_error"] = options.get("max_edge_fit_error", DEFAULT_MAX_EDGE_FIT_ERROR)
+        return row
+
+    def task_rows(self, predicate, arguments, limit=""):
+        with self.lock:
+            rows = self.db.execute("""SELECT job.*, version.number AS version_number, version.created AS version_created
+                FROM job LEFT JOIN version ON version.id=job.id WHERE """ + predicate
+                + " ORDER BY job.created DESC,job.id DESC " + limit, arguments).fetchall()
+        jobs = []
+        for raw in rows:
+            row = dict(raw)
+            number, created = row.pop("version_number"), row.pop("version_created")
+            jobs.append(self.task_summary(row, None if number is None else dict(number=number, created=created)))
+        return jobs
+
+    def task_page(self, before, *, failed=False):
+        id, created = assert_id(before["id"]), before["created"]
+        if type(created) not in (int, float) or not 0 <= created <= 1e12:
+            raise ValueError("Invalid task history cursor")
+        jobs = self.task_rows("(job.created<? OR (job.created=? AND job.id<?)) AND (?=0 OR job.state='failed')",
+                              (created, created, id, failed), "LIMIT 101")
+        return {"jobs": jobs[:100], "more": len(jobs) > 100}
+
+    def task_statuses(self, ids):
+        if not isinstance(ids, list) or not 1 <= len(ids) <= 200:
+            raise ValueError("Select up to 200 tasks")
+        return self.task_rows("job.id IN (" + ",".join("?" for _ in ids) + ")", [assert_id(id) for id in ids])
+
     def snapshot(self):
         with self.lock:
             profile = {row["key"]: json.loads(row["data"]) for row in self.db.execute("SELECT * FROM project")}
             versions = {row["id"]: {"number": row["number"], "created": row["created"]}
                         for row in self.db.execute("SELECT id,number,created FROM version")}
-            jobs = [self.decode_job(row) for row in self.db.execute(
-                """SELECT * FROM job WHERE kind='h3' OR state IN ('queued','running','reconcile','cancelling','unknown')
-                   OR id IN (SELECT id FROM job ORDER BY created DESC,id LIMIT 200) ORDER BY created DESC,id""")]
-            # Job receipts are kept in SQLite and on disk, not pushed through the renderer on every poll.
-            for row in jobs:
-                spec = row.pop("spec")
-                row["label"] = spec.get("label", row["kind"])
-                for key in ("action", "direction", "action_id", "name"):
-                    if key in spec:
-                        row[key] = spec[key]
-                if row["kind"] == "pixels" and "source" in spec:
-                    row["source"] = spec["source"].get("id")
-                    options = spec.get("options", {})
-                    row["edge_finish"] = options.get("edge_finish", False)
-                    if spec["source"].get("mode") == "toonout":
-                        row["max_edge_fit_error"] = options.get("max_edge_fit_error", DEFAULT_MAX_EDGE_FIT_ERROR)
-                row.pop("result", None)
-                row["version"] = versions.get(row["id"])
+            jobs = [self.task_summary(row, versions.get(row["id"])) for row in self.db.execute(
+                """SELECT * FROM job WHERE state IN ('queued','running','reconcile','cancelling','unknown')
+                   OR id IN (SELECT id FROM job ORDER BY created DESC,id DESC LIMIT 200) ORDER BY created DESC,id DESC""")]
+            counts = {row["state"]: row["total"] for row in self.db.execute("SELECT state,COUNT(*) AS total FROM job GROUP BY state")}
             sources = [dict(item, version=versions.get(item["id"])) for item in self.items("source")]
             renders = [dict(item, version=versions.get(item["id"])) for item in self.items("render")]
         return {**profile, "root": str(self.root), "images": self.items("image"), "sources": sources,
-                "renders": renders, "jobs": jobs}
+                "renders": renders, "jobs": jobs, "job_counts": counts}
 
     def asset_path(self, name):
         if not isinstance(name, str) or len(name) > 500 or "\\" in name or ":" in name:

@@ -1,4 +1,5 @@
 """Editable H3 recipes and the boundary between project images and submitted inputs."""
+import math
 import re
 
 from .. import core, reference
@@ -44,6 +45,23 @@ def checked_reference(p, image_id):
     return {k: image[k] for k in ("id", "path", "sha256")}
 
 
+def editable_draft(data):
+    """Save incomplete card inputs without treating them as executable recipes."""
+    result = draft({"action": data.get("action"), "direction": data.get("direction")})
+    for key, default in result.items():
+        if key not in data or key == "mid_guide_frame":
+            continue
+        value = data[key]
+        if type(default) in (int, float):
+            valid = value is None or (type(value) in (int, float) and math.isfinite(value))
+        else:
+            valid = type(value) is type(default) and (not isinstance(value, str) or len(value) <= 16000)
+        if not valid:
+            raise ValueError("Invalid editable action field")
+        result[key] = value
+    return result
+
+
 def compile_take(p, data):
     edit = draft(data)
     action, direction = edit["action"], edit["direction"]
@@ -77,18 +95,19 @@ def compile_take(p, data):
     return spec
 
 
-def node(p, data):
+def node(p, data, *, editing=False):
     from .project import assert_id
 
     name = data.get("name")
-    if not isinstance(name, str) or not name.strip() or len(name) > 80:
+    if not isinstance(name, str) or (not editing and not name.strip()) or len(name) > 80:
         raise Notice("error.actionName", "Give the motion a name of at most 80 characters")
     directions = data.get("directions")
     if (not isinstance(directions, list) or not directions or len(directions) > 8
             or any(not isinstance(d, str) or d not in runtime.DIRECTIONS for d in directions)
             or len(set(directions)) != len(directions)):
         raise ValueError("Select one or more distinct directions")
-    common = draft({**data["common"], "direction": directions[0], "view_id": ""})
+    read = editable_draft if editing else draft
+    common = read({**data["common"], "direction": directions[0], "view_id": ""})
     common.pop("direction")
     common.pop("view_id")
     loop = data.get("loop", True)
@@ -106,7 +125,8 @@ def node(p, data):
     for direction, override in overrides.items():
         if not isinstance(override, dict) or set(override) - {"prompt", "seed", "view_id"}:
             raise ValueError("Only the prompt, seed and reference can be overridden by direction")
-        value = draft({**common, "direction": direction, **override})
+        read = editable_draft if editing or direction not in directions else draft
+        value = read({**common, "direction": direction, **override})
         if value["view_id"]:
             checked_reference(p, value["view_id"])
         cleaned[direction] = {key: value[key] for key in override}
@@ -117,7 +137,7 @@ def node(p, data):
                 loop=loop, overrides=cleaned, use_identity=use_identity, prompt_profile=profile)
 
 
-def compile_node(p, action):
+def compile_node(p, action, *, pixel_options=None):
     identity = (action["common"]["identity_id"] or p.get("identity")) if action["use_identity"] else ""
     takes = []
     common = action["common"]
@@ -156,7 +176,8 @@ def compile_node(p, action):
         if direction in bounds:
             spec["reference_layout"] = {**layout, "source_bounds": bounds[direction]}
         if spec["auto_pixels"]:
-            spec["pixel_options"] = pixels.freeze_options({"mode": "toonout"}, {"loop": action["loop"]}, new_job=True)
+            spec["pixel_options"] = pixel_options if pixel_options is not None else pixels.options_from_draft(
+                "toonout", {}, loop=action["loop"])
         takes.append(spec)
     return takes
 

@@ -11,14 +11,16 @@ export function Preview({project,picked}: {project:Project;picked:string}) {
   const raw=project.sources.find(s=>picked===`source:${s.id}`);
   const render=project.renders.find(r=>r.id===picked);
   const source = project.sources.find(s => s.id === render?.source);
-  const [size,setSize] = useState(128);
+  const [requestedSize,setSize] = useState(128);
   const [scale,setScale] = useState(1);
+  const [speed,setSpeed] = useState(1);
   const [frame,setFrame] = useState(0);
   const [play,setPlay] = useState(false);
   const [compare,setCompare] = useState(false);
   const [anchor,setAnchor] = useState(false);
   const [comparison,setComparison] = useState('');
-  const variant = render?.variants.find(v=>v.size===size);
+  const variant = render?.variants.find(v=>v.size===requestedSize)??render?.variants[0];
+  const size=variant?.size??requestedSize;
   const frames = raw?.frames ?? variant?.frames;
   const timingKey = frames?.map(f=>f.duration).join(',') || '';
   const times = useMemo(() => timingKey ? timingKey.split(',').map(seconds) : [], [timingKey]);
@@ -32,7 +34,7 @@ export function Preview({project,picked}: {project:Project;picked:string}) {
     const total=times.reduce((a,b)=>a+b,0);
     const tick=(t:number)=>{
       t0 ??= t;
-      elapsed=(t-t0)/1000;
+      elapsed=(t-t0)/1000*speed;
       if (!loop && elapsed>=total) {
         setFrame(times.length-1);setPlay(false);return;
       }
@@ -43,19 +45,20 @@ export function Preview({project,picked}: {project:Project;picked:string}) {
     };
     tickId=requestAnimationFrame(tick);
     return ()=>cancelAnimationFrame(tickId);
-  },[play,times,loop]);
+  },[play,times,loop,speed]);
   const index=frames?.length?Math.min(frame,frames.length-1):0;
   const chosen=frames?.[index];
   const original = chosen && source?.frames[chosen.source_index ?? index];
   const peers = project.renders.filter(r=>r.id!==render?.id && r.source===render?.source);
   const peer = peers.find(r=>r.id===comparison);
-  const previous = chosen && peer?.variants.find(v=>v.size===size)?.frames.find(f=>f.source_index===chosen.source_index);
+  const previous = chosen && peer?.variants.find(v=>v.size===size)?.frames.find((f,i)=>(f.source_index??i)===(chosen.source_index??index));
   const approval = `preview.${render?.visual_approval}`;
   return <section className="preview" aria-label={t('preview.title')}>
     <div className="preview-top">
       <div><div className="eyebrow">{t('preview.eyebrow')}</div><strong>{t('preview.title')}</strong></div>
       {chosen && <>
-        {variant&&<NativeSelect size="sm" aria-label={t('preview.size')} value={size} onChange={e=>setSize(Number(e.target.value))}>{[128,256].map(n=><option key={n} value={n}>{t('unit.px',{size:n})}</option>)}</NativeSelect>}
+        {variant&&<NativeSelect size="sm" aria-label={t('preview.size')} value={size} onChange={e=>setSize(Number(e.target.value))}>{render?.variants.map(({size:n})=><option key={n} value={n}>{t('unit.px',{size:n})}</option>)}</NativeSelect>}
+        <NativeSelect size="sm" aria-label={t('board.playbackSpeed')} value={speed} onChange={e=>setSpeed(Number(e.target.value))}><option value={0.5}>0.5×</option><option value={1}>1×</option><option value={2}>2×</option></NativeSelect>
         <NativeSelect size="sm" aria-label={t('preview.magnification')} value={scale} onChange={e=>setScale(Number(e.target.value))}><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option></NativeSelect>
         {variant&&<><Label className="toggle"><Checkbox checked={compare} onCheckedChange={value=>setCompare(value===true)}/> {t('preview.source')}</Label>
           <Label className="toggle"><Checkbox checked={anchor} onCheckedChange={value=>setAnchor(value===true)}/> {t('preview.pivot')}</Label></>}

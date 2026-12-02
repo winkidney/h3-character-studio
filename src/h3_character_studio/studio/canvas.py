@@ -1,0 +1,52 @@
+"""Persistence for editable canvas settings, separate from immutable job inputs."""
+import json
+
+from .project import assert_id
+
+
+def workspace(project, data, actions):
+    if not isinstance(data, dict) or len(json.dumps(data, allow_nan=False)) > 256 * 1024:
+        raise ValueError("Invalid canvas workspace draft")
+    allowed = {action["id"] for action in actions}
+    recipes = data.get("recipes", {})
+    inputs = data.get("inputs", {})
+    sizes = data.get("export_sizes", [128, 256])
+    ids = data.get("export_ids", [])
+    if not isinstance(recipes, dict) or not isinstance(inputs, dict) or len(inputs) > 2048:
+        raise ValueError("Invalid branch settings")
+    reusable = {"loop", "finish", "edge", "repair", "pivot", "regions"}
+    if any(not isinstance(row, dict) or row.keys() - reusable for row in recipes.values()):
+        raise ValueError("An action recipe cannot contain settings for a specific source")
+    kept = {}
+    for id, row in recipes.items():
+        if any(type(value) is not bool for key, value in row.items() if key in {"loop", "finish"}) or any(
+                not isinstance(value, str) for key, value in row.items() if key in {"edge", "pivot", "regions"}):
+            raise ValueError("Invalid editable finishing recipe")
+        if "repair" in row and (not isinstance(row["repair"], dict)
+                or any(not isinstance(value, str) for value in row["repair"].values())):
+            raise ValueError("Invalid editable edge repair settings")
+        if id not in allowed:
+            try:
+                source = project.artifact(assert_id(id), "source")
+            except ValueError:
+                continue
+            if source.get("provenance", {}).get("action_id") in allowed:
+                continue
+        kept[id] = row
+    bindings = {}
+    for branch, source_id in inputs.items():
+        source = project.artifact(assert_id(source_id), "source")
+        action_id = source.get("provenance", {}).get("action_id")
+        if branch == action_id and branch not in allowed:
+            # A removed action does not remove the raw footage or its saved selection.
+            branch = source_id
+        if branch != (action_id if action_id in allowed else source_id):
+            raise ValueError("The raw version does not belong to this branch")
+        bindings[branch] = source_id
+    if (not isinstance(sizes, list) or len(sizes) > 2 or any(type(n) is not int or n not in (128, 256) for n in sizes)
+            or not isinstance(ids, list) or len(ids) > 2048):
+        raise ValueError("Invalid export selection")
+    for id in ids:
+        project.artifact(assert_id(id), "render")
+    return dict(recipes=kept, inputs=bindings,
+                export_sizes=sorted(set(sizes)), export_ids=list(dict.fromkeys(ids)))

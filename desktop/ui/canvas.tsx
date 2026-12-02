@@ -1,77 +1,122 @@
-import {useCallback, useEffect} from 'react';
-import {ArrowDownToLineIcon, ClapperboardIcon, ImageIcon, ScanLineIcon} from 'lucide-react';
-import {Background, Controls, Handle, MarkerType, Position, ReactFlow, useNodesState, type Node, type NodeProps} from '@xyflow/react';
-import {Badge} from '@/components/ui/badge';
-import {Card} from '@/components/ui/card';
+import {useEffect, useRef, type ReactNode} from 'react';
+import {FilmIcon, ImagesIcon, LocateFixedIcon, LockKeyholeIcon, PackageIcon, PlusIcon, ScissorsIcon} from 'lucide-react';
+import {Background, Controls, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow,
+  type Edge, type Node, type NodeProps, type XYPosition} from '@xyflow/react';
 import {Button} from '@/components/ui/button';
-import {useI18n} from './i18n';
-import {stages, type ActionNode, type Invoke, type Project} from './types';
+import {Card} from '@/components/ui/card';
+import {NativeSelect} from '@/components/ui/native-select';
+import {useI18n, type MessageKey} from './i18n';
 
-const icons=[ImageIcon,ClapperboardIcon,ScanLineIcon,ArrowDownToLineIcon];
-type Stage=Node<{title:string;index:number;caption:string;status:string;active:boolean;action?:boolean},'stage'>;
-function StageCard({data}:NodeProps<Stage>) {
-  const Icon=icons[data.index];
-  return <Card className={`stage-card${data.active?' current':''}${data.action?' branch-card':''}`}>
-    {(data.index>0||data.action)&&<Handle type="target" position={data.action?Position.Top:Position.Left} isConnectable={false}/>}
-    <div className="stage-head"><Icon/><b>{data.title}</b></div>
-    <p className="stage-caption">{data.caption}</p>
-    <Badge variant="secondary" className="stage-badge">{data.status}</Badge>
-    {!data.action&&data.index<3&&<Handle type="source" position={Position.Right} id="next" isConnectable={false}/>}
-    {!data.action&&data.index===1&&<Handle type="source" position={Position.Bottom} id="branches" isConnectable={false}/>}
+const icons={reference:ImagesIcon,motion:FilmIcon,pixels:ScissorsIcon,output:PackageIcon};
+const labels={reference:'board.cardReference',motion:'board.cardMotion',pixels:'board.cardPixels',output:'board.cardExport'} as const satisfies Record<keyof typeof icons,MessageKey>;
+export const CARD_WIDTH=322;
+export type CardSpec={id:string;kind:keyof typeof icons;title:string;position:XYPosition;body:ReactNode;
+  state:'locked'|'ready'|'draft'; badge?:string};
+export type CardLink={from:string;to:string;locked?:boolean};
+export type CardFocus={id:string;seq:number};
+
+type CardNode=Node<Omit<CardSpec,'id'|'position'>&{hasIn:boolean;hasOut:boolean},'workCard'>;
+const stateLabel={locked:'board.locked',ready:'board.ready',draft:'board.draft'} as const;
+
+function WorkCard({data,selected,id}:NodeProps<CardNode>) {
+  const {t}=useI18n();
+  const Icon=icons[data.kind];
+  return <Card className="canvas-card" data-card={id} data-kind={data.kind} data-state={data.state} data-selected={selected}>
+    <header className="canvas-card-header">
+      <div className="card-mark"><Icon size={17}/></div>
+      <div className="card-heading"><div className="eyebrow">{t(labels[data.kind])}</div><h2 title={data.title}>{data.title}</h2></div>
+      <span className="card-status" data-status={data.state}>{data.state==='locked'?<LockKeyholeIcon size={11}/>:<i/>}
+        {data.badge??t(stateLabel[data.state])}</span>
+    </header>
+    <div className="card-body nodrag nopan nowheel">{data.body}</div>
+    {data.hasIn&&<Handle type="target" position={Position.Left} isConnectable={false}/>}
+    {data.hasOut&&<Handle type="source" position={Position.Right} isConnectable={false}/>}
   </Card>;
 }
+const nodeTypes={workCard:WorkCard};
 
-const nodeTypes={stage:StageCard};
-const edgeStyle={stroke:'var(--canvas-edge)',strokeWidth:2};
-const stageEdges=stages.slice(1).map((id,i)=>({id:`flow-${id}`,source:stages[i],sourceHandle:'next',target:id,
-  markerEnd:{type:MarkerType.ArrowClosed,color:edgeStyle.stroke},style:edgeStyle}));
-const branchStyle={stroke:'var(--canvas-edge)',strokeDasharray:'4 4'};
+function asNodes(cards:CardSpec[], links:CardLink[]):CardNode[] {
+  const targets=new Set(links.map(link=>link.to));
+  const sources=new Set(links.map(link=>link.from));
+  return cards.map(({id,position,...data})=>({id,type:'workCard',position,ariaLabel:data.title,
+    dragHandle:'.canvas-card-header',width:CARD_WIDTH,data:{...data,hasIn:targets.has(id),hasOut:sources.has(id)}}));
+}
+function asEdges(links:CardLink[]):Edge[] {
+  return links.map(({from,to,locked})=>({id:from+'>'+to,source:from,target:to,type:'smoothstep',selectable:false,
+    markerEnd:{type:MarkerType.ArrowClosed,width:12,height:12,color:'var(--canvas-edge)'},
+    style:{stroke:'var(--canvas-edge)',strokeWidth:1.4,strokeDasharray:locked?'4 5':undefined}}));
+}
 
-export function Canvas({project,actions,selected,select,add,run,dark}:{project:Project;actions:ActionNode[];selected:string;
-  select:(id:string)=>void;add:()=>void;run:Invoke;dark:boolean}) {
+type CanvasProps={cards:CardSpec[];links:CardLink[];focus?:CardFocus;move:(id:string,position:XYPosition)=>void;
+  dark:boolean;add:()=>void;canAdd:boolean;onImport:()=>void};
+
+function Flow({cards,links,focus,move,dark,add,canAdd,onImport}:CanvasProps) {
   const {t}=useI18n();
-  const makeNodes=useCallback(()=>{
-    const statuses=[t('stage.approved',{count:Object.keys(project.masters).length}),
-      t('action.count',{count:actions.length}),t('stage.sources',{count:project.sources.length}),
-      project.renders.length?t('stage.versions',{count:project.renders.length}):t('stage.awaiting')];
-    const first=stages.map((id,i):Stage=>({id,type:'stage',ariaLabel:t(`stage.${id}`),
-      position:project.positions[id]??{x:224*i,y:0},
-      data:{index:i,active:selected===id,title:t(`stage.${id}`),caption:t(`stage.caption.${id}`),status:statuses[i]}}));
-    return [...first,...actions.map((action,i):Stage=>({id:action.id,type:'stage',ariaLabel:action.name,
-      position:project.positions[action.id]??{x:96+i%4*192,y:156+Math.floor(i/4)*108},
-      data:{index:1,active:selected===action.id,title:action.name||t('action.newName'),
-        caption:action.directions.join(' · '),status:t('unit.frames',{count:action.common.frames}),action:true}}))];
-  },[project,actions,selected,t]);
-  const [nodes,setNodes,onNodesChange]=useNodesState(makeNodes());
-  useEffect(()=>setNodes(previous=>makeNodes().map(node=>{
-    const local=previous.find(n=>n.id===node.id);
-    return local?{...node,position:local.position,dragging:local.dragging,selected:local.selected}:node;
-  })),[makeNodes,setNodes]);
-  return <section className="canvas" aria-label={t('canvas.label')}>
-    <header className="canvas-toolbar"><div><div className="eyebrow">02 <span> / </span> {t('canvas.title')}</div>
-      <strong>{t('workbench.flow')}</strong></div>
-      <div className="stage-tabs" aria-label={t('canvas.title')}>
-        {stages.map(id=><Button key={id} size="sm" variant="ghost"
-          aria-current={selected===id||id==='actions'&&actions.some(a=>a.id===selected)?'step':undefined}
-          onClick={()=>select(id)}>{t(`stage.${id}`)}</Button>)}
+  const container=useRef<HTMLDivElement>(null);
+  const {getNode,setViewport}=useReactFlow<CardNode,Edge>();
+  const [nodes,setNodes,onNodesChange]=useNodesState(asNodes(cards,links));
+  const handled=useRef(0);
+  useEffect(()=>{
+    setNodes(previous=>{
+      const local=new Map(previous.map(node=>[node.id,node]));
+      return asNodes(cards,links).map(node=>{
+        const prior=local.get(node.id);
+        return prior?{...node,position:prior.position,measured:prior.measured,selected:prior.selected,dragging:prior.dragging}:node;
+      });
+    });
+  },[cards,links,setNodes]);
+
+  function center(id:string) {
+    const node=getNode(id), pane=container.current;
+    if(!node||!pane)return false;
+    const zoom=Math.min(.98,Math.max(.65,(pane.clientWidth-70)/CARD_WIDTH));
+    void setViewport({x:Math.round(pane.clientWidth/2-(node.position.x+CARD_WIDTH/2)*zoom),
+      y:Math.round(40-node.position.y*zoom),zoom},
+      {duration:matchMedia('(prefers-reduced-motion: reduce)').matches?0:170});
+    setNodes(previous=>previous.map(n=>({...n,selected:n.id===id})));
+    return true;
+  }
+  useEffect(()=>{
+    if(focus&&handled.current!==focus.seq&&center(focus.id))handled.current=focus.seq;
+  });
+
+  return <section className="flow-board" aria-label={t('canvas.label')}>
+    <div className="flow-toolbar">
+      <div className="flow-caption"><i/><span className="eyebrow">{t('canvas.title')}</span></div>
+      <div className="inline flow-tools">
+        <Button variant="outline" size="sm" disabled={!canAdd} onClick={add}><PlusIcon/>{t('action.new')}</Button>
+        <Button variant="outline" size="sm" onClick={onImport}><FilmIcon/>{t('pixel.import')}</Button>
+        <div className="flow-locate"><LocateFixedIcon size={14}/><NativeSelect value="" size="sm" aria-label={t('board.jump')}
+          onChange={e=>{if(e.target.value)center(e.target.value);}}>
+          <option value="">{t('board.jump')}</option>
+          {cards.map(card=><option key={card.id} value={card.id}>{card.title}</option>)}
+        </NativeSelect></div>
       </div>
-      <Button size="sm" variant="outline" disabled={actions.length>=32} onClick={add}>{t('action.new')}</Button>
-    </header>
-    <div className="canvas-flow">
-      <ReactFlow nodes={nodes} edges={[...stageEdges,...actions.map(({id})=>({id:`action-${id}`,source:'actions',sourceHandle:'branches',target:id,style:branchStyle}))]}
-        nodeTypes={nodeTypes} onNodesChange={onNodesChange} onNodeClick={(_,n)=>select(n.id)} onNodeDoubleClick={(_,n)=>select(n.id)}
-        onNodeDragStop={(_,n)=>void run('project.position',{id:n.id,...n.position})}
-        onSelectionChange={({nodes:items})=>{if(items[0])select(items[0].id);}} nodesConnectable={false} edgesFocusable={false}
-        forceColorMode={dark?'dark':'light'} fitView zoomOnDoubleClick={false} minZoom={.2} maxZoom={1.5}
-        fitViewOptions={{padding:.14,maxZoom:1}} deleteKeyCode={null}
-        ariaLabelConfig={{
+    </div>
+    <div className="flow-pane" ref={container}>
+      <ReactFlow nodes={nodes} edges={asEdges(links)} nodeTypes={nodeTypes} onNodesChange={changes=>{
+        onNodesChange(changes);
+        for(const change of changes){
+          if(change.type==='position'&&change.position&&change.dragging===undefined)move(change.id,change.position);
+        }
+      }} onNodeDragStop={(_,node,selection)=>{
+        for(const moved of selection.length?selection:[node])move(moved.id,moved.position);
+      }}
+        nodesConnectable={false} edgesFocusable={false} deleteKeyCode={null} zoomOnDoubleClick={false}
+        forceColorMode={dark?'dark':'light'} defaultViewport={{x:40,y:35,zoom:Math.min(.91,Math.max(.75,(innerWidth-136)/1086))}}
+        minZoom={.16} maxZoom={1.65}
+        fitViewOptions={{padding:.14,maxZoom:1}} ariaLabelConfig={{
           'node.a11yDescription.default':t('canvas.nodeHelp'),'node.a11yDescription.keyboardDisabled':t('canvas.nodeHelp'),
           'node.a11yDescription.ariaLiveMessage':({direction,x,y})=>t('canvas.nodeMoved',{direction,x,y}),
           'controls.ariaLabel':t('canvas.controls'),'controls.zoomIn.ariaLabel':t('canvas.zoomIn'),
           'controls.zoomOut.ariaLabel':t('canvas.zoomOut'),'controls.fitView.ariaLabel':t('canvas.fitView'),
         }}>
-        <Background color="var(--canvas-dot)" gap={18} size={1}/><Controls showInteractive={false}/>
+        <Background color="var(--canvas-dot)" gap={20} size={1.15}/><Controls showInteractive={false}/>
       </ReactFlow>
     </div>
   </section>;
+}
+
+export function Canvas(props:CanvasProps) {
+  return <ReactFlowProvider><Flow {...props}/></ReactFlowProvider>;
 }

@@ -1,6 +1,6 @@
 # H3 character studio
 
-桌面版提供角色设计、八方向母版、MiniMax H3 动作、逐帧预览和像素图集导出。Windows 与 Linux 的使用方式和验收边界见 [桌面版手册](docs/desktop.md)，设计见 [用户流程](docs/desktop-ux.md) 与 [ADR 0001](docs/adr/0001-desktop-studio.md)。下方保留此前独立 CLI 与角色生产流程。
+桌面版在无限画布上编辑角色参考、八方向 MiniMax H3 动作和像素加工，支持逐帧预览与图集导出。Windows 与 Linux 的使用方式见[桌面版手册](docs/desktop.md)，交互见[用户流程](docs/desktop-ux.md)和[画布 ADR](docs/adr/0004-configuration-first-canvas.md)。下方保留独立 CLI 与角色生产流程。
 
 从四方向角色母版与提示词生成 H3 动画，保留原始帧，用 ToonOut 抠图并直接导出 256×256 像素序列，再绘制逐帧几何法线和金属材质蒙版。
 

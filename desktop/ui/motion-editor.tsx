@@ -1,4 +1,5 @@
-import {CopyIcon, ImagePlusIcon, PlusIcon, Trash2Icon} from 'lucide-react';
+import {useState} from 'react';
+import {CopyIcon, ImagePlusIcon, Trash2Icon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Checkbox} from '@/components/ui/checkbox';
 import {Input} from '@/components/ui/input';
@@ -7,33 +8,24 @@ import {NativeSelect} from '@/components/ui/native-select';
 import {Textarea} from '@/components/ui/textarea';
 import {Field} from './field';
 import {directionImage} from './inputs';
-import {imageTitle, useI18n, type MessageKey} from './i18n';
-import {asset, directions, type ActionNode, type Direction, type DirectionOverride, type Invoke, type MotionCommon, type Project, type State} from './types';
+import {imageTitle, translate, useI18n, type MessageKey} from './i18n';
+import {actionIssue} from './canvas-model';
+import {asset, directions, type ActionNode, type Direction, type DirectionOverride, type Invoke, type MotionCommon,
+  type MotionSubmission, type Project, type State} from './types';
 
-export function MotionEditor({node,actions,select,onChange,onAdd,onRemove,onQueue,project,state,direction,onDirection,run}:{
-  node?:ActionNode; actions:ActionNode[]; select:(id:string)=>void; onChange:(node:ActionNode)=>void; onAdd:(copy?:ActionNode)=>void;
-  onRemove:(id:string)=>void; onQueue:(rows:{id:string;directions?:Direction[]}[])=>void;
-  project:Project;state:State;direction:Direction;onDirection:(direction:Direction)=>void;run:Invoke;
+export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project,state,recipeReady,busy,run}:{
+  node:ActionNode; onChange:(node:ActionNode)=>void; onDuplicate?:()=>void; onRemove:()=>void;
+  onQueue:(row:MotionSubmission)=>void; project:Project;state:State;recipeReady:boolean;busy:boolean;run:Invoke;
 }) {
   const {t}=useI18n();
+  const [direction,onDirection]=useState(node.directions[0]);
+  const [batch,setBatch]=useState(true);
   const usable=state.models.ready&&state.pack.ready&&!state.native_active;
-  const mayQueue=(action:ActionNode, ds=action.directions)=>usable&&ds.length>0&&ds.every(d=>
-    !!project.masters[d]&&(action.common.action!=='custom'&&action.common.prompt_mode!=='verbatim'||
-      !!(action.overrides[d]?.prompt??action.common.prompt).trim()));
-  const standard=actions.filter(a=>a.directions.length===8&&['walk','idle-breathe','idle-tail'].includes(a.common.action));
-  const toolbar=<div className="action-tree">
-    <Field label={t('action.choose')}><NativeSelect value={node?.id||''} onChange={e=>select(e.target.value)}>
-      {!node&&<option value="">{t('action.empty')}</option>}{actions.map(a=><option value={a.id} key={a.id}>{a.name||t('action.newName')}</option>)}
-    </NativeSelect></Field>
-    <div className="inline action-tools">
-      <Button variant="outline" size="sm" disabled={actions.length>=32} onClick={()=>onAdd()}><PlusIcon/>{t('action.new')}</Button>
-      {node&&<><Button variant="outline" size="sm" disabled={actions.length>=32} onClick={()=>onAdd(node)}><CopyIcon/>{t('action.duplicate')}</Button>
-        <Button variant="ghost" size="icon-sm" title={t('action.remove')} aria-label={t('action.remove')} onClick={()=>onRemove(node.id)}><Trash2Icon/></Button></>}
-    </div>
-  </div>;
-  if(!node)return <div className="motion-editor">{toolbar}<p>{t('action.emptyHelp')}</p></div>;
   const {common,directions:chosen}=node;
   const focused=chosen.includes(direction)?direction:chosen[0];
+  const launchDirections=batch?chosen:[focused];
+  const issue=actionIssue(node,project,state.h3_options,launchDirections);
+  const launch=(process:boolean)=>onQueue({id:node.id,directions:launchDirections,process});
   const override=node.overrides[focused]??{};
   const selectedView=project.images.find(i=>i.id===override.view_id)??directionImage(project,focused);
   const identity=(node.use_identity&&project.images.find(i=>i.id===(common.identity_id||project.identity)))||undefined;
@@ -53,14 +45,12 @@ export function MotionEditor({node,actions,select,onChange,onAdd,onRemove,onQueu
     label:MessageKey,min:number,max:number,step:number|'any'=1)=><Field label={t(label)}>
       <Input type="number" step={step} min={min} max={max} value={Number.isFinite(common[key])?common[key]:''}
         onChange={e=>set(key,e.target.valueAsNumber)}/></Field>;
-  const toggle=(key:'auto_pixels'|'anchor_end'|'allow_upscale',label:MessageKey)=><Label className="toggle motion-toggle">
+  const toggle=(key:'anchor_end'|'allow_upscale',label:MessageKey)=><Label className="toggle motion-toggle">
     <Checkbox checked={common[key]} onCheckedChange={v=>set(key,v===true)}/>{t(label)}</Label>;
   const choice=(key:'sampler'|'scheduler',label:MessageKey,items:string[])=><Field label={t(label)}>
     <NativeSelect value={common[key]} onChange={e=>set(key,e.target.value)}>{items.map(v=><option key={v}>{v}</option>)}</NativeSelect>
   </Field>;
   return <div className="motion-editor">
-    {toolbar}
-    {!state.models.ready||!state.pack.ready?<p className="notice">{t('h3.setupRequired')}</p>:null}
     <Field label={t('action.name')}><Input maxLength={80} value={node.name} onChange={e=>onChange({...node,name:e.target.value})}/></Field>
     <section className="motion-section">
       <div className="inline spread"><h3>{t('inputs.directions')}</h3><Button variant="ghost" size="sm" onClick={()=>onChange({...node,directions:[...directions]})}>{t('action.allDirections')}</Button></div>
@@ -70,9 +60,26 @@ export function MotionEditor({node,actions,select,onChange,onAdd,onRemove,onQueu
           onChange({...node,directions:chosen.includes(d)?chosen.filter(x=>x!==d):directions.filter(x=>x===d||chosen.includes(x))});
           onDirection(d);
         }}>{d}{!project.masters[d]&&<span className="missing-dot" aria-label={t('inputs.missing')}>·</span>}</Button>)}</div>
-      <Field label={t('action.editDirection')}><NativeSelect value={focused} onChange={e=>onDirection(e.target.value as Direction)}>
-        {chosen.map(d=><option key={d} value={d}>{d} · {t(`direction.${d}`)}</option>)}
-      </NativeSelect></Field>
+      <div className={chosen.length>1?'motion-grid launch-scope':undefined}>
+        <Field label={t('action.editDirection')}><NativeSelect value={focused} onChange={e=>onDirection(e.target.value as Direction)}>
+          {chosen.map(d=><option key={d} value={d}>{d} · {t(`direction.${d}`)}</option>)}
+        </NativeSelect></Field>
+        {chosen.length>1&&<Field label={t('board.generateScope')}><NativeSelect value={batch?'all':'one'} onChange={e=>setBatch(e.target.value==='all')}>
+          <option value="all">{t('action.generateMany',{count:chosen.length})}</option><option value="one">{t('action.generateDirection',{direction:focused})}</option>
+        </NativeSelect></Field>}
+      </div>
+    </section>
+    <Field label={t(common.prompt_mode==='studio'?'action.description':'h3.prompt')}><Textarea className="motion-prompt" rows={2}
+      maxLength={16000} value={common.prompt} placeholder={t(common.prompt_mode==='studio'?'h3.notesPlaceholder':'h3.promptPlaceholder')}
+      onChange={e=>set('prompt',e.target.value)}/></Field>
+    <div className="inline motion-launch">
+      <Button size="sm" disabled={busy||!usable||!!issue} onClick={()=>launch(false)}>{t('board.generateOnly')}</Button>
+      <Button size="sm" variant="outline" disabled={busy||!usable||!!issue||!recipeReady} onClick={()=>launch(true)}>{t('board.generateProcess')}</Button>
+    </div>
+    {issue?<small className="card-issue">{translate(t,issue)}</small>:!usable&&
+      <small className="muted" title={t('h3.setupRequired')}>{t(state.native_active?'queue.nativeNotice':'board.setupHint')}</small>}
+    <details>
+      <summary>{t('action.directionOverrides')} · {focused}{Object.keys(override).length>0?' •':''}</summary>
       <div className="motion-references">
         {[{image:selectedView,name:t('h3.view')},{image:identity,name:t('h3.identity')}].map(({image,name})=>
           <div key={name} className="motion-ref-header">
@@ -80,23 +87,6 @@ export function MotionEditor({node,actions,select,onChange,onAdd,onRemove,onQueu
             <span className="motion-ref-meta"><strong>{name}</strong><small>{image?.label||t('inputs.missing')}</small></span>
           </div>)}
       </div>
-    </section>
-    <Field label={t(common.prompt_mode==='studio'?'action.description':'h3.prompt')}><Textarea className="motion-prompt" rows={4}
-      maxLength={16000} value={common.prompt} placeholder={t(common.prompt_mode==='studio'?'h3.notesPlaceholder':'h3.promptPlaceholder')}
-      onChange={e=>set('prompt',e.target.value)}/></Field>
-    <small>{t(common.prompt_mode==='studio'?'action.descriptionHelp':'h3.verbatimHint')}</small>
-    <div className="motion-grid">
-      {range('frames','h3.frames',state.h3_options.frames)}
-      <Field label={t('action.duration')}><div className="duration-readout mono">{(common.frames/common.fps).toFixed(2)} s</div></Field>
-    </div>
-    <div className="inline motion-launch">
-      <Button disabled={!mayQueue(node,[focused])} onClick={()=>onQueue([{id:node.id,directions:[focused]}])}>{t('action.generateDirection',{direction:focused})}</Button>
-      {chosen.length>1&&<Button variant="outline" disabled={!mayQueue(node)} onClick={()=>onQueue([{id:node.id}])}>{t('action.generateMany',{count:chosen.length})}</Button>}
-    </div>
-    {standard.length===2&&<Button size="sm" variant="ghost" disabled={!standard.every(a=>mayQueue(a))}
-      onClick={()=>onQueue(standard.map(a=>({id:a.id})))}>{t('action.queueBasics')}</Button>}
-    <details>
-      <summary>{t('action.directionOverrides')} · {focused}{Object.keys(override).length>0?' •':''}</summary>
       <Field label={t('action.overridePrompt')}><Textarea maxLength={16000} rows={3} value={override.prompt??''} placeholder={common.prompt||t('action.inherit')}
         onChange={e=>putOverride({...override,prompt:e.target.value||undefined})}/></Field>
       <Field label={t('action.overrideSeed')}><Input inputMode="numeric" value={override.seed??''} placeholder={common.seed}
@@ -112,6 +102,7 @@ export function MotionEditor({node,actions,select,onChange,onAdd,onRemove,onQueu
     </details>
     <details>
       <summary>{t('h3.advancedParameters')}</summary>
+      <small>{t(common.prompt_mode==='studio'?'action.descriptionHelp':'h3.verbatimHint')}</small>
       <Field label={t('h3.promptMode')}><NativeSelect value={common.prompt_mode}
         onChange={e=>set('prompt_mode',e.target.value as MotionCommon['prompt_mode'])}>
         <option value="studio">{t('h3.promptTemplate')}</option><option value="verbatim">{t('h3.promptVerbatim')}</option>
@@ -123,6 +114,8 @@ export function MotionEditor({node,actions,select,onChange,onAdd,onRemove,onQueu
         {project.images.filter(i=>i.provenance.provider!=='approved-master').map(i=><option value={i.id} key={i.id}>{imageTitle(t,i)}</option>)}
       </NativeSelect></Field>
       <div className="motion-grid">
+        {range('frames','h3.frames',state.h3_options.frames)}
+        <Field label={t('action.duration')}><div className="duration-readout mono">{(common.frames/common.fps).toFixed(2)} s</div></Field>
         {range('width','h3.width',state.h3_options.canvas)}{range('height','h3.height',state.h3_options.canvas)}
         {numeric('steps','h3.steps',1,100)}{numeric('fps','h3.outputFps',1,60,'any')}
         {choice('sampler','h3.sampler',state.h3_options.samplers)}{choice('scheduler','h3.scheduler',state.h3_options.schedulers)}
@@ -136,9 +129,13 @@ export function MotionEditor({node,actions,select,onChange,onAdd,onRemove,onQueu
           <Button key={color} size="sm" variant="outline" aria-pressed={common.background===color} onClick={()=>set('background',color)}>{t(label)}</Button>)}
       </div>
       <Label className="toggle"><Checkbox checked={node.loop} onCheckedChange={value=>onChange({...node,loop:value===true})}/>{t('pixel.loop')}</Label>
-      {toggle('auto_pixels','h3.autoPixels')}{toggle('anchor_end','h3.anchorEnd')}{toggle('allow_upscale','h3.allowUpscale')}
+      {toggle('anchor_end','h3.anchorEnd')}{toggle('allow_upscale','h3.allowUpscale')}
       <Button variant="outline" disabled={!state.pack.ready||!state.models.ready} onClick={()=>void run('native.open')}>{t('native.open')}</Button>
       {state.native_active&&<Button variant="outline" onClick={()=>void run('native.resume')}>{t('native.resume')}</Button>}
+    </details>
+    <details><summary>{t('board.actionManage')}</summary>
+      <div className="inline"><Button variant="outline" size="sm" disabled={!onDuplicate} onClick={onDuplicate}><CopyIcon/>{t('action.duplicate')}</Button>
+        <Button variant="ghost" size="sm" onClick={onRemove}><Trash2Icon/>{t('action.remove')}</Button></div>
     </details>
   </div>;
 }

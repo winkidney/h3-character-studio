@@ -19,6 +19,50 @@ MAX_PNG = 36 * 1024 * 1024
 DEFAULT_EDGE_FINISH = {"toonout": True, "rgba": False}
 
 
+def options_from_draft(mode, settings, *, loop=True):
+    """Translate card fields to the same options for manual and chained processing."""
+    if not isinstance(settings, dict):
+        raise ValueError("Invalid pixel settings")
+    def text(field):
+        value = settings.get(field, "")
+        if not isinstance(value, str):
+            raise ValueError(f"Invalid pixel setting: {field}")
+        return value.strip()
+
+    options = dict(loop=settings.get("loop", loop))
+    if type(options["loop"]) is not bool:
+        raise ValueError("Loop must be on or off")
+    for field, key in (("start", "start"), ("stop", "stop")):
+        if text(field):
+            options[key] = int(text(field))
+    for field, key in (("crop", "crop"), ("pivot", "pivot"), ("durations", "durations_ms")):
+        if text(field):
+            options[key] = [int(value) for value in text(field).split(",")]
+    validate_pivot(options.get("pivot", [128, 240]))
+    if regions := text("regions"):
+        motion_constraints.parse_regions(regions, SIZES)
+        options["motion_regions"] = regions
+    if "finish" in settings:
+        options["edge_finish"] = settings["finish"]
+    if mode == "toonout":
+        if "edge" in settings:
+            options["max_edge_fit_error"] = float(text("edge"))
+        if options.get("edge_finish", DEFAULT_EDGE_FINISH[mode]) and "repair" in settings:
+            if not isinstance(settings["repair"], dict) or any(not isinstance(value, str) for value in settings["repair"].values()):
+                raise ValueError("Invalid dark-edge settings")
+            options["dark_edge_repair"] = {key: float(value) for key, value in settings["repair"].items()}
+            # Integer thresholds must not silently round fractional inputs.
+            for key, value in options["dark_edge_repair"].items():
+                if dark_edges.CONTROLS.get(key, {}).get("integer") and value.is_integer():
+                    options["dark_edge_repair"][key] = int(value)
+    return freeze_options({"mode": mode}, options, new_job=True)
+
+
+def validate_pivot(pivot):
+    if len(pivot) != 2 or any(type(p) is not int or not 0 <= p < 256 or p % 2 for p in pivot):
+        raise ValueError("Use an even pivot x,y on the 256 px canvas so 128 px is exactly aligned")
+
+
 def freeze_options(source, options, *, new_job=False):
     if not isinstance(options, dict):
         raise ValueError("Pixel options must be an object")
@@ -167,8 +211,7 @@ def validate_options(source, options):
     if not (0 <= x0 < x1 <= w and 0 <= y0 < y1 <= h and x1 - x0 == y1 - y0 >= 256):
         raise ValueError("Use a square crop of at least 256 pixels inside the original canvas")
     pivot = options.get("pivot") or [128, 240]
-    if len(pivot) != 2 or any(type(p) is not int or not 0 <= p < 256 or p % 2 for p in pivot):
-        raise ValueError("Use an even pivot x,y on the 256 px canvas so 128 px is exactly aligned")
+    validate_pivot(pivot)
     chosen, durations, regions = regions_and_timing(source, options)
     if type(options.get("loop", True)) is not bool:
         raise ValueError("Loop must be on or off")
