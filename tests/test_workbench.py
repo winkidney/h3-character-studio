@@ -129,6 +129,8 @@ class WorkbenchTest(unittest.TestCase):
                         self.assertEqual(spec["generation_reference"]["sha256"], assets[direction][1]["sha256"])
                         self.assertEqual(spec["identity_reference"]["sha256"], assets["design"][1]["sha256"])
                         text = spec["final_prompt"].replace(spec["background"].upper(), "<background>")
+                        if spec["action"] == "walk":
+                            self.assertIn("两脚以短小均匀的步幅交替", text)
                         clip = (spec["action"], direction)
                         self.assertEqual(text, baseline.setdefault(clip, text))
         self.assertEqual(len(baseline), 9)

@@ -13,8 +13,17 @@ def basic_motion_workspace(store, locale):
         ("walk", "Walk", "行走", list(runtime.DIRECTIONS)),
         ("idle-breathe", "Breathing idle", "呼吸待机", ["S"]),
     ):
+        layer = {}
         overrides = {}
         if kind == "walk":
+            layer = {
+                "summary": "角色在原地放松地走平缓的小步。",
+                "detailed_description": (
+                    "头顶和腰线沿参考站姿的高度平稳移动，双肩水平放松。每一步仅把重心从一只脚平顺交给另一只脚。"
+                    "前脚脚跟轻触地面，脚掌顺势放平，后脚脚跟轻轻提起，脚尖刚离地便从支撑脚旁经过。"
+                    "两脚以短小均匀的步幅交替。右脚前迈时左手向前，下一步左右交换，手腕沿髋旁轻摆。"
+                ),
+            }
             overrides["N"] = {"prompt_layer": {"direction_detail": (
                 "正背面，左脚向远处迈出时，右手随肩向远处摆，左肘向后，左手在左髋旁靠近镜头，"
                 "手部轮廓从身体侧缘露出。右脚下一步向远处迈出时，两手交换前后位置。"
@@ -22,7 +31,7 @@ def basic_motion_workspace(store, locale):
             )}}
         nodes.append(motion.node(store, dict(id=project.uid(), name=zh if locale == "zh-CN" else en,
                                              common=dict(action=kind, seed="41", steps=40, frames=56, fps=24),
-                                             directions=directions, overrides=overrides, prompt_layer={}, loop=True), editing=True))
+                                             directions=directions, overrides=overrides, prompt_layer=layer, loop=True), editing=True))
     recipes = {node["id"]: {"edge": "0.08"} for node in nodes}
     return dict(action_nodes=nodes, global_prompt={},
                 canvas_draft=canvas.workspace(store, {"recipes": recipes}, nodes))
