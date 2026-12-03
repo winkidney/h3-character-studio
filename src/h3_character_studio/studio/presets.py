@@ -29,6 +29,11 @@ def basic_motion_workspace(store, locale):
                 "手部轮廓从身体侧缘露出。右脚下一步向远处迈出时，两手交换前后位置。"
                 "双肩放松，两手在腰线下沿前后方向摆动。"
             )}}
+        else:
+            layer = {
+                "summary": "保持参考站姿，胸肩缓缓起落一次",
+                "detailed_description": "双脚稳稳站在原处，双手放松垂在身侧。上衣胸前的布料缓缓向外舒展一点，双肩随即轻轻落回起始高度。头部朝向和面部表情全程保持首帧的样子。",
+            }
         nodes.append(motion.node(store, dict(id=project.uid(), name=zh if locale == "zh-CN" else en,
                                              common=dict(action=kind, seed="41", steps=40, frames=56, fps=24),
                                              directions=directions, overrides=overrides, prompt_layer=layer, loop=True), editing=True))
