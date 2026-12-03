@@ -139,8 +139,9 @@ class WorkbenchTest(unittest.TestCase):
         folder = self.temp / "runner"
         folder.mkdir()
         p = self.studio.new_preset(folder, "acheng", "zh-CN", basic=True)
-        node = p.get("action_nodes")[0]
-        node["common"]["action"] = "run"
+        # The canvas creates an independent run card with its own prompt layer.
+        walk = p.get("action_nodes")[0]
+        node = {**walk, "id": project.uid(), "prompt_layer": {}, "common": {**walk["common"], "action": "run"}}
         detail = "后摆手露出袖口，抬膝与对侧手肘同步。"
         node["overrides"] = {"N": {"prompt_layer": {"direction_detail": detail}}}
         takes = motion.compile_node(p, motion.node(p, node, editing=True))
