@@ -164,7 +164,7 @@ class WorkbenchTest(unittest.TestCase):
         record = {"path": image.name, "sha256": core.digest(image)}
         catalog.entries = {"moon": {"name": {"en": "Moon"}, "preview": record}}
         self.assertTrue(catalog.choices()[0]["animated_preview"])
-        self.assertEqual(catalog.asset("moon", "preview"), (image, record))
+        self.assertEqual(catalog.asset("moon", "preview"), (image.resolve(strict=True), record))
         image.write_bytes(b"damaged")
         with self.assertRaisesRegex(ValueError, "does not match the catalog"):
             catalog.asset("moon", "preview")
