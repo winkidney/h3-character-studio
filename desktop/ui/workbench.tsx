@@ -43,10 +43,10 @@ function AddMotion({templates,disabled,offerWalk,add}:{
   </Dialog>;
 }
 
-export function Workbench({project,state,workspace,update,queue,run,busy,dark,tasks,toggleTasks,onPreset,onGuides}:{
+export function Workbench({project,state,workspace,update,queue,run,busy,dark,tasks,toggleTasks,onPreset,onGuides,onH3Settings}:{
   project:Project;state:State;workspace:Workspace;update:(edit:(previous:Workspace)=>Workspace)=>void;
   queue:(rows:MotionSubmission[])=>void;run:Invoke;busy:boolean;dark:boolean;tasks:boolean;toggleTasks:()=>void;
-  onPreset:()=>void;onGuides:(count:number)=>void;
+  onPreset:()=>void;onGuides:(count:number)=>void;onH3Settings:()=>void;
 }) {
   const {t,locale}=useI18n();
   const [assets,setAssets]=useState(false);
@@ -151,7 +151,8 @@ export function Workbench({project,state,workspace,update,queue,run,busy,dark,ta
         body:open?<>
           <MotionEditor node={action} onChange={edit=>update(current=>({...current,action_nodes:current.action_nodes.map(row=>row.id===id?edit(row):row)}))}
             onDuplicate={canAdd?()=>addAction(action.common.action,undefined,action):undefined} onRemove={()=>removeAction(id)} onQueue={row=>queue([row])}
-            project={project} state={state} global={global} recipeReady={!pixelIssue(recipe,state,'toonout')} busy={busy} run={run}/>
+            project={project} state={state} global={global} recipeReady={!pixelIssue(recipe,state,'toonout')} busy={busy} run={run}
+            onH3Settings={onH3Settings}/>
           {latest&&<InlinePreview project={project} picked={'source:'+latest.id} player={id+'/motion'}>
             <Button size="icon-sm" variant="ghost" aria-label={t('history.process')} title={t('history.process')} onClick={()=>jump(pixelId(id))}><ArrowDownRightIcon/></Button>
           </InlinePreview>}
@@ -223,7 +224,7 @@ export function Workbench({project,state,workspace,update,queue,run,busy,dark,ta
     </main>
     <SourceImport open={importing} onOpen={setImporting} onImported={id=>jump(pixelId(id))} run={run} busy={busy}/>
     <FrozenDetails project={project} value={frozen} onClose={()=>setFrozen(undefined)} run={run}
-      nativeReady={state.pack.ready&&state.models.ready}/>
+      nativeReady={state.h3?.phase==='ready'}/>
     <Dialog open={!!jobPreview} onOpenChange={open=>{if(!open)setJobPreview(undefined);}}>
       {jobPreview&&<PreviewContent project={project} picked={jobPreview.picked} title={jobPreview.title}/>}
     </Dialog>

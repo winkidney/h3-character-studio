@@ -25,7 +25,8 @@ BACKGROUND_READS = {"state", "asset.path", "preset.asset", "project.position", "
 
 
 class Studio:
-    def __init__(self, home, sample, development=None, manifest_sha256=None, preset_folder=None):
+    def __init__(self, home, sample, development=None, manifest_sha256=None, preset_folder=None,
+                 *, prepare_h3=False, development_error=None):
         self.home, self.sample = Path(home).resolve(), Path(sample).resolve()
         self.home.mkdir(parents=True, exist_ok=True)
         self.models = install.Models(self.home)
@@ -40,6 +41,9 @@ class Studio:
         self.job_progress = None
         self.stop = threading.Event()
         self.wake = threading.Event()
+        self.h3_wake = threading.Event()
+        self.h3_status = {"phase": "checking"} if prepare_h3 else None
+        self.development_error = development_error
         self.admission = threading.Condition()
         self.preparing_exit = False
         self.active_requests = 0
@@ -56,6 +60,124 @@ class Studio:
                 pass
         self.scheduler = threading.Thread(target=self.schedule, name="studio-queue", daemon=True)
         self.scheduler.start()
+        self.h3_preparer = None
+        if prepare_h3:
+            self.h3_preparer = threading.Thread(target=self.prepare_h3, name="studio-h3-setup", daemon=True)
+            self.request_h3_preparation()
+            self.h3_preparer.start()
+
+    def request_h3_preparation(self):
+        if self.h3_status is not None and not self.stop.is_set():
+            self.h3_status = {"phase": "checking"}
+            self.h3_wake.set()
+
+    def runtime_issue(self):
+        if self.pack.manifest_sha256:
+            return {"key": "h3Setup.runtimeMissing"}
+        return {"key": "h3Setup.devRuntime", "detail": self.development_error}
+
+    @staticmethod
+    def model_issue(models):
+        unreadable = next((file for file in models["files"] if file["status"] == "unreadable"), None)
+        if unreadable:
+            return {"key": "h3Setup.modelUnreadable", "values": {"model": unreadable["id"]}}
+        wrong_size = next((file for file in models["files"] if file["status"] == "size-mismatch"), None)
+        if wrong_size:
+            return {"key": "h3Setup.modelSize", "values": {"model": wrong_size["id"]}}
+        missing = sum(file["status"] == "missing" for file in models["files"])
+        if missing:
+            return {"key": "h3Setup.modelsMissing", "values": {"count": missing}}
+        return {"key": "h3Setup.modelsChanged"}
+
+    def report_model_verification(self, count, total):
+        self.h3_status = {"phase": "verifying", "count": count, "total": total}
+
+    def prepare_h3(self):
+        while not self.stop.is_set():
+            self.h3_wake.wait()
+            self.h3_wake.clear()
+            if self.stop.is_set():
+                break
+            with self.setup_lock:
+                try:
+                    self.check_and_start_h3()
+                except InterruptedError:
+                    if self.stop.is_set():
+                        break
+                    self.h3_status = {"phase": "failed", "issue": {"key": "h3Setup.serviceStopped"}}
+                except (OSError, ValueError) as error:
+                    key = "h3Setup.startFailed" if self.h3_status["phase"] == "starting" else "h3Setup.verifyFailed"
+                    self.h3_status = {"phase": "failed", "issue": {"key": key, "detail": str(error)[:650]}}
+                finally:
+                    self.wake.set()
+
+    def check_and_start_h3(self):
+        install.check_stop(self.stop.is_set)
+        if not self.runtime.available():
+            self.h3_status = {"phase": "blocked", "issue": self.runtime_issue()}
+            return
+        models = self.models.inspect()
+        if any(file["status"] in ("missing", "size-mismatch", "unreadable") for file in models["files"]):
+            self.h3_status = {"phase": "blocked", "issue": self.model_issue(models)}
+            return
+        if any(file["status"] == "unverified" for file in models["files"]):
+            models = self.models.register(models["root"], cancelled=self.stop.is_set,
+                                          on_verify=self.report_model_verification)
+        if not models["ready"]:
+            self.h3_status = {"phase": "blocked", "issue": self.model_issue(models)}
+            return
+        self.h3_status = {"phase": "starting"}
+        with self.gpu:
+            self.runtime.ensure(cancelled=self.stop.is_set)
+            self.h3_status = {"phase": "ready"}
+
+    def current_h3(self, pack_ready, models):
+        status = self.h3_status
+        if status and status["phase"] == "ready":
+            if not pack_ready:
+                return {"phase": "blocked", "issue": self.runtime_issue()}
+            if not models["ready"]:
+                return {"phase": "blocked", "issue": self.model_issue(models)}
+            if not self.runtime.running():
+                return {"phase": "failed", "issue": {"key": "h3Setup.serviceStopped"}}
+        return status
+
+    def h3_running(self):
+        status = self.h3_status
+        return status is None or (status["phase"] == "ready" and
+                                  self.current_h3(self.runtime.available(), self.models.inspect())["phase"] == "ready")
+
+    def can_run(self, p, task):
+        status = self.h3_status
+        if status is None:
+            return True
+        h3 = task["kind"] == "h3"
+        if h3 and task["state"] == "reconcile":
+            # An actual submission can be recovered from the original service or sealed frames.
+            try:
+                receipt = install.read_json(p.owned("runs", task["id"]) / "job.json")
+            except (OSError, ValueError):
+                receipt = None
+            if isinstance(receipt, dict) and receipt.get("submission_attempts"):
+                return True
+        source = task["spec"].get("source")
+        toonout = task["kind"] == "pixels" and isinstance(source, dict) and source.get("mode") == "toonout"
+        if not (h3 or toonout):
+            return True
+        try:
+            if h3:
+                return self.h3_running()
+            return (status["phase"] not in ("checking", "verifying", "blocked") and self.runtime.available()
+                    and self.models.inspect()["ready"])
+        except (OSError, ValueError, KeyError, TypeError):
+            # Files can disappear between or during readiness checks. Leave the task queued.
+            return False
+
+    def require_h3(self):
+        self.runtime.layout()
+        self.models.paths()
+        if not self.h3_running():
+            raise Notice("h3Setup.notReady", "Wait for H3 to be ready before starting generation")
 
     def open(self, root, create=False, name="Untitled character", locale="en"):
         candidate = Path(root).resolve(strict=True)
@@ -176,8 +298,7 @@ class Studio:
             takes.extend(motion.compile_node(p, validated, pixel_options=options, global_layer=workspace["global_prompt"]))
         if len(takes) > 32:
             raise ValueError("Generate at most 32 clips at once")
-        self.runtime.layout()
-        self.models.paths()
+        self.require_h3()
         p.enqueue([("h3", row, None) for row in takes], workspace=workspace)
         self.wake.set()
         return self.current()
@@ -293,6 +414,10 @@ class Studio:
             job = next((row for row in snapshot["jobs"] if row["id"] == progress[0] and row["state"] == "running"), None)
             if job:
                 job["progress"] = progress[1].message()
+        pack_ready = self.runtime.available()
+        models = self.models.inspect()
+        native_active = self.runtime.native_active()
+        models["selectable"] = not (self.running_job or native_active)
         return dict(project=snapshot, recent=self.recent,
                     presets=self.presets.choices(), directions=runtime.DIRECTIONS,
                     action_templates=self.presets.action_templates(),
@@ -304,9 +429,10 @@ class Studio:
                                                               min=0, max=chroma.MAX_EDGE_FIT_ERROR),
                                    "edge_finish_defaults": pixels.DEFAULT_EDGE_FINISH,
                                    "dark_edge_repair": dark_edges.CONTROLS},
-                    pack={"ready": bool(self.runtime.development or self.pack.ready()), "platform": install.platform_id()},
-                    models=self.models.inspect(), setup_progress=self.setup_progress,
-                    native_active=self.runtime.native_active(),
+                    pack={"ready": pack_ready, "platform": install.platform_id(),
+                          "installable": bool(self.pack.manifest_sha256)},
+                    models=models, h3=self.current_h3(pack_ready, models), setup_progress=self.setup_progress,
+                    native_active=native_active,
                     legacy_shutdown_failed=self.runtime.legacy_shutdown_failed())
 
     def attach_reference(self, p, asset):
@@ -360,6 +486,11 @@ class Studio:
     def dispatch(self, method, args):
         if method == "state":
             return self.current()
+        if method == "h3.check":
+            status = self.h3_status
+            if status and status["phase"] not in ("checking", "verifying", "starting"):
+                self.request_h3_preparation()
+            return self.current()
         if method in ("project.open", "project.new", "project.sample"):
             if method == "project.new" and args.get("template") not in (None, "basic"):
                 raise ValueError("Unknown project motion template")
@@ -383,18 +514,32 @@ class Studio:
             if not p:
                 raise ValueError("Project preview is not open")
             return p.asset_path(args["path"])
-        if method in ("models.register", "models.download", "pack.install"):
+        if method in ("models.select", "models.register", "models.download", "pack.install"):
             if not self.setup_lock.acquire(blocking=False):
                 raise Notice("error.setupBusy", "A setup operation is already running")
+            locked_gpu = False
             try:
+                if method in ("models.select", "models.register") and args.get("path"):
+                    locked_gpu = self.gpu.acquire(blocking=False)
+                    if not locked_gpu or self.runtime.native_active():
+                        raise Notice("h3Setup.modelDirectoryBusy",
+                                     "Wait for the current task or return from ComfyUI to change the model folder")
                 self.setup_progress = {"key": "progress.verify"}
-                if method == "models.register":
-                    return self.models.register(args.get("path") or self.models.inspect()["root"], cancelled=self.stop.is_set)
-                if method == "models.download":
-                    return self.models.obtain(self.update_setup, cancelled=self.stop.is_set)
-                return self.pack.install(args.get("path"), self.update_setup, cancelled=self.stop.is_set)
+                if method == "models.select":
+                    result = self.models.select(args["path"])
+                elif method == "models.register":
+                    result = self.models.register(args.get("path") or self.models.inspect()["root"],
+                                                  cancelled=self.stop.is_set)
+                elif method == "models.download":
+                    result = self.models.obtain(self.update_setup, cancelled=self.stop.is_set)
+                else:
+                    result = self.pack.install(args.get("path"), self.update_setup, cancelled=self.stop.is_set)
+                self.request_h3_preparation()
+                return result
             finally:
                 self.setup_progress = None
+                if locked_gpu:
+                    self.gpu.release()
                 self.setup_lock.release()
         p = self.active
         if method == "native.resume":
@@ -537,8 +682,7 @@ class Studio:
             return motion.from_take(p, self.sample_recipe(p, args["source"], editable=True))
         elif method == "sample.regenerate":
             spec = self.sample_recipe(p, args["source"])
-            self.runtime.layout()
-            self.models.paths()
+            self.require_h3()
             self.start_job(p, "h3", spec)
         elif method == "h3.enqueue":
             tasks = args.get("clips", [])
@@ -554,8 +698,7 @@ class Studio:
                 if spec["auto_pixels"]:
                     spec["pixel_options"] = pixels.freeze_options({"mode": "toonout"}, {"loop": spec.get("loop", True)}, new_job=True)
                 specs.append(("h3", spec, None))
-            self.runtime.layout()
-            self.models.paths()
+            self.require_h3()
             p.enqueue(specs)
         elif method == "source.import":
             direction = args.get("direction", "S")
@@ -618,6 +761,7 @@ class Studio:
             else:
                 raise ValueError("This task cannot be retried now")
         elif method == "native.open":
+            self.require_h3()
             return self.native(p, args.get("job"))
         else:
             raise ValueError("Unsupported Studio operation")
@@ -750,7 +894,8 @@ class Studio:
             with self.gpu:
                 with self.admission:
                     p = self.active
-                    task = (p.next_job() if p and not self.stop.is_set() and not self.preparing_exit
+                    task = (p.next_job(can_run=lambda job: self.can_run(p, job))
+                            if p and not self.stop.is_set() and not self.preparing_exit
                             and not self.runtime.native_active() else None)
                     self.running_job = bool(task)
                 if task:
@@ -822,7 +967,10 @@ class Studio:
             self.stop.set()
             self.admission.notify_all()
         self.wake.set()
+        self.h3_wake.set()
         self.scheduler.join(timeout=1)
+        if self.h3_preparer:
+            self.h3_preparer.join(timeout=2)
         try:
             if self.runtime.close(studio_exit=True, legacy_confirmed=legacy_confirmed) is False:
                 print("A legacy ComfyUI instance did not accept shutdown", file=sys.stderr)
@@ -852,12 +1000,15 @@ def main():
     parser.add_argument("--owned-process-tree", action="store_true")
     args = parser.parse_args()
     tree = OwnedTree() if args.owned_process_tree else None
-    dev = None
+    dev, development_error = None, None
     if args.dev_runtime:
-        info = install.read_json(args.dev_runtime)
-        dev = runtime.Layout(*[Path(info[key]).resolve(strict=True) for key in ("python", "comfy", "birefnet")])
+        try:
+            dev = runtime.Layout.configured(args.dev_runtime)
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            development_error = str(error)[:650]
     pin = args.runtime_pin.read_text(encoding="utf-8").strip() if args.runtime_pin and args.runtime_pin.is_file() else None
-    app = Studio(args.home, args.sample, development=dev, manifest_sha256=pin, preset_folder=args.presets)
+    app = Studio(args.home, args.sample, development=dev, manifest_sha256=pin, preset_folder=args.presets,
+                 prepare_h3=True, development_error=development_error)
     writing = threading.Lock()
 
     def reply(message, **body):

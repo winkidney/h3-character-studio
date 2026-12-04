@@ -286,15 +286,17 @@ class Project:
             db.execute("UPDATE job SET state='interrupted', detail='Studio exited; request a new attempt if needed' "
                        "WHERE state IN ('running','cancelling')")
 
-    def next_job(self):
+    def next_job(self, *, can_run=None):
         with self.transaction() as db:
             if self.get("paused"):
                 return None
-            row = db.execute("SELECT * FROM job WHERE state IN ('queued','reconcile') ORDER BY "
-                             "(state = 'reconcile') DESC, created LIMIT 1").fetchone()
-            if row:
+            for row in db.execute("SELECT * FROM job WHERE state IN ('queued','reconcile') ORDER BY "
+                                  "(state = 'reconcile') DESC, created"):
+                task = self.decode_job(row)
+                if can_run is not None and not can_run(task):
+                    continue
                 db.execute("UPDATE job SET state='running', detail='' WHERE id=?", (row["id"],))
-                return self.decode_job(row)
+                return task
 
     def update(self, id, state, detail="", result=None):
         with self.transaction() as db:

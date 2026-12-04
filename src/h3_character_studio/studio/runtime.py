@@ -59,6 +59,15 @@ class Layout:
     def packed(cls, root):
         return cls(interpreter(root), root / "sources/comfy", root / "sources/birefnet")
 
+    @classmethod
+    def configured(cls, path):
+        info = read_json(path)
+        layout = cls(*(Path(info[key]).resolve(strict=True) for key in ("python", "comfy", "birefnet")))
+        if not (layout.python.is_file() and (layout.comfy / "main.py").is_file()
+                and (layout.birefnet / "birefnet/models/birefnet.py").is_file()):
+            raise ValueError("The development runtime needs Python, ComfyUI and BiRefNet")
+        return layout
+
 
 def env_for(home, source):
     env = os.environ.copy()
@@ -109,6 +118,7 @@ class Runtime:
         self.development = development
         self.process = None
         self.instance = None
+        self.starting_instance = None
         self.exit_revision = 0
         self.state_file = self.home / "comfy-active.json"
         state = self.state()
@@ -121,6 +131,13 @@ class Runtime:
         if not self.pack.ready():
             raise Notice("error.runtimeRequired", "Install or import the CUDA runtime pack in Settings")
         return Layout.packed(self.pack.root)
+
+    def available(self):
+        return bool(self.development or self.pack.ready())
+
+    def running(self):
+        process = self.process
+        return process is not None and process.poll() is None
 
     def state(self):
         return read_json(self.state_file) if self.state_file.exists() else None
@@ -216,24 +233,30 @@ class Runtime:
                                                "--disable-pinned-memory", "--cache-none"])
         if cancelled():
             raise InterruptedError("Runtime start cancelled")
-        with (base / "comfy.log").open("ab") as log:
-            self.process = subprocess.Popen(arguments, cwd=base, env=dict(env_for(self.home, self.source),
-                                            H3_RUNTIME_INSTANCE=instance, H3_RUNTIME_KEY=key), stdin=subprocess.DEVNULL, stdout=log,
-                                            stderr=subprocess.STDOUT, creationflags=FLAGS)
-        self.instance = instance
-        state = dict(instance=instance, url=f"http://127.0.0.1:{port}", base=str(base), refs=refs, cpu=cpu, key=key,
-                     native_open=False)
-        core.write_json(self.state_file, state)
-        deadline = time.monotonic() + 90
-        while self.process.poll() is None and time.monotonic() < deadline:
-            if cancelled():
-                self.close(startup=True)
-                raise InterruptedError("Runtime start cancelled")
-            if identify(state):
-                return state
-            time.sleep(.4)
-        self.close(startup=True)
-        raise ValueError("ComfyUI did not start. Check the NVIDIA driver and the runtime diagnostic log.")
+        self.starting_instance = instance
+        try:
+            with (base / "comfy.log").open("ab") as log:
+                process = subprocess.Popen(arguments, cwd=base, env=dict(env_for(self.home, self.source),
+                                           H3_RUNTIME_INSTANCE=instance, H3_RUNTIME_KEY=key), stdin=subprocess.DEVNULL,
+                                           stdout=log, stderr=subprocess.STDOUT, creationflags=FLAGS)
+            self.process = process
+            self.instance = instance
+            state = dict(instance=instance, url=f"http://127.0.0.1:{port}", base=str(base), refs=refs, cpu=cpu, key=key,
+                         native_open=False)
+            core.write_json(self.state_file, state)
+            deadline = time.monotonic() + 90
+            while process.poll() is None and time.monotonic() < deadline:
+                if cancelled():
+                    raise InterruptedError("Runtime start cancelled")
+                if identify(state):
+                    return state
+                time.sleep(.4)
+            raise ValueError(f"ComfyUI did not start. Check the NVIDIA driver and the log at {base / 'comfy.log'}")
+        except (OSError, ValueError):
+            self.close(startup=True)
+            raise
+        finally:
+            self.starting_instance = None
 
     def native(self, graph_path=None, *, cancelled=lambda: False):
         state = self.ensure(cancelled=cancelled)
@@ -249,7 +272,10 @@ class Runtime:
         if not state or not self.owns(state) or not isinstance(state.get("key"), str):
             return False
         current = state["instance"] == self.instance
-        live = current and self.process is not None and self.process.poll() is None
+        if current and self.starting_instance == self.instance:
+            # No native workspace or Studio submission is admitted before startup finishes.
+            return False
+        live = current and self.running()
         if not live and (current or not identify(state)):
             return False
         try:

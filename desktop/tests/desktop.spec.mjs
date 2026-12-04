@@ -7,10 +7,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-async function launch(data) {
+async function launch(data,env=process.env) {
   const executablePath = process.env.H3_TEST_EXECUTABLE;
   const app=await electron.launch({args:[...(executablePath?[]:['.']),`--user-data-dir=${data}`],
-    ...(executablePath?{executablePath}:{}),timeout:45_000});
+    ...(executablePath?{executablePath}:{}),env,timeout:45_000});
   await expect.poll(()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0]?.isVisible())).toBe(true);
   app.context().setDefaultTimeout(25_000);
   return app;
@@ -699,6 +699,39 @@ test('basic template starts with the first available view and supports a batch a
     await expect(card(page,nodes[1].id).getByLabel('Reference view',{exact:true})).toHaveValue('S');
     await motion.getByLabel('Generation scope').selectOption('all');
     await expect(motion.getByText(/Direction references missing/)).toBeVisible();
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('H3 setup status stays visible and directs a configured Walk to Settings',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-setup-status-'));
+  const profile=path.join(root,'studio');
+  const target=path.join(root,'project');
+  await mkdir(target);
+  let app;
+  try {
+    await preset(profile);
+    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    const page=await app.firstWindow();
+    const status=page.getByRole('button',{name:'H3 · Needs setup',exact:true});
+    await expect(status).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await status.click();
+    const settings=page.getByRole('dialog',{name:'Settings'});
+    await expect(settings.getByRole('heading',{name:/H3 runtime/i})).toBeVisible();
+    await settings.getByRole('button',{name:'Close settings'}).click();
+
+    await pickFolder(app,target);
+    await page.getByRole('button',{name:/A-Cheng .*8 views/}).click();
+    await expect(card(page,'design')).toBeVisible();
+    const project=(await state(page)).project;
+    const walk=project.action_nodes.find(node=>node.common.action==='walk');
+    const motion=card(page,walk.id);
+    await expect(motion.getByRole('button',{name:'Generate',exact:true})).toBeDisabled();
+    await motion.getByRole('button',{name:'Open H3 settings',exact:true}).click();
+    await expect(settings.getByRole('heading',{name:/H3 runtime/i})).toBeVisible();
   } finally {
     await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});

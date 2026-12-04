@@ -66,12 +66,14 @@ export type Project = {id: string; root: string; name: string; draft: Template; 
   masters: Partial<Record<Direction,string>>; references: string[]; images: Image[]; sources: Source[]; renders: Render[];
   canvas_positions: Partial<Record<string,{x:number;y:number}>>; saved_templates: Template[]; jobs: Job[];
   job_counts:Partial<Record<JobState,number>>};
+export type H3Readiness = {phase:'checking'|'starting'|'ready'} |
+  {phase:'verifying'; count:number; total:number} | {phase:'blocked'|'failed'; issue:Issue};
 export type State = {project: Project | null; recent: string[]; presets: Preset[]; action_templates: ActionTemplate[]; directions: Record<Direction,string>;
   actions: Record<Motion,string>; h3_options:MotionOptions; pixel_options: {max_edge_fit_error:NumberControl;
     edge_finish_defaults:Record<Source['mode'],boolean>; dark_edge_repair:Record<DarkEdgeParameter,NumberControl>};
-  pack: {ready:boolean; platform:string}; models: {root:string; ready:boolean;
-    files: {id:string; status:'missing'|'size-mismatch'|'unverified'|'verified'; path:string; size:number}[]};
-  setup_progress: Message | null; native_active:boolean; legacy_shutdown_failed?:boolean};
+  pack: {ready:boolean; platform:string; installable:boolean}; models: {root:string; ready:boolean; selectable:boolean;
+    files: {id:string; status:'missing'|'size-mismatch'|'unreadable'|'unverified'|'verified'; path:string; size:number}[]};
+  h3: H3Readiness | null; setup_progress: Message | null; native_active:boolean; legacy_shutdown_failed?:boolean};
 export type Invoke = (method: string, params?: Record<string,unknown>) => Promise<unknown>;
 type Reply<T> = {ok:true; result:T} | {ok:false; issue:Issue};
 

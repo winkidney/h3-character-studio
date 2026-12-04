@@ -13,14 +13,16 @@ import {directionImage} from './inputs';
 import {imageTitle, translate, useI18n, type MessageKey} from './i18n';
 import {actionIssue, selectedDirections} from './canvas-model';
 import {PromptDialog} from './prompt-editor';
+import {h3StatusMessage} from './settings';
 import {asset, directions, type ActionNode, type Direction, type DirectionOverride, type Invoke, type MotionCommon,
   type MotionSubmission, type Project, type PromptLayer, type State} from './types';
 
 type EditNode=(edit:(node:ActionNode)=>ActionNode)=>void;
 
-export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project,state,global,recipeReady,busy,run}:{
+export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project,state,global,recipeReady,busy,run,onH3Settings}:{
   node:ActionNode; onChange:EditNode; onDuplicate?:()=>void; onRemove:()=>void;
   onQueue:(row:MotionSubmission)=>void; project:Project;state:State;global:PromptLayer;recipeReady:boolean;busy:boolean;run:Invoke;
+  onH3Settings:()=>void;
 }) {
   const {t}=useI18n();
   const [direction,onDirection]=useState<Direction>();
@@ -32,7 +34,8 @@ export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project
   const batch=batchChoice??chosen.every(d=>!!project.masters[d]);
   const launchDirections=directional&&batch?chosen:[focused];
   const issue=actionIssue(node,project,state.h3_options,global,launchDirections);
-  const usable=state.models.ready&&state.pack.ready&&!state.native_active;
+  const usable=state.h3?.phase==='ready'&&!state.native_active;
+  const setupIssue=state.h3&&'issue' in state.h3?state.h3.issue:undefined;
   const launch=(process:boolean)=>onQueue({id:node.id,directions:launchDirections,process});
   const directionOption=(d:Direction)=><option key={d} value={d}>{d} · {t(`direction.${d}`)}
     {!project.masters[d]?' · '+t('inputs.missing'):''}</option>;
@@ -59,7 +62,10 @@ export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project
       <Button size="sm" variant="outline" disabled={busy||!usable||!!issue||!recipeReady} onClick={()=>launch(true)}>{t('board.generateProcess')}</Button>
     </div>
     {issue?<small className="card-issue">{translate(t,issue)}</small>:!usable&&
-      <small className="muted" title={t('h3.setupRequired')}>{t(state.native_active?'queue.nativeNotice':'board.setupHint')}</small>}
+      <div className="motion-backend-hint">
+        <small className="muted">{state.native_active?t('queue.nativeNotice'):translate(t,setupIssue??h3StatusMessage(state.h3))}</small>
+        {!state.native_active&&setupIssue&&<Button size="sm" variant="link" onClick={onH3Settings}>{t('h3Setup.openSettings')}</Button>}
+      </div>}
     <div className="inline wrap card-edit-actions">
       <PromptDialog trigger={<Button size="sm" variant="ghost"><FileTextIcon/>{t('prompt.edit')}</Button>} project={project}
         node={node} direction={focused} actions={[]} global={global} onNode={onChange}/>
@@ -183,7 +189,7 @@ function MotionSettings({node,focused,chosen,selectDirection,onChange,onDuplicat
         </div>
         {toggle('allow_upscale','h3.allowUpscale')}
         <div className="inline wrap">
-          <Button size="sm" variant="outline" disabled={!state.pack.ready||!state.models.ready} onClick={()=>void run('native.open')}>{t('native.open')}</Button>
+          <Button size="sm" variant="outline" disabled={state.h3?.phase!=='ready'} onClick={()=>void run('native.open')}>{t('native.open')}</Button>
           {state.native_active&&<Button size="sm" variant="outline" onClick={()=>void run('native.resume')}>{t('native.resume')}</Button>}
         </div>
       </details>

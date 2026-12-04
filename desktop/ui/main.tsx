@@ -9,7 +9,7 @@ import logo from '../branding/copper-courier.png';
 import {canvasDraft} from './canvas-model';
 import {Language, translate, useI18n, type Issue, type Preferences} from './i18n';
 import {TaskCounter} from './queue';
-import {Settings} from './settings';
+import {H3Status, Settings} from './settings';
 import {Workbench} from './workbench';
 import {presetAsset, type Invoke, type MotionSubmission, type State, type Workspace} from './types';
 import './studio.css';
@@ -56,6 +56,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   const [tasks,setTasks]=useState(false);
   const [basicTemplate,setBasicTemplate]=useState(true);
   const [projectDialog,setProjectDialog]=useState<'new'|'open'>();
+  const [settingsSection,setSettingsSection]=useState<'appearance'|'h3'>();
   const currentCommand=useRef(false);
   const epoch=useRef(0);
   useEffect(()=>window.studio.onClosing(()=>setClosing(true)),[]);
@@ -138,6 +139,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
     if(workspace&&await run('h3.enqueueNodes',{workspace,actions:rows}))setEdits(current=>current?.value===draft?undefined:current);
   };
   const toggleTasks=()=>setTasks(value=>!value);
+  const openH3Settings=()=>setSettingsSection('h3');
   const alert=preferenceError?{error:true,issue:{key:'error.preferences'}}:notice;
   const presets=<><label className="project-template">{t('welcome.motionTemplate')}
     <NativeSelect aria-label={t('welcome.motionTemplate')} value={basicTemplate?'basic':'original'} onChange={e=>setBasicTemplate(e.target.value==='basic')}>
@@ -169,7 +171,9 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
         <Button variant="ghost" size="sm" onClick={()=>state?.recent.length?setProjectDialog('open'):void pickProject('open')}><FolderOpenIcon/>{t('shell.open')}</Button>
         {project&&<Button variant="outline" size="sm" disabled={!draft||busy} onClick={()=>void save()} title="Ctrl+S"><SaveIcon/>{t('edit.save')}</Button>}
         {project&&<TaskCounter project={project} open={tasks} toggle={toggleTasks}/>}
+        <H3Status state={state} onOpen={openH3Settings}/>
         <Settings preferences={preferences} setPreferences={updatePreferences} state={state} run={run}
+          section={settingsSection} onOpenChange={open=>setSettingsSection(open?'appearance':undefined)}
           trigger={<Button variant="outline" size="sm"><Settings2Icon/>{t('shell.settings')}</Button>}/>
       </nav>
     </header>
@@ -193,6 +197,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       </section>}
     </main>:state&&<Workbench key={key} project={project} state={state} workspace={workspace} update={update} queue={queue}
       run={run} busy={busy||closing} dark={dark} tasks={tasks} toggleTasks={toggleTasks} onPreset={()=>setProjectDialog('new')}
+      onH3Settings={openH3Settings}
       onGuides={count=>setNotice({error:false,issue:{key:'h3.guidesOmitted',values:{count}}})}/>}
     <Dialog open={!!projectDialog} onOpenChange={on=>{if(!on)setProjectDialog(undefined);}}>
       {projectDialog&&<DialogContent className={projectDialog==='new'?'preset-dialog':'recent-dialog'}>

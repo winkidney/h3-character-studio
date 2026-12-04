@@ -127,6 +127,10 @@ textarea {resize:vertical}
 .top-actions {display:flex; align-items:center; gap:6px}
 .top-actions output {font:600 .75rem var(--font-mono); color:var(--accent-ink)}
 .top-actions .queue-live {border-color:var(--accent-ink)}
+.h3-status-dot {width:6px;height:6px;border-radius:50%;background:var(--muted-ink);flex:none}
+.h3-status[data-phase=ready] .h3-status-dot {background:var(--success-ink)}
+.h3-status[data-phase=blocked] .h3-status-dot {background:var(--alert-ink)}
+.h3-status[data-phase=failed] .h3-status-dot {background:var(--error-ink)}
 .banner {z-index:6; border:0; border-bottom:1px solid var(--border); border-radius:0; padding:8px 50px 8px 15px;
   background:var(--success-fill); color:var(--success-ink); overflow-wrap:anywhere}
 .banner[data-variant=destructive] {background:var(--error-fill); color:var(--error-ink)}
@@ -267,6 +271,9 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .motion-ref-controls {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;margin-bottom:4px}
 .motion-colors {display:flex;flex-wrap:wrap;gap:4px;margin:5px 0}
 .motion-launch>button {flex:1}
+.motion-backend-hint {display:flex;align-items:center;justify-content:space-between;gap:5px;margin-top:5px}
+.motion-backend-hint small {overflow-wrap:anywhere}
+.motion-backend-hint button {flex:none;padding-inline:3px}
 .duration-readout {border:1px solid var(--border);border-radius:5px;color:var(--muted-ink);padding:7px 8px}
 .raw-choice {display:grid; gap:6px; min-width:0}
 .clip-strip {display:flex;gap:7px;align-items:center;min-width:0;padding:6px;border:1px solid var(--border);border-radius:6px;background:var(--quiet)}

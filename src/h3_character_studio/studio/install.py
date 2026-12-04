@@ -93,33 +93,51 @@ class Models:
     def stored(self):
         return read_json(self.path) if self.path.exists() else {"root": str(setup.model_root()), "files": {}}
 
-    def inspect(self, root=None):
-        stored = self.stored()
+    def inspect(self, root=None, *, stored=None):
+        if stored is None:
+            stored = self.stored()
         root = Path(root or stored["root"]).expanduser().resolve()
         rows = []
         for model in setup.models():
             current = stored["files"].get(model["id"], {})
             path = setup.model_path(root, model)
             status = "missing"
-            if path.is_file():
-                resolved = path.resolve()
-                identity = fingerprint(path)
-                status = "size-mismatch" if identity[2] != model["size"] else "unverified"
-                if (status == "unverified" and str(path) == current.get("path") and identity == current.get("identity")
-                        and current.get("resolved") == str(resolved) and current.get("sha256") == model["sha256"]):
-                    status = "verified"
+            try:
+                if path.is_file():
+                    resolved = path.resolve(strict=True)
+                    identity = fingerprint(path)
+                    status = "size-mismatch" if identity[2] != model["size"] else "unverified"
+                    if (status == "unverified" and str(path) == current.get("path") and identity == current.get("identity")
+                            and current.get("resolved") == str(resolved) and current.get("sha256") == model["sha256"]):
+                        status = "verified"
+            except (FileNotFoundError, NotADirectoryError):
+                pass
+            except OSError:
+                status = "unreadable"
             rows.append(dict(id=model["id"], path=str(path), size=model["size"], status=status))
         return dict(root=str(root), files=rows, ready=all(row["status"] == "verified" for row in rows))
 
-    def register(self, root, *, cancelled=lambda: False):
+    def select(self, root):
+        folder = Path(root).expanduser().resolve(strict=True)
+        if not folder.is_dir():
+            raise ValueError("Choose a folder containing the model weights")
+        if folder != Path(self.stored()["root"]).resolve():
+            core.write_json(self.path, dict(root=str(folder), files={}))
+        return self.inspect()
+
+    def register(self, root, *, cancelled=lambda: False, on_verify=lambda count, total: None):
         check_stop(cancelled)
-        summary = self.inspect(root)
-        old = self.stored()["files"]
+        stored = self.stored()
+        summary = self.inspect(root, stored=stored)
+        old = stored["files"]
+        total = len(summary["files"])
+        checked = sum(item["status"] == "verified" for item in summary["files"])
         files = {}
         for model, item in zip(setup.models(), summary["files"]):
             if item["status"] == "verified":
                 files[item["id"]] = old[item["id"]]
             elif item["status"] == "unverified":
+                on_verify(checked, total)
                 path = Path(item["path"])
                 before = fingerprint(path)
                 resolved = path.resolve(strict=True)
@@ -127,6 +145,7 @@ class Models:
                 if sha != model["sha256"] or fingerprint(path) != before or path.resolve() != resolved:
                     raise ValueError(f"Model changed or failed SHA-256: {path.name}")
                 files[item["id"]] = dict(path=str(path), resolved=str(resolved), sha256=sha, identity=before)
+                checked += 1
         check_stop(cancelled)
         core.write_json(self.path, dict(root=summary["root"], files=files))
         return self.inspect()
@@ -148,9 +167,10 @@ class Models:
         return self.register(root, cancelled=cancelled)
 
     def paths(self):
-        if not self.inspect()["ready"]:
+        stored = self.stored()
+        if not self.inspect(stored=stored)["ready"]:
             raise Notice("error.modelsRequired", "Import and verify the four pinned weights in Settings")
-        return self.stored()["files"]
+        return stored["files"]
 
 
 def parse_pack(manifest):
