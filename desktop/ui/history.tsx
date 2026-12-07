@@ -10,7 +10,8 @@ export function versionDate(locale:string,v?:Version) {
   return v?new Intl.DateTimeFormat(locale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date(v.created*1000)):'';
 }
 export function sourceTitle(t:Translator,s:Source) {
-  return `${clipTitle(t,s.label,s)} · ${takeNumber(t,s.version)}`;
+  const matted=s.provenance.provider==='external-matte'?` · ${t('matte.tag')}`:'';
+  return `${clipTitle(t,s.label,s)}${matted} · ${takeNumber(t,s.version)}`;
 }
 export function renderTitle(t:Translator,project:Project,r:Render) {
   const source=project.sources.find(s=>s.id===r.source);

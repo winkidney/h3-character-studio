@@ -11,7 +11,7 @@ const ops = new Set([
   'image.import', 'image.identity', 'image.master', 'h3.enqueueNodes', 'h3.recipe', 'h3.details', 'h3.previewPrompt', 'h3.check', 'source.import',
   'pixels.enqueue', 'pixels.edge_failure', 'sprites.export', 'queue.pause', 'queue.cancel', 'queue.retry', 'queue.history',
   'native.open', 'native.resume', 'models.select', 'models.download', 'pack.install', 'runtime.select', 'runtime.auto',
-  'bundle.inspect', 'bundle.install', 'h3.prepare', 'setup.cancel', 'setup.sources',
+  'bundle.inspect', 'bundle.install', 'h3.prepare', 'setup.cancel', 'setup.sources', 'source.matte_export', 'source.matte_import',
 ]);
 
 protocol.registerSchemesAsPrivileged([{scheme: 'studio-asset', privileges: {standard: true, secure: true}}]);
@@ -102,7 +102,7 @@ function call(method, params, controlTimeout = 0) {
   const request = wireRequest(id, method, params);
   if (Buffer.byteLength(request) > maxRequest) return Promise.reject(new StudioError('error.requestTooLarge'));
   const timeout = controlTimeout || (/^(models\.|pack\.|bundle\.install$|h3\.prepare$)/.test(method) ? 12 * 60 * 60 * 1000 :
-    method === 'sprites.export' ? 60 * 60 * 1000 : 1000 * 150);
+    method === 'sprites.export' ? 60 * 60 * 1000 : method.startsWith('source.matte_') ? 10 * 60 * 1000 : 1000 * 150);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
@@ -261,6 +261,7 @@ function startApp() {
       if (method === 'sprites.export' && result) {
         for (const item of [result.folder, result.zip]) if (typeof item === 'string') revealable.add(item);
       }
+      if (method === 'source.matte_export' && typeof result?.zip === 'string') revealable.add(result.zip);
       if (method === 'native.open') {
         const url = new URL(result);
         const permitted = url.protocol === 'http:' && url.hostname === '127.0.0.1' && !!url.port;
@@ -312,6 +313,7 @@ function startApp() {
       graph: {properties: ['openFile'], filters: [{name: prefs.text('picker.graph'), extensions: ['json']}]},
       runtime: {properties: ['openFile'], filters: [{name: prefs.text('picker.runtime'), extensions: ['json']}]},
       bundle: {properties: ['openFile'], filters: [{name: prefs.text('picker.bundle'), extensions: ['json']}]},
+      matte: {properties: ['openFile'], filters: [{name: prefs.text('picker.matte'), extensions: ['zip']}]},
     }[kind];
     if (!options || !Object.hasOwn(options, 'properties')) throw new Error('Unknown picker');
     const picked = await dialog.showOpenDialog(win, options);

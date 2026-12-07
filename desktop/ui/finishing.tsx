@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {CheckIcon, DownloadIcon, FilmIcon, ImagesIcon, SlidersHorizontalIcon} from 'lucide-react';
+import {CheckIcon, DownloadIcon, FilmIcon, FolderOpenIcon, ImagesIcon, PackageOpenIcon, SlidersHorizontalIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Checkbox} from '@/components/ui/checkbox';
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger} from '@/components/ui/dialog';
@@ -59,6 +59,58 @@ function PixelFields({value,edit,state,mode,source}:{value:PixelSettings;edit:(c
   </>;
 }
 
+type MatteMethod='toonout'|'external';
+
+/** Explains the built-in and external matting paths and runs the external file round trip. */
+function MattePanel({project,state,source,branch,run,onImported}:{project:Project;state:State;source:Source;branch:string;
+  run:Invoke;onImported:(id:string)=>void}) {
+  const {t}=useI18n();
+  const h3Ready=state.pack.ready&&state.models.ready;
+  const [method,setMethod]=useState<MatteMethod>(h3Ready?'toonout':'external');
+  const [compare,setCompare]=useState(false);
+  const original=source.provenance.derived_from?project.sources.find(s=>s.id===source.provenance.derived_from):undefined;
+  const named=source.provenance.tool;
+  const tool=named&&named.name!=='external'?[named.name,named.version].filter(Boolean).join(' '):'';
+  const exportRaw=async()=>{
+    const [folder]=await window.studio.choose('folder');
+    if(folder)await run('source.matte_export',{source:source.id,folder});
+  };
+  const importResult=async(kind:'matte'|'folder')=>{
+    const [path]=await window.studio.choose(kind);
+    if(!path)return;
+    const result=await run('source.matte_import',{source:source.id,path}) as {source?:string}|undefined;
+    if(result?.source)onImported(result.source);
+  };
+  if(source.mode==='rgba')return <div className="matte-panel">
+    <small className="muted">{source.provenance.provider!=='external-matte'?t('matte.isTransparent')
+      :tool?t('matte.isExternal',{tool}):t('matte.isExternalUnknown')}</small>
+    {original&&<>
+      <Button size="sm" variant="ghost" aria-expanded={compare} onClick={()=>setCompare(!compare)}>{t('matte.compare')}</Button>
+      {compare&&<div className="matte-compare">
+        <div><small>{t('matte.original')}</small><InlinePreview project={project} picked={'source:'+original.id} player={branch+'/matte-original'}/></div>
+        <div><small>{t('matte.result')}</small><InlinePreview project={project} picked={'source:'+source.id} player={branch+'/matte-result'}/></div>
+      </div>}
+    </>}
+  </div>;
+  return <fieldset className="matte-panel">
+    <legend>{t('matte.choose')}</legend>
+    <div className="matte-choice" role="radiogroup" aria-label={t('matte.title')}>
+      {(['toonout','external'] as MatteMethod[]).map(value=><button key={value} type="button" role="radio" aria-checked={method===value}
+        className={method===value?'active':''} onClick={()=>setMethod(value)}>
+        <strong>{t(`matte.${value}`)}</strong><small>{t(`matte.${value}Help`)}</small>
+      </button>)}
+    </div>
+    {method==='external'&&<>
+      <small className="muted">{t('matte.steps')}</small>
+      <div className="inline wrap">
+        <Button size="sm" variant="outline" onClick={()=>void exportRaw()}><PackageOpenIcon/>{t('matte.exportRaw')}</Button>
+        <Button size="sm" variant="outline" onClick={()=>void importResult('matte')}><ImagesIcon/>{t('matte.importZip')}</Button>
+        <Button size="sm" variant="ghost" onClick={()=>void importResult('folder')}><FolderOpenIcon/>{t('matte.importFolder')}</Button>
+      </div>
+    </>}
+  </fieldset>;
+}
+
 export function FinishingCard({project,state,branch,actions,sources,bound,recipe,overrides,onRecipe,onVersion,onBind,onExport,
   onUseRecipe,run,busy,loop}:{
   project:Project;state:State;branch:string;actions:ActionNode[];sources:Source[];bound?:Source;recipe:PixelRecipe;overrides:PixelSettings;
@@ -109,6 +161,8 @@ export function FinishingCard({project,state,branch,actions,sources,bound,recipe
         {candidate.provenance.sample_recipe&&<Button variant="ghost" size="sm" onClick={()=>onUseRecipe(candidate)}>{t('history.useRecipe')}</Button>}
       </div>
       <InlinePreview project={project} picked={'source:'+candidate.id} player={branch+'/reference'}/>
+      <MattePanel key={candidate.id} project={project} state={state} source={candidate} branch={branch} run={run}
+        onImported={id=>{setRaw(id);onBind(id);}}/>
     </div>:<div className="card-hint"><FilmIcon size={16}/><small>{t('board.waitForRaw')}</small></div>}
     {issue&&<small className="card-issue">{translate(t,issue)}</small>}
     {lastFailure&&<p className="card-issue">{t('pixel.edgeFailure',{frame:lastFailure.frame+1,x:lastFailure.x,y:lastFailure.y,

@@ -1355,6 +1355,42 @@
         384
       ],
       "period_ms": 2400
+    },
+    "raw-walk-S": {
+      "direction": "S",
+      "same_h3_job_as": "walk-S",
+      "h3_job": "r-68a12e21330d48ae848fb56ecfe6cbfc",
+      "prompt_id": "c70eff94-c88c-4017-aaaa-d3e6ece3f1a5",
+      "source_frame_range": [
+        0,
+        22
+      ],
+      "raw_frame_sha256": [
+        "6e65618fb379ce045b1548c8d4a2d5b940a1d5952a7bf8d1e667dde1ea091f50",
+        "1aeeb2d24c7fcf89b587b2e5b63778fa5246b41a3e03ddf5ea6056e85a0ad9e7",
+        "9c2ffad7700495e33f293ffd628de69f071c2d197d592b7d6afd1f3583e1ddf2",
+        "e4aa5798eea44c4b9a20914002cd1ed220b01d9fa9b9d465260806ffa8de5d49",
+        "6f4712cfd65e76abcc6e7115c5ecf91363a3bdecd5f37e72ab779a2191cc1d47",
+        "ad7fc64b583159daa6929b70c930a147bc1a4d55684f245450b21161940da8b3",
+        "eac675d39e2a2a53d21c4de477241fa07d12c77bd8ba7d3db17ca4083988869c",
+        "fdb014cf47f5a847916c3984119764015d5e9718ad3dc5726e49a7a5f2a7cb75",
+        "584ef6b418397905e4553a2a0b6b889dd953c509bdab36bfba096a399cfd9a55",
+        "8d42cdd3a419e7a4b8193a307df089653459e8507d23b1ee163300767f98b8d8",
+        "3a93be128a5c4aec1317a29a8b94f094760bc407d0d1ea380957e8eb15bb89f1",
+        "87059e6f19373df63dea958dbafcd93840711f3b078ff5f95735a84526f7b004",
+        "508d85693a0f3d8f32eb3343026c62620c473f704001a2462ca2d660d3db33e8",
+        "de33cc51e865f4c1fd164d6abbebd4758040c589d67f98d365ec49e5b0cf66b9",
+        "bd7941e25ca0fde6b3d5badeacac8d99185aa1aa460509c0306b0b9764878c7c",
+        "473b261556c62a9d7e6baa56b209eecd7dbbd7e7dfc66cd23b5a7046279d4c90",
+        "c7d9d7992b88b897d2510ce6c9ad0c82ed595fdba22cc1aca738e4127fa4ca94",
+        "577e09962a4a4c1cd6bf566cd91fecb744ce99ce4b45f26ad6747adac3bea420",
+        "4d41b24f9a389dc3be49c12c1db2b5fa4db6d6c48c1eccb40850489aea95c84a",
+        "ad785a86e62bca6b04b10f3e60c69bfbb45ed890b22dfb141c9bad21debcfb86",
+        "52f3f28b73a3978d47b1d47c427a491666bda8e8fdb330f5d261dd2f9a8b9b48",
+        "1b6eb42696215b4f5306701a8d2c82ce2f4c5082e7bd7d40d7fec05a925fe6c8"
+      ],
+      "background": "#808080",
+      "note": "Unmodified H3 output frames before ToonOut, shipped so the matting choice can be tried offline."
     }
   }
 }

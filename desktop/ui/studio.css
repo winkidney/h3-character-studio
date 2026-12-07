@@ -478,3 +478,16 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .export-editor > button {width:100%}
 .banner>button.reveal {right:48px; top:5px; min-height:1.75rem; padding-block:2px}
 .banner:has(.reveal) {padding-right:210px}
+
+/* Matting choice on the finishing card */
+.matte-panel { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.matte-panel > legend { font-size: 12px; font-weight: 600; margin-bottom: 6px; padding: 0; }
+.matte-choice { display: grid; gap: 6px; }
+.matte-choice > button { display: grid; gap: 2px; text-align: left; padding: 8px 10px; border: 1px solid var(--border);
+  border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+.matte-choice > button strong { font-size: 12px; }
+.matte-choice > button small { font-size: 11px; line-height: 1.35; color: var(--muted-ink); }
+.matte-choice > button.active { border-color: var(--accent-ink); background: var(--selected); box-shadow: inset 0 0 0 1px var(--accent-ink); }
+.matte-choice > button:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.matte-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.matte-compare > div { display: grid; gap: 4px; min-width: 0; }

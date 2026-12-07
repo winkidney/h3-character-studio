@@ -106,6 +106,11 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
         if(updated.ok)setState(updated.result);
       }
       if(method==='sprites.export')setNotice({error:false,issue:{key:'shell.saved',values:{path:String(value)}}});
+      if(method==='source.matte_export'&&value&&typeof value==='object'){
+        const {zip}=value as {zip:string};
+        setNotice({error:false,issue:{key:'matte.exported',values:{path:zip}},reveal:zip});
+      }
+      if(method==='source.matte_import')setNotice({error:false,issue:{key:'matte.imported'}});
       return value;
     } catch(error){if(!silent)showError({key:'error.operation',detail:String(error)});}
     finally{if(!silent){currentCommand.current=false;setBusy(false);}}

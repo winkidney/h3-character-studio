@@ -1,5 +1,6 @@
 """Render the packaged sample offline and verify its actual exported files."""
 import argparse
+import hashlib
 import base64
 from bisect import bisect_right
 from fractions import Fraction
@@ -197,17 +198,26 @@ def verify(sample, output):
     output.mkdir(parents=True, exist_ok=False)
     authored = read(sample / "sample.json")
     provenance = read(sample / "PROVENANCE.json")
-    recipes = {clip["key"]: clip for clip in authored["clips"]}
+    recipes = {clip["key"]: clip for clip in authored["clips"] if "recipe" in clip}
+    # Unmatted raw clips let users try a matting method offline; they are never finished automatically.
+    raw = [clip for clip in authored["clips"] if "recipe" not in clip]
     expected = {f"{action}-{d}" for d in COMPASS for action in ACTIONS}
-    require(set(recipes) == expected and len(authored["clips"]) == len(expected), "Missing an authored direction or action")
+    require(set(recipes) == expected and len(recipes) == len(expected), "Missing an authored direction or action")
+    for clip in raw:
+        require(clip.get("auto_pixels") is False and clip["mode"] == "toonout", "Raw sample clips must wait for a matting choice")
+        require(provenance["clips"][clip["key"]]["raw_frame_sha256"] == clip["frame_sha256"], "Raw sample frames changed")
+        require([hashlib.sha256((sample / path).read_bytes()).hexdigest() for path in clip["frames"]] == clip["frame_sha256"],
+                "Raw sample file does not match its hash")
     app, project, state = render_offline(sample, output / "offline-profile")
     try:
-        require(len(state["renders"]) == len(expected) and len(state["sources"]) == len(expected)
+        require(len(state["renders"]) == len(expected) and len(state["sources"]) == len(expected) + len(raw)
                 and set(state["masters"]) == set(COMPASS), "Wrong offline master or take count")
         for d, id in state["masters"].items():
             require(project.artifact(id)["sha256"] == provenance["masters"][d]["sha256"], "Approved master was reframed")
         for source in state["sources"]:
-            key = source["provenance"]["sample_recipe"]
+            key = source["provenance"].get("sample_recipe")
+            if key is None:
+                continue
             job = app.sample_recipe(project, source["id"])
             require(job["master"]["sha256"] == provenance["masters"][source["direction"]]["sha256"],
                     "Sample regeneration picked the wrong master")
@@ -217,7 +227,7 @@ def verify(sample, output):
             require(job.get("generation_reference", {}).get("sha256") ==
                     authored_recipe.get("generation_reference", {}).get("sha256"),
                     "Sample regeneration picked the wrong high-resolution reference")
-        export = Path(project.export(output, [r["id"] for r in state["renders"]]))
+        export = Path(project.export(output, [r["id"] for r in state["renders"]])["folder"])
         by_label = {rec["label"]: key for key, rec in recipes.items()}
         previews = output / "previews"
         previews.mkdir()

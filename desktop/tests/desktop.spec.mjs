@@ -902,3 +902,59 @@ test('start cards lead into the sample, the guide follows its progress and reset
     await rm(root,{recursive:true,force:true,maxRetries:3});
   }
 });
+
+test('opaque sample clip explains both matting paths and round-trips through an external tool', async () => {
+  const root=await mkdtemp(path.join(tmpdir(),'h3-matte-'));
+  const profile=path.join(root,'profile');
+  let app;
+  try {
+    await preset(profile);
+    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    const page=await app.firstWindow();
+    await page.getByRole('button',{name:'Open offline sample',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
+    const raw=(await state(page)).project.sources.find(s=>s.mode==='toonout');
+    expect(raw.label).toBe('Raw H3 · Walk · S');
+    const id='pixel-'+raw.id;
+    await jump(page,id);
+    const panel=card(page,id);
+    const choice=panel.getByRole('radiogroup',{name:'Matting'});
+    await expect(choice.getByRole('radio',{name:/Built-in ToonOut/})).toBeVisible();
+    await choice.getByRole('radio',{name:/Matting workshop or another tool/}).click();
+
+    const exports=path.join(root,'for matting');
+    await mkdir(exports);
+    await pickFolder(app,exports);
+    await app.evaluate(({shell})=>{globalThis.revealed=[];shell.showItemInFolder=item=>globalThis.revealed.push(item);});
+    await panel.getByRole('button',{name:'Export raw frames (ZIP)'}).click();
+    await expect(page.getByRole('status').filter({hasText:'Raw frames saved to'})).toBeVisible();
+    const [zip]=await readdir(exports);
+    expect(zip).toMatch(/-for-matting-.*\.zip$/);
+    await page.getByRole('button',{name:'Show in folder'}).click();
+    await expect.poll(()=>app.evaluate(()=>globalThis.revealed)).toEqual([path.join(await realpath(exports),zip)]);
+    await page.getByRole('button',{name:'Dismiss notice'}).click();
+
+    // The sample's ToonOut foreground of the same take stands in for the tool's transparent result.
+    const matted=path.join(root,'matted');
+    await mkdir(matted);
+    for(let i=0;i<raw.frames.length;i++){
+      const name=String(i).padStart(3,'0')+'.png';
+      await writeFile(path.join(matted,name),await readFile(fileURLToPath(new URL('../../examples/desktop/foreground/walk-S/'+name,import.meta.url))));
+    }
+    await pickFolder(app,matted);
+    await panel.getByRole('button',{name:'Import result folder'}).click();
+    await expect(page.getByRole('status').filter({hasText:'Imported the matting result'})).toBeVisible();
+    const derived=(await state(page)).project.sources.find(s=>s.provenance.derived_from===raw.id);
+    expect(derived).toMatchObject({mode:'rgba',direction:raw.direction,provenance:{provider:'external-matte',branch:raw.id}});
+    await expect(panel.getByRole('button',{name:'In use',exact:true})).toBeVisible();
+    await expect(panel.getByText('Matted outside Studio',{exact:true})).toBeVisible();
+    await expect(panel.getByLabel('Raw version',{exact:true}).locator('option:checked')).toHaveText(/Matted externally/);
+    await panel.getByRole('button',{name:'Compare with the raw frames'}).click();
+    await expect(panel.locator('.matte-compare .clip-strip')).toHaveCount(2);
+    await panel.getByRole('button',{name:'Render pixel version'}).click();
+    await expect.poll(async()=>(await state(page)).project.renders.some(r=>r.source===derived.id),{timeout:60_000}).toBe(true);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});

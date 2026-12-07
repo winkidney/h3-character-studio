@@ -12,7 +12,8 @@ export type Version = {number: number; created: number};
 export type Source = {id: string; label: string; size: [number, number]; direction: Direction; frames: Frame[];
   version: Version;
   mode: 'rgba' | 'toonout'; provenance: {provider: string; sample?: boolean; action?: Motion;
-    action_id?: string; name?: string; loop?: boolean; sample_recipe?: string; master?: Pick<Image, 'sha256'>}};
+    action_id?: string; name?: string; loop?: boolean; sample_recipe?: string; master?: Pick<Image, 'sha256'>;
+    background?: string; branch?: string; derived_from?: string; tool?: {name: string; version?: string}}};
 export type Variant = {size: number; pivot: [number, number]; atlas: string; preview: string; frames: Frame[]};
 export type FinishingMode = 'nearest'|'box-only'|'green-repair'|'magenta-repair';
 export type DarkEdgeParameter = 'dark_max_exclusive'|'neural_support'|'seed_alpha'|'seed_distance'
@@ -91,7 +92,7 @@ declare global {
   interface Window {
     studio: {
       call: <T=State>(method: string, params?: Record<string,unknown>) => Promise<Reply<T>>;
-      choose: (kind: 'folder'|'png'|'frames'|'graph'|'runtime'|'bundle') => Promise<string[]>;
+      choose: (kind: 'folder'|'png'|'frames'|'graph'|'runtime'|'bundle'|'matte') => Promise<string[]>;
       reveal: (path: string) => Promise<boolean>;
       preferences: (change?: Partial<Preferences>) => Promise<Preferences>;
       onClosing: (callback: () => void) => () => void;

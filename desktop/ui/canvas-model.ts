@@ -15,12 +15,13 @@ export function canvasDraft(saved:Partial<CanvasDraft>):CanvasDraft {
 
 export function branchFor(source:Source, actions:ActionNode[]) {
   const id=source.provenance.action_id;
-  return id&&actions.some(action=>action.id===id)?id:source.id;
+  // Derived sources without an action (external matte of an imported clip) stay beside their original.
+  return id&&actions.some(action=>action.id===id)?id:source.provenance.branch??source.id;
 }
 
 export function takeGroup(source:Source, actions:ActionNode[]) {
   const action=actions.find(row=>row.id===source.provenance.action_id);
-  return !action?source.id:isDirectionalMotion(action.common.action)?`${action.id}/${source.direction}`:action.id;
+  return !action?source.provenance.branch??source.id:isDirectionalMotion(action.common.action)?`${action.id}/${source.direction}`:action.id;
 }
 
 export function selectedDirections(action:ActionNode,project:Project) {

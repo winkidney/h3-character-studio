@@ -16,7 +16,7 @@ import traceback
 import urllib.error
 
 from .. import core, generation, workflow
-from . import bundle, canvas, edge_worker, install, motion, pixels, presets, project, runtime
+from . import bundle, canvas, edge_worker, install, matte_exchange, motion, pixels, presets, project, runtime
 from .aw import chroma, dark_edges
 from .messages import Notice, Progress
 from .process_tree import OwnedTree
@@ -361,7 +361,8 @@ class Studio:
                     for clip in meta["clips"]:
                         entry = project.uid()
                         options = clip.get("pixel_options", {})
-                        origin = dict(provider=clip["provider"], sample=True, master=masters[clip["direction"]])
+                        origin = dict(provider=clip["provider"], sample=True, master=masters[clip["direction"]],
+                                      **({"background": clip["background"]} if clip.get("background") else {}))
                         if "recipe" in clip:
                             origin.update(sample_id=meta["id"], sample_recipe=clip["key"], action=clip["action"])
                             if branch := by_action.get(clip["action"]):
@@ -391,7 +392,9 @@ class Studio:
                             durations=clip.get("durations"), expected=clip.get("frame_sha256"), provenance=origin)
                         source = sample.put("source", source, entry)
                         pixels.validate_options(source, options)
-                        sample.enqueue([("pixels", {"label": source["label"], "source": source, "options": options}, None)])
+                        # Unmatted raw clips wait for the user to choose ToonOut or an external matting tool.
+                        if clip.get("auto_pixels", True):
+                            sample.enqueue([("pixels", {"label": source["label"], "source": source, "options": options}, None)])
                 finally:
                     sample.db.close()
                 staging.replace(target)
@@ -792,6 +795,12 @@ class Studio:
                 if core.digest(target / "workflow.json") != origin["workflow_sha256"]:
                     raise ValueError("ComfyUI graph changed during import")
             return {"source": p.put("source", source, entry)["id"]}
+        elif method == "source.matte_export":
+            source = p.artifact(args["source"], "source")
+            return {"zip": matte_exchange.export_frames(p.root, source, args["folder"])}
+        elif method == "source.matte_import":
+            source = p.artifact(args["source"], "source")
+            return {"source": matte_exchange.import_frames(p, source, args["path"], args.get("tool"))["id"]}
         elif method == "pixels.enqueue":
             source = p.artifact(args["source"], "source")
             options = (pixels.options_from_draft(source["mode"], args["recipe"], loop=source.get("provenance", {}).get("loop", True))
