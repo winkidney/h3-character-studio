@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -8,6 +8,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 async function launch(data,env=process.env) {
+  const workshop=path.join(data,'workshop');
+  await mkdir(workshop,{recursive:true});
+  // Fixture tests must not start a GPU service using the developer's models.
+  await writeFile(path.join(workshop,'models.json'),JSON.stringify({root:path.join(workshop,'test-models')}),{flag:'wx'})
+    .catch(error=>{if(error.code!=='EEXIST')throw error;});
   const executablePath = process.env.H3_TEST_EXECUTABLE;
   const app=await electron.launch({args:[...(executablePath?[]:['.']),`--user-data-dir=${data}`],
     ...(executablePath?{executablePath}:{}),env,timeout:45_000});
@@ -705,11 +710,20 @@ test('basic template starts with the first available view and supports a batch a
   }
 });
 
-test('H3 setup status stays visible and directs a configured Walk to Settings',async()=>{
+test('H3 setup shows the selected model directory and links a configured Walk to Settings',async()=>{
   const root=await mkdtemp(path.join(tmpdir(),'h3-setup-status-'));
   const profile=path.join(root,'studio');
   const target=path.join(root,'project');
-  await mkdir(target);
+  const models=path.join(root,'actual models');
+  const selected=path.join(root,'selected models');
+  await Promise.all([mkdir(target),mkdir(models)]);
+  await symlink(models,selected,process.platform==='win32'?'junction':'dir');
+  const lock=JSON.parse(await readFile(new URL('../../src/h3_character_studio/data/models.lock.json',import.meta.url),'utf8'));
+  for(const weight of lock.models){
+    const category=path.join(models,weight.subdir);
+    await mkdir(category,{recursive:true});
+    await writeFile(path.join(category,weight.filename??path.posix.basename(weight.file)),'existing local file');
+  }
   let app;
   try {
     await preset(profile);
@@ -721,6 +735,15 @@ test('H3 setup status stays visible and directs a configured Walk to Settings',a
     await status.click();
     const settings=page.getByRole('dialog',{name:'Settings'});
     await expect(settings.getByRole('heading',{name:/H3 runtime/i})).toBeVisible();
+    await pickFolder(app,selected);
+    await settings.getByRole('button',{name:'Choose model folder'}).click();
+    await expect(settings.getByTitle(selected,{exact:true})).toBeVisible();
+    await expect(settings.getByText('All weights found',{exact:true})).toBeVisible();
+    await expect(settings.getByText('Found',{exact:true})).toHaveCount(4);
+    const actual=settings.getByText(await realpath(models),{exact:true});
+    await expect(actual).toBeHidden();
+    await settings.getByText('Actual location',{exact:true}).click();
+    await expect(actual).toBeVisible();
     await settings.getByRole('button',{name:'Close settings'}).click();
 
     await pickFolder(app,target);
@@ -732,6 +755,49 @@ test('H3 setup status stays visible and directs a configured Walk to Settings',a
     await expect(motion.getByRole('button',{name:'Generate',exact:true})).toBeDisabled();
     await motion.getByRole('button',{name:'Open H3 settings',exact:true}).click();
     await expect(settings.getByRole('heading',{name:/H3 runtime/i})).toBeVisible();
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('source settings can choose a runtime and return to automatic discovery without restarting', async () => {
+  test.skip(!!process.env.H3_TEST_EXECUTABLE,'Release builds only use their pinned runtime pack');
+  const root=await mkdtemp(path.join(tmpdir(),'h3-dev-location-'));
+  const profile=path.join(root,'profile');
+  const dir=path.join(root,'external H3 runtime');
+  const python=path.join(dir,'python',process.platform==='win32'?'python.exe':'bin/python3');
+  const comfy=path.join(dir,'sources','comfy');
+  const birefnet=path.join(dir,'sources','birefnet');
+  for(const file of [python,path.join(comfy,'main.py'),path.join(birefnet,'birefnet','models','birefnet.py')]){
+    await mkdir(path.dirname(file),{recursive:true});
+    await writeFile(file,'fixture');
+  }
+  let app;
+  try {
+    await preset(profile);
+    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    const page=await app.firstWindow();
+    await page.getByRole('button',{name:'H3 · Needs setup',exact:true}).click();
+    const settings=page.getByRole('dialog',{name:'Settings'});
+    await pickFolder(app,dir);
+    await settings.getByRole('button',{name:'Choose runtime folder'}).click();
+    await expect(settings.getByTitle(dir,{exact:true})).toBeVisible();
+    await expect(settings.getByText('Selected manually',{exact:true})).toBeVisible();
+    await expect(settings.getByText('Missing model files (4).',{exact:true})).toBeVisible();
+
+    const config=path.join(root,'shared runtime.json');
+    await writeFile(config,JSON.stringify({python,comfy,birefnet}));
+    await picks(app,[config]);
+    await settings.getByRole('button',{name:'Choose runtime config'}).click();
+    await expect(settings.getByTitle(config,{exact:true})).toBeVisible();
+
+    const discovered=path.join(profile,'workshop','dev-runtime.json');
+    await writeFile(discovered,JSON.stringify({python,comfy,birefnet}));
+    await settings.getByRole('button',{name:'Use automatic discovery'}).click();
+    await expect(settings.getByTitle(discovered,{exact:true})).toBeVisible();
+    await expect(settings.getByText('Found automatically',{exact:true})).toBeVisible();
+    await expect.poll(async()=>Boolean((await state(page)).pack.ready)).toBe(true);
   } finally {
     await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});

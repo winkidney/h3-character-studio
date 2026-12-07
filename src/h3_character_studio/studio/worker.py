@@ -25,14 +25,14 @@ BACKGROUND_READS = {"state", "asset.path", "preset.asset", "project.position", "
 
 
 class Studio:
-    def __init__(self, home, sample, development=None, manifest_sha256=None, preset_folder=None,
-                 *, prepare_h3=False, development_error=None):
+    def __init__(self, home, sample, manifest_sha256=None, preset_folder=None,
+                 *, prepare_h3=False, checkout=None, dev_runtime=None):
         self.home, self.sample = Path(home).resolve(), Path(sample).resolve()
         self.home.mkdir(parents=True, exist_ok=True)
         self.models = install.Models(self.home)
         self.pack = install.RuntimePack(self.home, manifest_sha256)
         self.runtime = runtime.Runtime(self.home, Path(__file__).resolve().parents[2], self.models, self.pack,
-                                       development=development)
+                                       checkout=checkout, override=dev_runtime)
         self.presets = presets.Catalog(preset_folder or self.sample.parent / "presets")
         self.lock = threading.RLock()
         self.gpu = threading.RLock()
@@ -43,7 +43,6 @@ class Studio:
         self.wake = threading.Event()
         self.h3_wake = threading.Event()
         self.h3_status = {"phase": "checking"} if prepare_h3 else None
-        self.development_error = development_error
         self.admission = threading.Condition()
         self.preparing_exit = False
         self.active_requests = 0
@@ -68,84 +67,73 @@ class Studio:
 
     def request_h3_preparation(self):
         if self.h3_status is not None and not self.stop.is_set():
-            self.h3_status = {"phase": "checking"}
+            if self.h3_status["phase"] != "starting":
+                self.h3_status = {"phase": "checking"}
             self.h3_wake.set()
 
-    def runtime_issue(self):
-        if self.pack.manifest_sha256:
-            return {"key": "h3Setup.runtimeMissing"}
-        return {"key": "h3Setup.devRuntime", "detail": self.development_error}
+    def runtime_issue(self, location):
+        if location and location.detail:
+            return {"key": "h3Setup.invalidRuntime", "detail": location.detail}
+        return {"key": "h3Setup.devRuntime" if self.runtime.locations.allows_local else "h3Setup.runtimeMissing"}
 
     @staticmethod
     def model_issue(models):
         unreadable = next((file for file in models["files"] if file["status"] == "unreadable"), None)
         if unreadable:
             return {"key": "h3Setup.modelUnreadable", "values": {"model": unreadable["id"]}}
-        wrong_size = next((file for file in models["files"] if file["status"] == "size-mismatch"), None)
-        if wrong_size:
-            return {"key": "h3Setup.modelSize", "values": {"model": wrong_size["id"]}}
         missing = sum(file["status"] == "missing" for file in models["files"])
-        if missing:
-            return {"key": "h3Setup.modelsMissing", "values": {"count": missing}}
-        return {"key": "h3Setup.modelsChanged"}
-
-    def report_model_verification(self, count, total):
-        self.h3_status = {"phase": "verifying", "count": count, "total": total}
+        return {"key": "h3Setup.modelsMissing", "values": {"count": missing}} if missing else None
 
     def prepare_h3(self):
         while not self.stop.is_set():
             self.h3_wake.wait()
-            self.h3_wake.clear()
-            if self.stop.is_set():
-                break
-            with self.setup_lock:
+            with self.gpu:
+                self.h3_wake.clear()
+                if self.stop.is_set():
+                    break
                 try:
                     self.check_and_start_h3()
                 except InterruptedError:
                     if self.stop.is_set():
                         break
                     self.h3_status = {"phase": "failed", "issue": {"key": "h3Setup.serviceStopped"}}
-                except (OSError, ValueError) as error:
-                    key = "h3Setup.startFailed" if self.h3_status["phase"] == "starting" else "h3Setup.verifyFailed"
-                    self.h3_status = {"phase": "failed", "issue": {"key": key, "detail": str(error)[:650]}}
+                except (OSError, ValueError, RuntimeError) as error:
+                    self.h3_status = {"phase": "failed", "issue": {"key": "h3Setup.startFailed", "detail": str(error)[:650]}}
                 finally:
                     self.wake.set()
 
     def check_and_start_h3(self):
         install.check_stop(self.stop.is_set)
-        if not self.runtime.available():
-            self.h3_status = {"phase": "blocked", "issue": self.runtime_issue()}
-            return
+        self.h3_status = {"phase": "checking"}
+        location = self.runtime.locations.locate()
         models = self.models.inspect()
-        if any(file["status"] in ("missing", "size-mismatch", "unreadable") for file in models["files"]):
-            self.h3_status = {"phase": "blocked", "issue": self.model_issue(models)}
-            return
-        if any(file["status"] == "unverified" for file in models["files"]):
-            models = self.models.register(models["root"], cancelled=self.stop.is_set,
-                                          on_verify=self.report_model_verification)
-        if not models["ready"]:
-            self.h3_status = {"phase": "blocked", "issue": self.model_issue(models)}
+        issue = self.runtime_issue(location) if not location or not location.layout else self.model_issue(models)
+        if issue:
+            if self.runtime.running() and not self.runtime.native_active():
+                self.runtime.close()
+            self.h3_status = {"phase": "blocked", "issue": issue}
             return
         self.h3_status = {"phase": "starting"}
-        with self.gpu:
-            self.runtime.ensure(cancelled=self.stop.is_set)
-            self.h3_status = {"phase": "ready"}
+        self.runtime.ensure(cancelled=self.stop.is_set)
+        self.h3_status = {"phase": "ready"}
 
-    def current_h3(self, pack_ready, models):
+    def current_h3(self, location, models):
         status = self.h3_status
-        if status and status["phase"] == "ready":
-            if not pack_ready:
-                return {"phase": "blocked", "issue": self.runtime_issue()}
+        if status and status["phase"] != "checking":
+            if not location or not location.layout:
+                return {"phase": "blocked", "issue": self.runtime_issue(location)}
             if not models["ready"]:
                 return {"phase": "blocked", "issue": self.model_issue(models)}
-            if not self.runtime.running():
+            if status["phase"] == "ready" and not self.runtime.running():
                 return {"phase": "failed", "issue": {"key": "h3Setup.serviceStopped"}}
+            if status["phase"] == "blocked":
+                return {"phase": "blocked", "issue": {"key": "h3Setup.resourcesFound"}}
         return status
 
     def h3_running(self):
         status = self.h3_status
         return status is None or (status["phase"] == "ready" and
-                                  self.current_h3(self.runtime.available(), self.models.inspect())["phase"] == "ready")
+                                  self.runtime.running() and self.runtime.available() and self.models.inspect()["ready"])
 
     def can_run(self, p, task):
         status = self.h3_status
@@ -167,7 +155,7 @@ class Studio:
         try:
             if h3:
                 return self.h3_running()
-            return (status["phase"] not in ("checking", "verifying", "blocked") and self.runtime.available()
+            return (status["phase"] not in ("checking", "blocked") and self.runtime.available()
                     and self.models.inspect()["ready"])
         except (OSError, ValueError, KeyError, TypeError):
             # Files can disappear between or during readiness checks. Leave the task queued.
@@ -414,8 +402,9 @@ class Studio:
             job = next((row for row in snapshot["jobs"] if row["id"] == progress[0] and row["state"] == "running"), None)
             if job:
                 job["progress"] = progress[1].message()
-        pack_ready = self.runtime.available()
+        location = self.runtime.locations.locate()
         models = self.models.inspect()
+        models["issue"] = self.model_issue(models)
         native_active = self.runtime.native_active()
         models["selectable"] = not (self.running_job or native_active)
         return dict(project=snapshot, recent=self.recent,
@@ -429,9 +418,11 @@ class Studio:
                                                               min=0, max=chroma.MAX_EDGE_FIT_ERROR),
                                    "edge_finish_defaults": pixels.DEFAULT_EDGE_FINISH,
                                    "dark_edge_repair": dark_edges.CONTROLS},
-                    pack={"ready": pack_ready, "platform": install.platform_id(),
-                          "installable": bool(self.pack.manifest_sha256)},
-                    models=models, h3=self.current_h3(pack_ready, models), setup_progress=self.setup_progress,
+                    pack={"ready": bool(location and location.layout), "platform": install.platform_id(),
+                          "installable": bool(self.pack.manifest_sha256),
+                          "local": self.runtime.locations.allows_local, "path": str(location.path) if location else None,
+                          "source": location.source if location else None},
+                    models=models, h3=self.current_h3(location, models), setup_progress=self.setup_progress,
                     native_active=native_active,
                     legacy_shutdown_failed=self.runtime.legacy_shutdown_failed())
 
@@ -488,7 +479,7 @@ class Studio:
             return self.current()
         if method == "h3.check":
             status = self.h3_status
-            if status and status["phase"] not in ("checking", "verifying", "starting"):
+            if status and status["phase"] not in ("checking", "starting"):
                 self.request_h3_preparation()
             return self.current()
         if method in ("project.open", "project.new", "project.sample"):
@@ -514,22 +505,22 @@ class Studio:
             if not p:
                 raise ValueError("Project preview is not open")
             return p.asset_path(args["path"])
-        if method in ("models.select", "models.register", "models.download", "pack.install"):
+        if method in ("models.select", "models.download", "pack.install", "runtime.select", "runtime.auto"):
             if not self.setup_lock.acquire(blocking=False):
                 raise Notice("error.setupBusy", "A setup operation is already running")
             locked_gpu = False
             try:
-                if method in ("models.select", "models.register") and args.get("path"):
+                if method in ("models.select", "runtime.select", "runtime.auto"):
                     locked_gpu = self.gpu.acquire(blocking=False)
                     if not locked_gpu or self.runtime.native_active():
-                        raise Notice("h3Setup.modelDirectoryBusy",
-                                     "Wait for the current task or return from ComfyUI to change the model folder")
-                self.setup_progress = {"key": "progress.verify"}
+                        raise Notice("h3Setup.configurationBusy",
+                                     "Wait for the current task or return from ComfyUI to change H3 setup")
+                else:
+                    self.setup_progress = {"key": "progress.prepareDownload"}
                 if method == "models.select":
                     result = self.models.select(args["path"])
-                elif method == "models.register":
-                    result = self.models.register(args.get("path") or self.models.inspect()["root"],
-                                                  cancelled=self.stop.is_set)
+                elif method in ("runtime.select", "runtime.auto"):
+                    result = self.runtime.locations.select(args["path"] if method == "runtime.select" else None)
                 elif method == "models.download":
                     result = self.models.obtain(self.update_setup, cancelled=self.stop.is_set)
                 else:
@@ -777,35 +768,30 @@ class Studio:
         if master is None:
             raise ValueError("Use a confirmed direction master for ToonOut")
         model = self.models.paths()["toonout"]
+        layout = self.runtime.layout()
         recipe = {"source": [f["sha256"] for f in source["frames"]], "background": origin.get("background", "auto"),
-                  "master": master["sha256"], "model": model["sha256"],
+                  "master": master["sha256"], "model": model, "runtime": layout.record(),
                   "max_edge_fit_error": max_edge_fit_error,
                   # Export-only changes do not invalidate a compatible foreground cache.
                   "core": install.read_json(workflow.DATA / "desktop-pixel-source.json")["matte_cache_revision"]}
         fingerprint = hashlib.sha256(json.dumps(recipe, sort_keys=True).encode()).hexdigest()
-        legacy_key, key = "recovery-" + fingerprint, "recovery-masks-" + fingerprint
-        for candidate in (key, legacy_key):
-            try:
-                recovery = p.artifact(candidate, "recovery")
-            except ValueError:
-                continue
+        key = "recovery-masks-" + fingerprint
+        try:
+            recovery = p.artifact(key, "recovery")
+        except ValueError:
+            pass
+        else:
             pixels.verified(p.root, recovery["frames"])
-            if not needs_masks:
-                return recovery
-            if "neural_masks" in recovery:
-                try:
+            try:
+                if needs_masks:
                     edge_worker.verified_masks(p.root, source, recovery)
-                except FileNotFoundError:
-                    continue  # A missing mask can be re-snapshotted or recomputed. A bad hash cannot.
                 return recovery
-            bound = edge_worker.freeze_legacy_masks(p.root, attempt, source, recovery, recipe, cancelled)
-            if bound:
-                return p.cache_recovery(key, bound)
-        layout = self.runtime.layout()
+            except FileNotFoundError:
+                pass  # Recompute a missing mask, never treat a changed mask as valid.
         target = attempt / "foreground"
         conf = attempt / "foreground-request.json"
-        core.write_json(conf, dict(root=str(p.root), target=str(target), source=source, master=master, model=model["path"],
-            model_sha256=model["sha256"], birefnet=str(layout.birefnet), comfy=str(layout.comfy), background=recipe["background"],
+        core.write_json(conf, dict(root=str(p.root), target=str(target), source=source, master=master, model=model,
+            birefnet=str(layout.birefnet), comfy=str(layout.comfy), background=recipe["background"],
             max_edge_fit_error=max_edge_fit_error))
         if self.runtime.state() and runtime.identify(self.runtime.state()):
             status = generation.request(self.runtime.state()["url"], "/queue")
@@ -815,10 +801,8 @@ class Studio:
                               target, "rgba-hard/*.png", len(source["frames"]), cancelled, progress)
         recovery = install.read_json(target / "recovered.json")
         pixels.verified(p.root, recovery["frames"])
-        if needs_masks or "neural_masks" in recovery:
-            edge_worker.verified_masks(p.root, source, recovery)
-            return p.cache_recovery(key, recovery)
-        return p.put("recovery", recovery, legacy_key)
+        edge_worker.verified_masks(p.root, source, recovery)
+        return p.cache_recovery(key, recovery)
 
     def repair_edges(self, p, attempt, source, recovery, family, settings, cancelled, progress):
         target, conf = attempt / "edge-repair", attempt / "edge-repair-request.json"
@@ -996,19 +980,19 @@ def main():
     parser.add_argument("--sample", required=True)
     parser.add_argument("--presets", type=Path)
     parser.add_argument("--runtime-pin", type=Path)
+    parser.add_argument("--dev-root", type=Path)
     parser.add_argument("--dev-runtime", type=Path)
     parser.add_argument("--owned-process-tree", action="store_true")
     args = parser.parse_args()
     tree = OwnedTree() if args.owned_process_tree else None
-    dev, development_error = None, None
-    if args.dev_runtime:
-        try:
-            dev = runtime.Layout.configured(args.dev_runtime)
-        except (OSError, ValueError, TypeError, KeyError) as error:
-            development_error = str(error)[:650]
     pin = args.runtime_pin.read_text(encoding="utf-8").strip() if args.runtime_pin and args.runtime_pin.is_file() else None
-    app = Studio(args.home, args.sample, development=dev, manifest_sha256=pin, preset_folder=args.presets,
-                 prepare_h3=True, development_error=development_error)
+    checkout = None
+    if args.runtime_pin is None:
+        checkout = args.dev_root
+        if checkout is None and args.dev_runtime:
+            checkout = Path(__file__).resolve().parents[3]
+    app = Studio(args.home, args.sample, manifest_sha256=pin, preset_folder=args.presets,
+                 prepare_h3=True, checkout=checkout, dev_runtime=args.dev_runtime)
     writing = threading.Lock()
 
     def reply(message, **body):

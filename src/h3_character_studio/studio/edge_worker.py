@@ -2,8 +2,6 @@
 
 import json
 from pathlib import Path
-import re
-import shutil
 import sys
 
 import numpy as np
@@ -54,54 +52,6 @@ def verified_masks(root, source, recovery):
             or [row.get("index") for row in rows] != list(range(len(hashes)))):
         raise ValueError("Neural masks are not bound to the current source frames in order")
     return pixels.verified(root, rows)
-
-
-def freeze_legacy_masks(root, attempt, source, recovery, recipe, cancelled):
-    """Bind surviving masks as new inputs without claiming their old hashes were recorded."""
-    frames = recovery["frames"]
-    if not frames or len(frames) != len(source["frames"]):
-        return None
-    owned = Path(frames[0]["path"]).parts
-    if (len(owned) != 5 or owned[0] != "runs" or not re.fullmatch(r"r-[0-9a-f]{32}", owned[1])
-            or owned[2:4] != ("foreground", "rgba-hard")):
-        return None
-    if any(Path(frame["path"]).parts != (*owned[:4], f"{i:05d}.png") for i, frame in enumerate(frames)):
-        return None
-    old = root / "runs" / owned[1]
-    foreground = old / "foreground"
-    request, receipt = old / "foreground-request.json", foreground / "recovered.json"
-    if foreground.resolve() != foreground or any(not p.is_file() or p.is_symlink() for p in (request, receipt)):
-        return None
-    try:
-        spec = json.loads(request.read_text(encoding="utf-8"))
-        saved = json.loads(receipt.read_text(encoding="utf-8"))
-        if (saved["frames"] != frames or saved["source"] != recovery["source"]
-                or spec["source"]["id"] != saved["source"]
-                or [f["sha256"] for f in spec["source"]["frames"]] != recipe["source"]
-                or spec["source"]["size"] != source["size"]
-                or spec["master"]["sha256"] != recipe["master"]
-                or spec["background"] != recipe["background"]
-                or saved["model_sha256"] != recipe["model"] or spec["model_sha256"] != recipe["model"]
-                or spec.get("max_edge_fit_error", chroma.DEFAULT_MAX_EDGE_FIT_ERROR) != recipe["max_edge_fit_error"]):
-            return None
-    except (OSError, KeyError, TypeError, ValueError):
-        return None
-    masks = foreground / "neural-soft-mask"
-    inputs = [masks / f"{i:05d}.png" for i in range(len(frames))]
-    if masks.is_symlink() or any(not path.is_file() or path.is_symlink() for path in inputs):
-        return None
-    snapshot = attempt / "legacy-neural-masks"
-    snapshot.mkdir()
-    rows = []
-    for i, path in enumerate(inputs):
-        if cancelled():
-            raise InterruptedError("Neural mask snapshot cancelled")
-        copied = snapshot / path.name
-        shutil.copyfile(path, copied)
-        read_mask(copied, source["size"])
-        rows.append(dict(index=i, path=pixels.relative(root, copied), sha256=digest(copied)))
-    return {**recovery, "source_sha256": recipe["source"], "neural_masks": rows,
-            "mask_origin": "legacy-snapshot"}
 
 
 def run(request):

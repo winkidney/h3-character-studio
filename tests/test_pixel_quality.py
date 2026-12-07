@@ -8,8 +8,10 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
+from h3_character_studio import core
 from h3_character_studio.studio import pixels, project, worker
 from h3_character_studio.studio.aw import chroma
+from h3_character_studio.studio.runtime_location import Layout
 
 
 class PixelQualityTests(unittest.TestCase):
@@ -65,26 +67,32 @@ class PixelQualityTests(unittest.TestCase):
         result = self.dispatch("pixels.edge_failure", id=job)
         self.assertEqual(result, dict(frame=0, x=478, y=484, fit_error=.0454858579, limit=.04))
 
-    def test_different_limits_do_not_share_a_foreground_receipt(self):
+    def test_foreground_cache_distinguishes_limits_and_model_files(self):
         # Stub the model subprocess only. Requests and recovery-cache lookups
         # run through the same worker as a desktop pixel job.
         requests = []
         def recover(argv, **_):
             config = json.loads(Path(argv[-1]).read_text())
-            requests.append(config["max_edge_fit_error"])
+            requests.append((config["max_edge_fit_error"], config["model"]["identity"]))
             target = Path(config["target"])
             target.mkdir()
-            (target / "recovered.json").write_text('{"frames":[]}')
+            frame = target / "frame.png"
+            Image.new("RGBA", (2, 2)).save(frame)
+            row = dict(path=frame.relative_to(self.p.root).as_posix(), sha256=core.digest(frame))
+            core.write_json(target / "recovered.json", dict(frames=[row, row], source_sha256=["frame", "frame"],
+                            neural_masks=[dict(index=index, **row) for index in range(2)]))
             return mock.Mock(returncode=0, **{"poll.return_value": 0})
 
-        with mock.patch.object(self.studio.models, "paths", return_value={"toonout": {"path": "m", "sha256": "sha"}}), \
-                mock.patch.object(self.studio.runtime, "layout", return_value=mock.Mock()), \
+        model = {"path": "m", "identity": [1]}
+        with mock.patch.object(self.studio.models, "paths", return_value={"toonout": model}), \
+                mock.patch.object(self.studio.runtime, "layout", return_value=Layout.packed(self.base / "runtime")), \
                 mock.patch.object(worker.subprocess, "Popen", side_effect=recover):
-            for limit in (.04, .04, .05, .05):
+            for limit, identity in ((.04, [1]), (.04, [1]), (.05, [1]), (.05, [1]), (.05, [2])):
+                model["identity"] = identity
                 attempt = self.p.owned("runs", project.uid())
                 attempt.mkdir(parents=True)
                 self.studio.matte(self.p, attempt, self.source, lambda: False, lambda _: None, max_edge_fit_error=limit)
-        self.assertEqual(requests, [.04, .05])
+        self.assertEqual(requests, [(.04, [1]), (.05, [1]), (.05, [2])])
 
 
 @unittest.skipUnless(importlib.util.find_spec("scipy"), "requires the offline GPU pack's SciPy")

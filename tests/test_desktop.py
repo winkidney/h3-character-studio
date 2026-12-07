@@ -1,6 +1,7 @@
 import base64
 from fractions import Fraction
 import hashlib
+import io
 import json
 from pathlib import Path
 import tarfile
@@ -160,7 +161,7 @@ class InstallTests(unittest.TestCase):
         self.addCleanup(t.cleanup)
         self.root = Path(t.name)
 
-    def test_model_register_uses_original_path_and_checks_changes(self):
+    def test_model_paths_remain_usable_when_existing_content_changes(self):
         locked = b"fixture model bytes"
         row = dict(id="tiny", size=len(locked), sha256=hashlib.sha256(locked).hexdigest(), subdir="vae", file="tiny.bin")
         source = self.root / "external weights"
@@ -169,14 +170,34 @@ class InstallTests(unittest.TestCase):
         target.write_bytes(locked)
         with mock.patch.object(install.setup, "models", return_value=[row]):
             registry = install.Models(self.root / "app")
-            self.assertTrue(registry.register(source)["ready"])
+            self.assertTrue(registry.select(source)["ready"])
             self.assertEqual(registry.paths()["tiny"]["path"], str(target.resolve()))
             self.assertFalse((self.root / "app/vae").exists())
             target.write_bytes(b"bad")
-            self.assertFalse(registry.inspect()["ready"])
-            with self.assertRaisesRegex(ValueError, "mismatched"):
-                registry.obtain(lambda _: None)
+            with mock.patch.object(core, "digest", side_effect=AssertionError("do not hash existing weights")):
+                self.assertTrue(registry.obtain(lambda _: None)["ready"])
             self.assertEqual(target.read_bytes(), b"bad")
+
+    def test_download_checks_only_new_model_content(self):
+        new = b"new model bytes"
+        existing = b"local model variant"
+        meta = dict(size=len(new), sha256=hashlib.sha256(new).hexdigest(), subdir="vae", repo="a/b", revision="rev")
+        rows = [{**meta, "id": name, "file": name + ".bin"} for name in ("local", "new")]
+        folder = self.root / "weights"
+        (folder / "vae").mkdir(parents=True)
+        (folder / "vae/local.bin").write_bytes(existing)
+        response = io.BytesIO(new)
+        response.status = 200
+        with mock.patch.object(install.setup, "models", return_value=rows), \
+                mock.patch.object(install.urllib.request, "urlopen", return_value=response), \
+                mock.patch.object(core, "digest", wraps=core.digest) as digest:
+            registry = install.Models(self.root / "app")
+            self.assertFalse(registry.select(folder)["ready"])
+            self.assertTrue(registry.obtain(lambda _: None)["ready"])
+            digest.assert_called_once()
+            self.assertEqual(digest.call_args.args[0].name, "new.bin.part")
+        self.assertEqual((folder / "vae/local.bin").read_bytes(), existing)
+        self.assertEqual((folder / "vae/new.bin").read_bytes(), new)
 
     def runtime_fixture(self, *, escape=False):
         name = install.runtime_name()
@@ -203,6 +224,9 @@ class InstallTests(unittest.TestCase):
             pack = install.RuntimePack(self.root / "app", core.digest(path))
             self.assertTrue(pack.install(path)["ready"])
             self.assertTrue(install.interpreter(pack.root).exists())
+            source = install.RuntimePack(pack.home)
+            self.assertTrue(source.ready(development=True))
+            self.assertFalse(source.ready())
 
     def test_corrupt_part_keeps_runtime_uninstalled(self):
         path, part = self.runtime_fixture()

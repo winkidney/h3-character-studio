@@ -12,7 +12,6 @@ const themes: Theme[] = ['system','light','dark'];
 const languages: {value: Locale; name: string}[] = [{value:'en',name:'English'},{value:'zh-CN',name:'简体中文'}];
 
 export function h3StatusMessage(status?:H3Readiness|null):Message {
-  if(status?.phase==='verifying')return {key:'h3Setup.verifying',values:{count:status.count,total:status.total}};
   return {key:`h3Setup.${status?.phase??'checking'}`};
 }
 
@@ -70,39 +69,60 @@ export function Settings({trigger,preferences,setPreferences,state,run,section,o
 function Backends({state,run}:{state:State;run:Invoke}) {
   const {t} = useI18n();
   const status=state.h3;
-  const issue=status&&'issue' in status?status.issue:undefined;
-  const preparing=status&&['checking','verifying','starting'].includes(status.phase);
-  const setupBusy=!!state.setup_progress||!!preparing;
+  const modelIssue=state.models.issue;
+  const runtimeIssue=status&&'issue' in status&&status.issue.key!==modelIssue?.key?status.issue:undefined;
+  const local=state.pack.local;
+  const setupBusy=!!state.setup_progress;
+  const changing=setupBusy||status?.phase==='checking'||status?.phase==='starting';
+  const configBusy=changing||!state.models.selectable;
   return <>
     <section><div className="eyebrow">{t('settings.motion')}</div>
-      <h3>{t('settings.runtime')} <Badge variant="secondary">{t(state.pack.ready?'h3Setup.installed':'settings.notInstalled')}</Badge></h3>
-      <p>{t('settings.runtimeDescription',{platform:state.pack.platform})}</p>
+      <h3>{t('settings.runtime')} <Badge variant="secondary">{t(state.pack.ready?'h3Setup.installed':
+        local?'settings.runtimeNotFound':'settings.notInstalled')}</Badge></h3>
+      <p>{local?t('settings.localRuntimeDescription'):t('settings.runtimeDescription',{platform:state.pack.platform})}</p>
+      {state.pack.path&&state.pack.source&&<p className="runtime-path">
+        <span>{t(`settings.runtimeSource.${state.pack.source}`)}</span>
+        <code title={state.pack.path}>{state.pack.path}</code>
+      </p>}
       <p role="status">{t('h3Setup.status',{status:translate(t,h3StatusMessage(status))})}</p>
-      {issue&&<p className="notice">{translate(t,issue)}</p>}
-      {!state.pack.installable&&!state.pack.ready&&<p>{t('h3Setup.devInstructions')}</p>}
-      {issue?.detail&&<details className="diagnostics"><summary>{t('error.details')}</summary><p>{issue.detail}</p></details>}
+      {runtimeIssue&&<p className="notice">{translate(t,runtimeIssue)}</p>}
+      {runtimeIssue?.detail&&<details className="diagnostics"><summary>{t('error.details')}</summary><p>{runtimeIssue.detail}</p></details>}
       {state.legacy_shutdown_failed&&<p className="notice" role="alert">{t('error.legacyBusy')}</p>}
+      {local&&<div className="inline wrap">
+        <Button variant="outline" disabled={configBusy} onClick={()=>void run('runtime.select',{kind:'folder'})}>{t('settings.chooseRuntimeFolder')}</Button>
+        <Button variant="outline" disabled={configBusy} onClick={()=>void run('runtime.select',{kind:'json'})}>{t('settings.chooseRuntimeConfig')}</Button>
+        {state.pack.source==='manual'&&<Button variant="ghost" disabled={configBusy}
+          onClick={()=>void run('runtime.auto')}>{t('settings.useAutomaticRuntime')}</Button>}
+      </div>}
       {state.pack.installable&&!state.pack.ready&&<div className="inline wrap">
         <Button variant="outline" disabled={setupBusy} onClick={()=>void run('pack.install')}>{t('settings.downloadRuntime')}</Button>
         <Button variant="outline" disabled={setupBusy} onClick={async()=>{
           const [path]=await window.studio.choose('runtime');if(path)await run('pack.install',{path});
         }}>{t('settings.importManifest')}</Button>
       </div>}
-      {issue&&state.pack.ready&&<Button size="sm" variant="outline" disabled={setupBusy}
+      {runtimeIssue&&(local||state.pack.ready)&&<Button size="sm" variant="outline" disabled={configBusy}
         onClick={()=>void run('h3.check')}>{t('h3Setup.retry')}</Button>}
     </section>
     <section><div className="eyebrow">{t('settings.shared')}</div>
-      <h3>{t('settings.weights')} <Badge variant="secondary">{t(state.models.ready?'settings.verified':'settings.needsSetup')}</Badge></h3>
+      <h3>{t('settings.weights')} <Badge variant="secondary" role="status">
+        {t(state.models.ready?'settings.modelsFound':'h3Setup.blocked')}
+      </Badge></h3>
       <p>{t('settings.modelDescription')}</p>
-      <code title={state.models.root}>{state.models.root}</code>
-      <ul>{state.models.files.map(model=><li key={model.id}><span>{model.id}</span><b>{t(`model.${model.status}`)}</b></li>)}</ul>
-      <div className="inline wrap"><Button variant="outline" disabled={setupBusy||!state.models.selectable} onClick={async()=>{
+      <code title={state.models.selected_root}>{state.models.selected_root}</code>
+      {state.models.selected_root!==state.models.root&&<details className="model-path-details">
+        <summary>{t('settings.actualModelFolder')}</summary><code>{state.models.root}</code>
+      </details>}
+      <ul>{state.models.files.map(model=><li key={model.id}><span title={model.path}>{model.id}</span><b>{t(`model.${model.status}`)}</b></li>)}</ul>
+      {modelIssue&&<p className="notice">{translate(t,modelIssue)}</p>}
+      <div className="inline wrap"><Button variant="outline" disabled={configBusy} onClick={async()=>{
         const [path]=await window.studio.choose('folder');if(path)await run('models.select',{path});
       }}>{t('settings.chooseFolder')}</Button>
+      {modelIssue&&<Button variant="outline" disabled={configBusy}
+        onClick={()=>void run('h3.check')}>{t('h3Setup.retry')}</Button>}
       {state.models.files.some(file=>file.status==='missing')&&<Button variant="outline"
-        disabled={setupBusy||state.models.files.some(file=>file.status==='size-mismatch'||file.status==='unreadable')}
+        disabled={changing||state.models.files.some(file=>file.status==='unreadable')}
         onClick={()=>void run('models.download')}>{t('settings.downloadMissing')}</Button>}</div>
-      {!state.models.selectable&&<p>{t('h3Setup.modelDirectoryBusy')}</p>}
+      {!state.models.selectable&&<p>{t('h3Setup.configurationBusy')}</p>}
     </section>
     {state.setup_progress&&<output className="notice" role="status">{translate(t,state.setup_progress)}</output>}
   </>;

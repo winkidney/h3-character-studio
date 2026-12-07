@@ -67,12 +67,14 @@ export type Project = {id: string; root: string; name: string; draft: Template; 
   canvas_positions: Partial<Record<string,{x:number;y:number}>>; saved_templates: Template[]; jobs: Job[];
   job_counts:Partial<Record<JobState,number>>};
 export type H3Readiness = {phase:'checking'|'starting'|'ready'} |
-  {phase:'verifying'; count:number; total:number} | {phase:'blocked'|'failed'; issue:Issue};
+  {phase:'blocked'|'failed'; issue:Issue};
 export type State = {project: Project | null; recent: string[]; presets: Preset[]; action_templates: ActionTemplate[]; directions: Record<Direction,string>;
   actions: Record<Motion,string>; h3_options:MotionOptions; pixel_options: {max_edge_fit_error:NumberControl;
     edge_finish_defaults:Record<Source['mode'],boolean>; dark_edge_repair:Record<DarkEdgeParameter,NumberControl>};
-  pack: {ready:boolean; platform:string; installable:boolean}; models: {root:string; ready:boolean; selectable:boolean;
-    files: {id:string; status:'missing'|'size-mismatch'|'unreadable'|'unverified'|'verified'; path:string; size:number}[]};
+  pack: {ready:boolean; platform:string; installable:boolean; local:boolean; path:string|null;
+    source:'installed'|'manual'|'automatic'|'override'|null};
+  models: {root:string; selected_root:string; ready:boolean; selectable:boolean; issue:Issue|null;
+    files: {id:string; status:'found'|'missing'|'unreadable'; path:string}[]};
   h3: H3Readiness | null; setup_progress: Message | null; native_active:boolean; legacy_shutdown_failed?:boolean};
 export type Invoke = (method: string, params?: Record<string,unknown>) => Promise<unknown>;
 type Reply<T> = {ok:true; result:T} | {ok:false; issue:Issue};

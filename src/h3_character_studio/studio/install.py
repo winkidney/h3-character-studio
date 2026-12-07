@@ -1,10 +1,11 @@
-"""Verified model references and atomic, relocatable runtime pack installation."""
+"""Local model references and atomic, verified runtime pack installation."""
 import json
 import os
 from pathlib import Path
 import platform
 import re
 import shutil
+import stat
 import tarfile
 import tempfile
 import urllib.request
@@ -37,8 +38,8 @@ def interpreter(root):
 
 
 def fingerprint(path):
-    stat = path.stat()
-    return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+    info = path.stat()
+    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
 
 
 def check_stop(cancelled):
@@ -91,86 +92,59 @@ class Models:
         self.path = self.home / "models.json"
 
     def stored(self):
-        return read_json(self.path) if self.path.exists() else {"root": str(setup.model_root()), "files": {}}
+        return read_json(self.path) if self.path.exists() else {"root": str(setup.model_root())}
 
-    def inspect(self, root=None, *, stored=None):
-        if stored is None:
-            stored = self.stored()
-        root = Path(root or stored["root"]).expanduser().resolve()
+    def inspect(self):
+        stored = self.stored()
+        selected = Path(stored.get("selected_root") or stored["root"]).expanduser().absolute()
+        readable = True
+        try:
+            root = selected.resolve()
+        except (OSError, RuntimeError):
+            root = selected
+            readable = False
         rows = []
         for model in setup.models():
-            current = stored["files"].get(model["id"], {})
             path = setup.model_path(root, model)
-            status = "missing"
+            status = "missing" if readable else "unreadable"
             try:
-                if path.is_file():
-                    resolved = path.resolve(strict=True)
-                    identity = fingerprint(path)
-                    status = "size-mismatch" if identity[2] != model["size"] else "unverified"
-                    if (status == "unverified" and str(path) == current.get("path") and identity == current.get("identity")
-                            and current.get("resolved") == str(resolved) and current.get("sha256") == model["sha256"]):
-                        status = "verified"
+                if readable:
+                    status = "found" if stat.S_ISREG(path.stat().st_mode) else "unreadable"
             except (FileNotFoundError, NotADirectoryError):
                 pass
-            except OSError:
+            except (OSError, RuntimeError):
                 status = "unreadable"
-            rows.append(dict(id=model["id"], path=str(path), size=model["size"], status=status))
-        return dict(root=str(root), files=rows, ready=all(row["status"] == "verified" for row in rows))
+            rows.append(dict(id=model["id"], path=str(path), status=status))
+        return dict(root=str(root), selected_root=str(selected), files=rows,
+                    ready=all(row["status"] == "found" for row in rows))
 
     def select(self, root):
-        folder = Path(root).expanduser().resolve(strict=True)
+        selected = Path(root).expanduser().absolute()
+        folder = selected.resolve(strict=True)
         if not folder.is_dir():
             raise ValueError("Choose a folder containing the model weights")
-        if folder != Path(self.stored()["root"]).resolve():
-            core.write_json(self.path, dict(root=str(folder), files={}))
-        return self.inspect()
-
-    def register(self, root, *, cancelled=lambda: False, on_verify=lambda count, total: None):
-        check_stop(cancelled)
-        stored = self.stored()
-        summary = self.inspect(root, stored=stored)
-        old = stored["files"]
-        total = len(summary["files"])
-        checked = sum(item["status"] == "verified" for item in summary["files"])
-        files = {}
-        for model, item in zip(setup.models(), summary["files"]):
-            if item["status"] == "verified":
-                files[item["id"]] = old[item["id"]]
-            elif item["status"] == "unverified":
-                on_verify(checked, total)
-                path = Path(item["path"])
-                before = fingerprint(path)
-                resolved = path.resolve(strict=True)
-                sha = core.digest(path, cancelled=cancelled)
-                if sha != model["sha256"] or fingerprint(path) != before or path.resolve() != resolved:
-                    raise ValueError(f"Model changed or failed SHA-256: {path.name}")
-                files[item["id"]] = dict(path=str(path), resolved=str(resolved), sha256=sha, identity=before)
-                checked += 1
-        check_stop(cancelled)
-        core.write_json(self.path, dict(root=summary["root"], files=files))
+        core.write_json(self.path, dict(root=str(folder), selected_root=str(selected)))
         return self.inspect()
 
     def obtain(self, progress, *, cancelled=lambda: False):
-        summary = self.inspect()
-        root = Path(summary["root"])
+        check_stop(cancelled)
         by_id = {m["id"]: m for m in setup.models()}
-        # Verify present files before fetching any bytes. Never replace invalid files.
-        self.register(root, cancelled=cancelled)
-        missing = self.inspect()["files"]
-        if any(item["status"] not in ("missing", "verified") for item in missing):
-            raise ValueError("Fix the mismatched local model before downloading missing weights")
-        for row in missing:
+        files = self.inspect()["files"]
+        if any(item["status"] == "unreadable" for item in files):
+            raise ValueError("Fix unreadable model paths before downloading missing weights")
+        for row in files:
             if row["status"] == "missing":
                 item = by_id[row["id"]]
                 url = f'https://huggingface.co/{item["repo"]}/resolve/{item["revision"]}/{item["file"]}'
-                download(url, setup.model_path(root, item), item["size"], item["sha256"], progress, cancelled=cancelled)
-        return self.register(root, cancelled=cancelled)
+                download(url, Path(row["path"]), item["size"], item["sha256"], progress, cancelled=cancelled)
+        return self.inspect()
 
     def paths(self):
-        stored = self.stored()
-        if not self.inspect(stored=stored)["ready"]:
-            raise Notice("error.modelsRequired", "Import and verify the four pinned weights in Settings")
-        return stored["files"]
+        summary = self.inspect()
+        if not summary["ready"]:
+            raise Notice("error.modelsRequired", "Choose a folder containing the four model weights in Settings")
+        # File metadata only distinguishes cache entries and runtime model sets.
+        return {row["id"]: dict(path=row["path"], identity=fingerprint(Path(row["path"]))) for row in summary["files"]}
 
 
 def parse_pack(manifest):
@@ -196,15 +170,24 @@ class RuntimePack:
         self.root = self.home / "runtimes" / runtime_name()
         self.manifest_sha256 = manifest_sha256
 
-    def ready(self):
+    def ready(self, *, development=False):
+        if not self.manifest_sha256 and not development:
+            return False
         receipt = self.root / "installed.json"
         try:
-            return (bool(self.manifest_sha256) and receipt.is_file() and interpreter(self.root).is_file()
+            if not (receipt.is_file() and interpreter(self.root).is_file()
                     and (self.root / "sources/comfy/main.py").is_file()
-                    and (self.root / "sources/birefnet/birefnet/models/birefnet.py").is_file()
-                    and read_json(receipt).get("manifest_sha256") == self.manifest_sha256)
-        except (OSError, ValueError, AttributeError):
+                    and (self.root / "sources/birefnet/birefnet/models/birefnet.py").is_file()):
+                return False
+            info = read_json(receipt)
+            if self.manifest_sha256:
+                return info.get("manifest_sha256") == self.manifest_sha256
+            if development and re.fullmatch(r"[0-9a-f]{64}", str(info.get("manifest_sha256"))):
+                parse_pack(info.get("manifest"))
+                return True
+        except (OSError, ValueError, AttributeError, TypeError):
             return False
+        return False
 
     def install(self, manifest_path=None, progress=lambda _: None, *, cancelled=lambda: False):
         check_stop(cancelled)

@@ -10,7 +10,7 @@ const ops = new Set([
   'state', 'project.open', 'project.new', 'project.sample', 'project.save', 'project.position',
   'image.import', 'image.identity', 'image.master', 'h3.enqueueNodes', 'h3.recipe', 'h3.details', 'h3.previewPrompt', 'h3.check', 'source.import',
   'pixels.enqueue', 'pixels.edge_failure', 'sprites.export', 'queue.pause', 'queue.cancel', 'queue.retry', 'queue.history',
-  'native.open', 'native.resume', 'models.select', 'models.register', 'models.download', 'pack.install',
+  'native.open', 'native.resume', 'models.select', 'models.download', 'pack.install', 'runtime.select', 'runtime.auto',
 ]);
 
 protocol.registerSchemesAsPrivileged([{scheme: 'studio-asset', privileges: {standard: true, secure: true}}]);
@@ -44,7 +44,10 @@ function launchWorker() {
     '--sample', app.isPackaged ? path.join(bundle, 'sample') : path.join(repo, 'examples', 'desktop'),
     '--presets', app.isPackaged ? path.join(bundle, 'presets') : path.join(repo, 'examples', 'presets')];
   if (app.isPackaged) args.push('--runtime-pin', path.join(bundle, 'runtime-pin.txt'));
-  if (!app.isPackaged && process.env.H3_STUDIO_DEV_RUNTIME) args.push('--dev-runtime', process.env.H3_STUDIO_DEV_RUNTIME);
+  else {
+    args.push('--dev-root', repo);
+    if (process.env.H3_STUDIO_DEV_RUNTIME) args.push('--dev-runtime', process.env.H3_STUDIO_DEV_RUNTIME);
+  }
   const env = {...process.env, PYTHONPATH: app.isPackaged ? path.join(bundle, 'source') : path.join(repo, 'src'),
     PYTHONUTF8: '1', PYTHONNOUSERSITE: '1', PYTHONIOENCODING: 'utf-8'};
   for (const key of ['PYTHONHOME', 'PYTHONSTARTUP', 'VIRTUAL_ENV', 'CONDA_PREFIX']) delete env[key];
@@ -238,6 +241,17 @@ function startApp() {
     checkSender(event);
     if (!ops.has(method) || !args || typeof args !== 'object') throw new Error('Invalid Studio request');
     try {
+      if (method === 'runtime.select') {
+        if (app.isPackaged) throw new StudioError('error.runtimeRequired');
+        if (exitFlow) throw new StudioError('exit.wait');
+        let options;
+        if (args.kind === 'folder') options = {title: prefs.text('settings.chooseRuntimeFolder'), properties: ['openDirectory']};
+        else if (args.kind === 'json') options = {properties: ['openFile'], filters: [{name: prefs.text('picker.devRuntime'), extensions: ['json']}]};
+        else throw new StudioError('h3Setup.invalidRuntime');
+        const picked = await dialog.showOpenDialog(win, options);
+        if (picked.canceled || !picked.filePaths[0]) return {ok: true, result: null};
+        args = {path: picked.filePaths[0]};
+      }
       const result = await call(method, args);
       if (method === 'native.open') {
         const url = new URL(result);

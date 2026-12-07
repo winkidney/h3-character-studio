@@ -1,5 +1,4 @@
 """Private loopback ComfyUI lifecycle and lossless H3 submission recovery."""
-from dataclasses import dataclass
 import errno
 import hashlib
 import json
@@ -16,9 +15,10 @@ from urllib.parse import quote
 import yaml
 
 from .. import core, generation, prompts, setup, workflow
-from .install import interpreter, read_json
+from .install import read_json
 from .messages import Notice, Progress
 from .pixels import read_png, relative, ingest
+from .runtime_location import RuntimeLocations
 from .aw import chroma
 
 FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -47,26 +47,6 @@ ACTIONS = prompts.ACTION_LABELS
 
 class PendingSubmission(RuntimeError):
     """Never resubmit automatically when the first outcome is not provable."""
-
-
-@dataclass(frozen=True)
-class Layout:
-    python: Path
-    comfy: Path
-    birefnet: Path
-
-    @classmethod
-    def packed(cls, root):
-        return cls(interpreter(root), root / "sources/comfy", root / "sources/birefnet")
-
-    @classmethod
-    def configured(cls, path):
-        info = read_json(path)
-        layout = cls(*(Path(info[key]).resolve(strict=True) for key in ("python", "comfy", "birefnet")))
-        if not (layout.python.is_file() and (layout.comfy / "main.py").is_file()
-                and (layout.birefnet / "birefnet/models/birefnet.py").is_file()):
-            raise ValueError("The development runtime needs Python, ComfyUI and BiRefNet")
-        return layout
 
 
 def env_for(home, source):
@@ -112,10 +92,10 @@ def confirmed_stopped(state, *, timeout=LEGACY_CONNECT_LIMIT):
 
 
 class Runtime:
-    def __init__(self, home, source, models, pack, *, development=None):
+    def __init__(self, home, source, models, pack, *, checkout=None, override=None):
         self.home, self.source = Path(home), Path(source)
-        self.models, self.pack = models, pack
-        self.development = development
+        self.models = models
+        self.locations = RuntimeLocations(pack, checkout, override)
         self.process = None
         self.instance = None
         self.starting_instance = None
@@ -126,14 +106,14 @@ class Runtime:
             self.reconcile_mode(state)
 
     def layout(self):
-        if self.development:
-            return self.development
-        if not self.pack.ready():
-            raise Notice("error.runtimeRequired", "Install or import the CUDA runtime pack in Settings")
-        return Layout.packed(self.pack.root)
+        found = self.locations.locate()
+        if not found or not found.layout:
+            raise Notice("error.runtimeRequired", "Choose or install a local H3 CUDA runtime in Settings")
+        return found.layout
 
     def available(self):
-        return bool(self.development or self.pack.ready())
+        found = self.locations.locate()
+        return bool(found and found.layout)
 
     def running(self):
         process = self.process
@@ -195,12 +175,14 @@ class Runtime:
         if cancelled():
             raise InterruptedError("Runtime start cancelled")
         layout = self.layout()
+        layout_record = layout.record()
         refs = {} if cpu else self.models.paths()
         state = self.state()
         if state and self.owns(state) and self.reconcile_mode(state):
-            if state["instance"] != self.instance or state["refs"] != refs or state["cpu"] != cpu:
+            if (state["instance"] != self.instance or state["refs"] != refs or state["cpu"] != cpu
+                    or state.get("layout") != layout_record):
                 if not self.close():
-                    raise ValueError("Wait for the existing native queue before changing model registration")
+                    raise ValueError("Wait for the existing native queue before changing the H3 setup")
             else:
                 return state
         if self.process and self.process.poll() is None:
@@ -242,13 +224,16 @@ class Runtime:
             self.process = process
             self.instance = instance
             state = dict(instance=instance, url=f"http://127.0.0.1:{port}", base=str(base), refs=refs, cpu=cpu, key=key,
-                         native_open=False)
+                         layout=layout_record, native_open=False)
             core.write_json(self.state_file, state)
             deadline = time.monotonic() + 90
             while process.poll() is None and time.monotonic() < deadline:
                 if cancelled():
                     raise InterruptedError("Runtime start cancelled")
                 if identify(state):
+                    node = "MiniMaxH3ReferenceToVideo"
+                    if node not in generation.request(state["url"], f"/object_info/{node}", timeout=5):
+                        raise ValueError(f"The local ComfyUI runtime is missing {node}. See {base / 'comfy.log'}")
                     return state
                 time.sleep(.4)
             raise ValueError(f"ComfyUI did not start. Check the NVIDIA driver and the log at {base / 'comfy.log'}")

@@ -386,6 +386,9 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .settings-body h3 {display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:2px 0 6px; font-size:1.06rem; font-weight:680}
 .settings-body p {color:var(--muted-ink); font-size:.88rem; line-height:1.45; margin:4px 0 8px}
 .settings-body code {color:var(--foreground); font-size:.77rem; overflow-wrap:anywhere}
+.runtime-path code {display:block}
+.model-path-details {margin-top:4px}
+.model-path-details summary {color:var(--muted-ink)}
 .settings-body ul {padding:0; margin:6px 0}
 .settings-body li {display:flex; justify-content:space-between; gap:8px; border-top:1px solid var(--border); padding:5px 0; font:.76rem var(--font-mono)}
 .settings-body li span {overflow-wrap:anywhere}

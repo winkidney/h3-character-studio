@@ -31,21 +31,23 @@ Windows x64 下载 NSIS 的 `.exe`。Linux x64 下载 AppImage，赋予执行权
 
 ## CUDA 与模型
 
-打开 Studio 后，顶部显示 H3 的准备状态。CUDA 运行包可用时，Studio 自动校验本机需校验的权重，复用仍然有效的校验记录。权重齐备后会在后台启动 H3 服务，服务就绪即启用动作卡的生成按钮。实际生成任务按需载入模型。检测到缺项或启动失败时，点顶部 H3 状态或动作卡上的入口进入同一个设置。画布和已有动画在准备期间仍可使用。
+打开 Studio 后，顶部显示 H3 的准备状态。H3 运行环境包含 Python 及 CUDA 版 PyTorch、ComfyUI 与 BiRefNet。权重单独引用，即使缺少运行环境，设置也会标出已有和缺失的文件。运行环境与权重齐备后会在后台启动 H3 服务，服务就绪即启用动作卡的生成按钮。实际生成任务按需加载模型。检测到缺项或启动失败时，点顶部 H3 状态或动作卡的入口进入同一个设置。画布和已有动画在准备期间仍可使用。
 
 - **Settings → Download runtime** 下载相应平台的运行包。离线安装将同一 Release 的 `h3-runtime-…json` 和全部 `.partNN` 放在同一目录，选 **Import offline manifest**。仅从项目 Release 取运行包，校验和与平台匹配后才启用。NVIDIA 驱动由系统提供，不需要 CUDA Toolkit。
-- 优先使用已选模型目录，首次使用 `~/Models/shared`。也可通过 **Choose model folder** 选择其他位置，Studio 会重新检查。清单路径是 `diffusion_models/`、`text_encoders/`、`vae/` 和 `toonout/toonout.pth`。权重在原目录按大小和 SHA-256 校验。下载缺失文件由用户在设置中发起，四份完整权重约 51.8 GB。
+- 优先使用已选模型目录，首次使用 `~/Models/shared`。通过 **选择模型文件夹** 选择其他位置后，Studio 只检查预期文件是否存在，不读取权重内容。设置主行显示所选路径，链接的实际位置可展开查看。清单路径是 `diffusion_models/`、`text_encoders/`、`vae/` 和 `toonout/toonout.pth`。下载缺失文件由用户在设置中发起，四份完整权重约 51.8 GB。Studio 仍核对自己下载的文件，不覆盖已有权重。
 - 任务和失败记录保存在工程。暂停派发不终止当前任务。已知原生任务可查询，未确认的提交不会自动再跑。取消或失败可重试为新版本。CUDA 内存不足时减少 H3 画布、帧数或步数，并在 GPU 空闲时重试。
 
 ## 关闭 Studio
 
-空闲时关闭窗口会直接退出。后台自动校验与 H3 启动也随退出取消。正在生成、处理、下载、导入或导出时，会先询问「继续工作」或「停止并退出」。仅在 Studio 队列等待的任务不触发确认。确认后 Studio 停止派发和本会话启动的服务，保留已完成的产物、排队任务与可续传下载；结果未知的 H3 提交不会自动重送。外部浏览器与另行启动的 ComfyUI 不会关闭。升级前已遗留的旧版 Studio 服务通过验证身份的接口关闭。若旧服务不响应，不猜测或强杀进程，重开后设置中会显示提示。
+空闲时关闭窗口会直接退出，后台的 H3 启动也随退出取消。正在生成、处理、下载、导入或导出时，会先询问「继续工作」或「停止并退出」。仅在 Studio 队列等待的任务不触发确认。确认后 Studio 停止派发和本会话启动的服务，保留已完成的产物、排队任务与可续传下载；结果未知的 H3 提交不会自动重送。外部浏览器与另行启动的 ComfyUI 不会关闭。升级前已遗留的旧版 Studio 服务通过验证身份的接口关闭。若旧服务不响应，不猜测或强杀进程，重开后设置中会显示提示。
 
 ## 构建与验收
 
 开发需要 Python 3.12、Node 24、uv 0.9.28。首次在项目目录运行 `make install` 和 `npm --prefix desktop ci` 准备依赖。之后运行 `make dev`，构建前端并从源码启动桌面客户端。Python 验证用 `make test`，桌面验证用 `npm --prefix desktop test`，Linux 无显示环境可加 `xvfb-run -a`。
 
-开发版可用 `H3_STUDIO_DEV_RUNTIME=/path/to/dev-runtime.json make dev` 引用已有运行时。JSON 中的 `python`、`comfy`、`birefnet` 分别指向解释器、ComfyUI 源目录和 BiRefNet 源目录的绝对路径。
+开发版优先使用在设置中选择的位置。没手动选择时，会检查启动参数 `H3_STUDIO_DEV_RUNTIME`、当前 Studio 用户数据 `workshop/runtimes/` 中的兼容运行包、`workshop/dev-runtime.json`，以及项目根目录下的 `.runtime/`。只访问这些固定位置，不搜索整块磁盘，也不会自动下载。设置会显示找到的位置和来源。
+
+没有找到时，在 **设置 → H3 运行环境** 选择已解包的运行包目录（含 `python/` 和 `sources/`）、由 `prepare-runtime` 准备的环境目录，或本地运行配置 JSON。自定义 JSON 的 `python`、`comfy`、`birefnet` 分别指向带 GPU 依赖的解释器、ComfyUI 源目录和 BiRefNet 源目录，可用绝对路径或相对该配置的路径。Studio 自己的开发 `.venv` 不等于 H3 运行环境。选择后无需重启，点「改用自动发现」可清除手动位置。
 
 在目标平台先执行 `python desktop/package.py runtime --output desktop/release --cache BUILD_CACHE`，再执行 `python desktop/package.py desktop --output desktop/resources --cache BUILD_CACHE --runtime-manifest MANIFEST` 和 `npm --prefix desktop run pack`。`MANIFEST` 指前一步生成的平台 JSON，安装包内固定其 SHA-256。运行包构建复用检查过的依赖锁和固定 ComfyUI/BiRefNet 源码。Windows CI 的运行包验证使用 CPU 启动并检查真实节点，不是 CUDA 推理。
 
@@ -55,6 +57,6 @@ Windows x64 下载 NSIS 的 `.exe`。Linux x64 下载 AppImage，赋予执行权
 
 Windows 的自动验证范围为 GitHub Actions 单测、离线运行包的 CPU 启动、NSIS 实际安装和桌面操作。验证分支不创建或更新 GitHub Release。安装包可从对应提交通过的工作流运行下载，先核对随包的 `SHA256SUMS-windows.txt`。
 
-- 在实体 Windows NVIDIA 机器上，使用既有驱动。安装后以离线 manifest 导入对应 CUDA 运行包，再选择已有权重目录原地校验，不重新下载四份模型。
+- 在实体 Windows NVIDIA 机器上，使用既有驱动。安装后以离线 manifest 导入对应 CUDA 运行包，再选择已有权重目录原地引用，不重新下载四份模型。
 - 实际从 Studio 队列生成动作，覆盖八向行走、两种待机和短舞步。检查 H3 原帧到 ToonOut 和像素导出的完整路径，保留无损 WebP 和逐帧数据供视觉复核。
 - 分别在空闲、H3 推理中和原生 ComfyUI 开着时关闭 Studio，确认只退出本会话拥有的进程，重开仍保留排队任务和已完成输出。

@@ -1,4 +1,4 @@
-"""ToonOut CUDA worker used only by the separate runtime pack."""
+"""ToonOut CUDA worker in the local H3 runtime."""
 import json
 from pathlib import Path
 import sys
@@ -22,9 +22,7 @@ def run(request):
                          max_edge_fit_error=config.get("max_edge_fit_error", chroma.DEFAULT_MAX_EDGE_FIT_ERROR))
     guard.inspect(read_png(paths[0]), 0)
     target.mkdir(parents=True, exist_ok=False)
-    model = Path(config["model"])
-    if digest(model) != config["model_sha256"]:
-        raise ValueError("Verified ToonOut model changed before use")
+    model = Path(config["model"]["path"])
     predict = predictor("toonout", 1024, "cuda", "float32", models=model.parent,
                         node_source=config["birefnet"], comfy_source=config["comfy"], _pack_verified=True)
     rows, masks = [], []
@@ -42,7 +40,7 @@ def run(request):
         output = target / "rgba-hard" / f"{i:05d}.png"
         rows.append(dict(path=relative(root, output), sha256=digest(output)))
         print(f"ToonOut {i + 1}/{len(paths)}", flush=True)
-    write_json(target / "recovered.json", dict(frames=rows, source=source["id"], model_sha256=config["model_sha256"],
+    write_json(target / "recovered.json", dict(frames=rows, source=source["id"], model=config["model"],
         max_edge_fit_error=guard.max_edge_fit_error, source_sha256=[row["sha256"] for row in source["frames"]],
         neural_masks=masks, mask_origin="toonout"))
 
