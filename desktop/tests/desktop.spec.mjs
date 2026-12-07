@@ -1,0 +1,1074 @@
+import { test, expect, _electron as electron } from '@playwright/test';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { createHash, randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { crc32 } from 'node:zlib';
+
+// Stay inside Xvfb on Linux: under a Wayland session Electron would otherwise open real windows.
+const headless=process.platform==='linux'?['--ozone-platform=x11']:[];
+function withoutWayland(env) {
+  const copy={...env};
+  delete copy.WAYLAND_DISPLAY;
+  return copy;
+}
+
+async function launch(data,env=process.env) {
+  const workshop=path.join(data,'workshop');
+  await mkdir(workshop,{recursive:true});
+  // Fixture tests must not start a GPU service using the developer's models.
+  await writeFile(path.join(workshop,'models.json'),JSON.stringify({root:path.join(workshop,'test-models')}),{flag:'wx'})
+    .catch(error=>{if(error.code!=='EEXIST')throw error;});
+  const executablePath = process.env.H3_TEST_EXECUTABLE;
+  const app=await electron.launch({args:[...(executablePath?[]:['.']),`--user-data-dir=${data}`,...headless],
+    ...(executablePath?{executablePath}:{}),env:withoutWayland(env),timeout:45_000});
+  await expect.poll(()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0]?.isVisible())).toBe(true);
+  app.context().setDefaultTimeout(25_000);
+  return app;
+}
+
+async function preset(data, locale='en', theme='light') {
+  await mkdir(data,{recursive:true});
+  await writeFile(path.join(data,'studio-preferences.json'),JSON.stringify({locale,theme}));
+}
+
+async function picks(app, files) {
+  await app.evaluate(({dialog},paths)=>{
+    dialog.showOpenDialog=async()=>({canceled:false,filePaths:paths});
+  },files);
+}
+const pickFolder=(app,folder)=>picks(app,[folder]);
+const state=page=>page.evaluate(async()=>(await window.studio.call('state')).result);
+const card=(page,id)=>page.locator('[data-card="'+id+'"]');
+async function parameters(page,node) {
+  await node.getByRole('button',{name:'Parameters',exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+async function closeEditor(dialog) {
+  await dialog.getByRole('button',{name:'Close',exact:true}).click();
+  await expect(dialog).toBeHidden();
+}
+async function jump(page,id) {
+  await page.getByLabel('Jump to card').selectOption(id);
+  await expect(card(page,id)).toHaveAttribute('data-selected','true');
+}
+const closeWindow=app=>app.evaluate(({BrowserWindow})=>{setImmediate(()=>BrowserWindow.getAllWindows()[0].close());});
+const unsaved=page=>page.getByTitle('Unsaved edits', {exact:true});
+
+async function closeSavedDesktop(app,page) {
+  // Clicking Save can return before the renderer has acknowledged the write.
+  await expect(unsaved(page)).toHaveCount(0);
+  const prompts=[];
+  const record=message=>{
+    if(message.text().startsWith('Unexpected close dialog: '))prompts.push(message.text());
+  };
+  app.on('console',record);
+  try {
+    // A native modal in unattended CI would be invisible to Playwright and hang its close call.
+    await app.evaluate(({dialog})=>{
+      dialog.showMessageBox=async(_,options)=>{
+        console.warn(`Unexpected close dialog: ${options.message}`);
+        return {response:1};
+      };
+    });
+    await Promise.all([app.waitForEvent('close',{timeout:20_000}),closeWindow(app)]);
+    expect(prompts).toEqual([]);
+  } finally {
+    app.off('console',record);
+  }
+}
+async function cleanupDesktop(app) {
+  if(!app)return;
+  await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1});}).catch(()=>{});
+  await app.close().catch(()=>{});
+}
+
+test('installed canvas keeps a chosen raw version, previews a finish, and exports one size', async ({}, testInfo) => {
+  const root=await mkdtemp(path.join(tmpdir(),'h3-canvas-sample-'));
+  const data=path.join(root,'studio data');
+  const folder=path.join(root,'匯出 folder');
+  await mkdir(folder);
+  await preset(data);
+  let app;
+  try {
+    app=await launch(data);
+    let page=await app.firstWindow();
+    const errors=[];
+    page.on('pageerror', error=>errors.push(String(error)));
+    await page.getByRole('button',{name:'Open offline sample',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
+    const before=await test.step('Finish all 16 bundled clips', async()=>{
+      let sample;
+      // This is a full CPU batch on a cold Windows runner.
+      await expect.poll(async()=>{
+        sample=(await state(page)).project;
+        return {renders:sample.renders.length,
+          unfinished:sample.jobs.filter(j=>j.state!=='done').map(({label,state,detail})=>({label,state,detail}))};
+      },{timeout:60_000}).toEqual({renders:16,unfinished:[]});
+      return sample;
+    });
+    const walk=before.action_nodes.find(a=>a.common.action==='walk');
+    for(const action of ['walk','idle-tail'])expect(before.sources.filter(s=>s.provenance.action===action)).toHaveLength(8);
+    const south=before.sources.find(s=>s.provenance.action==='walk'&&s.direction==='S');
+    const north=before.sources.find(s=>s.provenance.action==='walk'&&s.direction==='N');
+    const finishId='pixel-'+walk.id;
+    await jump(page,finishId);
+    const panel=card(page,finishId);
+    const version=panel.getByLabel('Raw version',{exact:true});
+    const apply=panel.getByRole('button',{name:'Use this version',exact:true});
+    await expect(panel.getByRole('button',{name:'Render pixel version'})).toBeDisabled();
+    await version.selectOption(south.id);
+    await apply.click();
+    await expect(panel.getByRole('button',{name:'In use',exact:true})).toBeDisabled();
+    await version.selectOption(north.id);
+    let editor=await parameters(page,panel);
+    await expect(editor.getByText(/Tuning · .*S.*Take/)).toBeVisible();
+    await closeEditor(editor);
+    await version.selectOption(south.id);
+    await expect(panel.getByLabel('Maximum edge fit error')).toHaveCount(0);
+    editor=await parameters(page,panel);
+    await editor.getByLabel('First frame (zero-based)').fill('2');
+    await editor.getByLabel('End frame (exclusive)').fill('8');
+    await closeEditor(editor);
+    await panel.getByRole('button',{name:'Render pixel version'}).click();
+    await expect.poll(async()=>(await state(page)).project.renders.length).toBe(17);
+    const result=(await state(page)).project.renders.find(r=>r.source===south.id&&r.version.number===2);
+    expect(result).toBeTruthy();
+    await panel.getByLabel('Finished version',{exact:true}).selectOption(result.id);
+    await panel.getByRole('button',{name:'Enlarge preview'}).last().click();
+    const dialog=page.getByRole('dialog');
+    const sprite=dialog.getByRole('img',{name:'Rendered sprite frame'});
+    await expect.poll(()=>sprite.evaluate(img=>img.naturalWidth)).toBe(128);
+    const frame=await sprite.getAttribute('src');
+    await dialog.getByRole('button',{name:'Next frame'}).click();
+    await expect(sprite).not.toHaveAttribute('src',frame);
+    await dialog.getByLabel('Sprite size').selectOption('256');
+    await expect.poll(()=>sprite.evaluate(img=>img.naturalWidth)).toBe(256);
+    await dialog.getByLabel('Compare processing version').selectOption({index:1});
+    await expect.poll(()=>dialog.getByRole('img',{name:'Matched comparison frame'}).evaluate(img=>img.naturalWidth)).toBe(256);
+    await page.screenshot({path:testInfo.outputPath('canvas-preview.png'),animations:'disabled'});
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    const output=card(page,'export');
+    await jump(page,'export');
+    await output.getByRole('button',{name:'Select latest versions'}).click();
+    editor=await parameters(page,output);
+    // Offline footage keeps all eight old idle directions, but the new
+    // independent card recommends just one finished version across them.
+    await expect(editor.locator('.export-list').getByRole('checkbox')).toHaveCount(17);
+    await expect(editor.locator('.export-list').getByRole('checkbox',{checked:true})).toHaveCount(9);
+    await editor.getByRole('checkbox',{name:'128 × 128'}).uncheck();
+    await closeEditor(editor);
+    await output.getByRole('button',{name:'Clear',exact:true}).click();
+    await jump(page,finishId);
+    await panel.getByRole('button',{name:'Add this finish to export'}).click();
+    await pickFolder(app,folder);
+    await output.getByRole('button',{name:/^Export selected/}).click();
+    await expect(page.getByRole('status').filter({hasText:'Saved to'})).toBeVisible();
+    const [dir]=await readdir(folder);
+    const manifest=JSON.parse(await readFile(path.join(folder,dir,'character.json'),'utf8'));
+    expect(manifest.clips).toHaveLength(1);
+    expect(manifest.clips[0].variants.map(v=>v.size)).toEqual([256]);
+    expect(manifest.clips[0].variants[0].frames[0].source_index).toBe(2);
+    expect(manifest.clips[0].variants[0].frames[0].duration).toBe(south.frames[2].duration);
+    await page.getByRole('button',{name:'Dismiss notice'}).click();
+
+    await page.getByRole('button',{name:/^Task queue ·/}).click();
+    const tasks=page.getByRole('complementary',{name:'Task queue',exact:true});
+    await expect(tasks).toHaveAttribute('data-expanded','true');
+    await tasks.getByLabel('Filter tasks').selectOption('failed');
+    await expect(tasks.locator('.task')).toHaveCount(0);
+    await tasks.getByLabel('Filter tasks').selectOption('all');
+    await tasks.locator('[data-job="'+result.id+'"]').getByRole('button',{name:'Locate task result'}).click();
+    await expect(page.getByRole('dialog').getByRole('img',{name:'Rendered sprite frame'})).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+
+    await page.getByRole('button',{name:'Save Project',exact:true}).click();
+    await expect(unsaved(page)).toHaveCount(0);
+    await expect.poll(async()=>(await state(page)).project.jobs.every(job=>job.state==='done')).toBe(true);
+    expect(errors).toEqual([]);
+    await closeSavedDesktop(app,page);
+    app=await launch(data);
+    page=await app.firstWindow();
+    await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
+    const saved=(await state(page)).project;
+    expect(saved.renders).toHaveLength(17);
+    expect(saved.pixel_draft[south.id]).toMatchObject({start:'2',stop:'8'});
+    expect(saved.canvas_draft.inputs[walk.id]).toBe(south.id);
+    expect(saved.canvas_draft.export_ids).toEqual([result.id]);
+    expect(saved.canvas_draft.export_sizes).toEqual([256]);
+    await jump(page,finishId);
+    await expect(card(page,finishId).getByLabel('Raw version',{exact:true})).toHaveValue(south.id);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('three bundled presets, Mini rails, direction overrides and saved card layout',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-canvas-presets-'));
+  const data=path.join(root,'studio');
+  await preset(data);
+  let app;
+  try {
+    app=await launch(data);
+    let page=await app.firstWindow();
+    const presets=page.getByRole('button',{name:/8 views/});
+    await expect(presets).toHaveCount(3);
+    const previewImages=['A-Cheng','Moon Charm Girl'].map(title=>presets.filter({hasText:title}).locator('img'));
+    const expectArtAboveTitle=async()=>{
+      for(const button of await presets.all()){
+        const image=await button.locator('img').boundingBox();
+        const title=await button.locator('.preset-footer').boundingBox();
+        expect(image.y+image.height).toBeLessThanOrEqual(title.y+1);
+      }
+    };
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    for(const image of previewImages) await expect.poll(()=>image.evaluate(e=>e.naturalWidth)).toBe(128);
+    await expectArtAboveTitle();
+    await page.emulateMedia({reducedMotion:'reduce'});
+    for(const image of previewImages) await expect.poll(()=>image.evaluate(e=>e.naturalWidth)).toBeGreaterThan(300);
+    await expectArtAboveTitle();
+    for(const [id,title] of [['acheng','A-Cheng'],['moon','Moon Charm Girl'],['deepseek','DeepSeek Whale Girl']]){
+      const dest=path.join(root,id);
+      await mkdir(dest);
+      await pickFolder(app,dest);
+      if(id!=='acheng') await page.getByRole('button',{name:'New project',exact:true}).click();
+      await page.getByLabel('Motion template',{exact:true}).selectOption('original');
+      await page.getByRole('button',{name:new RegExp(title+' .*8 views')}).click();
+      await expect.poll(async()=>(await state(page)).project?.preset).toBe(id);
+      const snapshot=(await state(page)).project;
+      expect(Object.keys(snapshot.masters)).toHaveLength(8);
+      expect(snapshot.identity).toBeTruthy();
+      expect(snapshot.action_nodes[0].directions).toHaveLength(8);
+      expect(snapshot.action_nodes[1].directions).toEqual([id==='moon'?'SW':'S']);
+    }
+    await page.locator('.flow-tools').getByRole('button',{name:'Add motion',exact:true}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'Run',exact:true}).click();
+    await page.keyboard.press('Control+s');
+    const runningNode=async()=>(await state(page)).project.action_nodes.find(node=>node.common.action==='run');
+    await expect.poll(runningNode).toMatchObject({name:'Run',common:{steps:40,frames:56,seed:'41'},prompt_layer:{},overrides:{}});
+    const running=await runningNode();
+    expect(running.directions).toHaveLength(8);
+    expect((await state(page)).project.canvas_draft.recipes[running.id].edge).toBe('0.08');
+    await jump(page,'design');
+    const design=card(page,'design');
+    await expect(design.getByRole('button',{name:'View full design sheet'})).toBeVisible();
+    await design.getByRole('button',{name:'View full design sheet'}).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.locator('.canvas-rail[data-expanded=false]')).toHaveCount(2);
+    await expect(page.getByLabel('Jump to card').locator('option').filter({hasText:/^(Eat white rice|Wear a steel basin)$/})).toHaveCount(2);
+    // Windows runners clamp the window to their 1024 px screen; the rails must still resize there.
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1040,740));
+    await expect.poll(()=>page.evaluate(()=>innerWidth)).toBeLessThanOrEqual(1040);
+    const assets=page.getByRole('complementary',{name:'Assets',exact:true});
+    await assets.getByRole('button',{name:'Assets',exact:true}).click();
+    const grip=assets.getByRole('separator',{name:'Resize Assets panel'});
+    await expect(assets).toHaveAttribute('data-expanded','true');
+    // Expanded rails keep their own width; content in the canvas must not squeeze them below the minimum.
+    await expect.poll(async()=>(await assets.boundingBox()).width).toBeGreaterThanOrEqual(192);
+    const width=(await assets.boundingBox()).width;
+    await grip.focus();
+    await grip.press('ArrowRight');
+    await expect.poll(async()=>(await assets.boundingBox()).width).toBeGreaterThan(width);
+    await assets.getByRole('button',{name:'Collapse Assets'}).click();
+    await expect(assets).toHaveAttribute('data-expanded','false');
+    await page.screenshot({path:testInfo.outputPath('canvas-light.png'),animations:'disabled'});
+
+    const prior=(await state(page)).project;
+    const walk=prior.action_nodes.find(a=>a.common.action==='walk');
+    await jump(page,walk.id);
+    const motion=card(page,walk.id);
+    const original=await parameters(page,motion);
+    await original.getByRole('button',{name:'Duplicate',exact:true}).click();
+    await expect(original).toBeHidden();
+    const position=(await page.getByLabel('Jump to card').locator('option').evaluateAll(options=>options.map(o=>o.value)))
+      .find(value=>/^r-/.test(value)&&!prior.action_nodes.some(a=>a.id===value));
+    expect(position).toBeTruthy();
+    await jump(page,position);
+    const copy=card(page,position);
+    await copy.getByLabel('Direction to edit or generate').selectOption('N');
+    await expect(copy.getByLabel('Sampling steps',{exact:true})).toHaveCount(0);
+    const settings=await parameters(page,copy);
+    await settings.getByLabel('Motion name').fill('步态测试');
+    await settings.getByLabel('Direction-specific seed · N').fill('20261202');
+    await expect(settings.getByLabel('Sampling steps',{exact:true})).toHaveValue('40');
+    await settings.getByLabel('Sampling steps',{exact:true}).fill('41');
+    await closeEditor(settings);
+    await copy.getByRole('button',{name:'Prompt',exact:true}).click();
+    const prompt=page.getByRole('dialog');
+    await prompt.getByRole('button',{name:'Direction override'}).click();
+    await prompt.getByLabel('Direction detail',{exact:true}).fill('背对镜头，自然迈步。');
+    await closeEditor(prompt);
+    await page.keyboard.press('Control+s');
+    await expect.poll(async()=>(await state(page)).project.action_nodes.find(n=>n.id===position)?.overrides.N.seed).toBe('20261202');
+
+    const handle=await copy.locator('.canvas-card-header').boundingBox();
+    await page.mouse.move(handle.x+17,handle.y+17);
+    await page.mouse.down();
+    await page.mouse.move(handle.x+70,handle.y+41,{steps:5});
+    await page.mouse.up();
+    await expect.poll(async()=>(await state(page)).project.canvas_positions[position]?.x).toBeGreaterThan(382);
+    const layout=(await state(page)).project.canvas_positions[position];
+    await closeSavedDesktop(app,page);
+    app=await launch(data);
+    page=await app.firstWindow();
+    await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
+    const saved=(await state(page)).project;
+    await jump(page,position);
+    await expect(card(page,position).getByRole('heading',{name:'步态测试'})).toBeVisible();
+    expect(saved.action_nodes.find(n=>n.id===position).common.steps).toBe(41);
+    expect(saved.action_nodes.find(n=>n.id===position).overrides).toEqual({
+      N:{seed:'20261202',prompt_layer:{direction_detail:'背对镜头，自然迈步。'}}
+    });
+    expect(saved.canvas_positions[position]).toEqual(layout);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('prompt layers stay synchronized without moving the canvas or leaking into independent actions',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-prompt-layers-'));
+  const data=path.join(root,'studio');
+  const target=path.join(root,'project');
+  await mkdir(target);
+  await preset(data);
+  let app;
+  try {
+    app=await launch(data);
+    let page=await app.firstWindow();
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await pickFolder(app,target);
+    await page.getByRole('button',{name:/A-Cheng .*8 views/}).click();
+    await card(page,'design').getByText('Character traits (optional)',{exact:true}).click();
+    await card(page,'design').getByLabel('Traits shared by motions').fill('保留蓝色外套。');
+    const globalTrigger=card(page,'design').getByRole('button',{name:'Global prompt',exact:true});
+    await globalTrigger.click();
+    let dialog=page.getByRole('dialog');
+    await dialog.getByRole('button',{name:/^What stays the same/}).click();
+    await expect(dialog.getByLabel('What stays the same',{exact:true})).toHaveValue('保留蓝色外套。');
+    await dialog.getByLabel('What stays the same',{exact:true}).fill('始终保留靛蓝外套的描边。');
+    await closeEditor(dialog);
+    await expect(globalTrigger).toBeFocused();
+    const snapshot=(await state(page)).project;
+    const walk=snapshot.action_nodes.find(row=>row.common.action==='walk');
+    const idle=snapshot.action_nodes.find(row=>row.common.action==='idle-breathe');
+    await jump(page,walk.id);
+    const viewport=()=>page.locator('.react-flow__viewport').evaluate(node=>node.style.transform);
+    const view=await viewport();
+    const trigger=card(page,walk.id).getByRole('button',{name:'Prompt',exact:true});
+    await trigger.click();
+    dialog=page.getByRole('dialog');
+    expect((await dialog.boundingBox()).width).toBeGreaterThan(650);
+    const actionBody='前脚落地换重，再交换支撑脚。';
+    const northDetail='背面仅在髋侧露出后摆的手。';
+    await dialog.getByLabel('Action description',{exact:true}).fill(actionBody);
+    await dialog.getByRole('button',{name:'RAW',exact:true}).click();
+    const raw=dialog.getByLabel('RAW layer text');
+    await expect(raw).toHaveValue(new RegExp(actionBody));
+    expect(await raw.inputValue()).not.toContain('靛蓝外套');
+    await raw.fill('detailed_description:\n'+actionBody+'\n\noverall_soundscape:\n步声轻。');
+    await dialog.getByRole('button',{name:'Parts',exact:true}).click();
+    await dialog.getByRole('button',{name:/^Soundscape/}).click();
+    await expect(dialog.getByLabel('Soundscape',{exact:true})).toHaveValue('步声轻。');
+    await dialog.getByRole('button',{name:'RAW',exact:true}).click();
+    for(const [text,reason] of [
+      ['detailed_description:\n保留\nunknown_part:\n误拼',/not supported/],
+      ['summary:\n第一段\nsummary:\n重复',/repeats/],
+      ['direction_detail:\n不能写在动作层',/not supported/],
+    ]){
+      await raw.fill(text);
+      await expect(dialog.getByRole('alert')).toHaveText(reason);
+      await expect(dialog.getByRole('button',{name:'Parts',exact:true})).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await expect(raw).toHaveValue(text);
+      if(text.includes('unknown_part')){
+        await app.evaluate(({dialog: native})=>{
+          globalThis.rawExitMessage='';
+          native.showMessageBox=async(_,options)=>{rawExitMessage=options.message;return {response:0};};
+        });
+        await closeWindow(app);
+        await expect.poll(()=>app.evaluate(()=>rawExitMessage)).toContain('RAW edit has an error');
+        await expect(raw).toHaveValue(text);
+      }
+      await dialog.getByRole('button',{name:'Restore last valid edit'}).click();
+      await expect(raw).toHaveValue(/步声轻/);
+    }
+    await dialog.getByRole('button',{name:'Parts',exact:true}).click();
+    await dialog.getByRole('button',{name:'Direction override'}).click();
+    await dialog.getByLabel('Direction to preview').selectOption('N');
+    await dialog.getByLabel('Direction detail',{exact:true}).fill(northDetail);
+    await dialog.locator('summary').filter({hasText:'Prompt sent to H3'}).click();
+    const submitted=dialog.getByLabel('Prompt sent to H3',{exact:true});
+    await expect(submitted).toHaveValue(new RegExp(actionBody+'[\\s\\S]*'+northDetail));
+    expect(await submitted.inputValue()).not.toContain('direction_detail:');
+    await dialog.getByLabel('Direction to preview').selectOption('S');
+    await expect(submitted).toHaveValue(/正面，向前摆的手/);
+    expect(await submitted.inputValue()).not.toContain(northDetail);
+    await dialog.getByLabel('Direction to preview').selectOption('N');
+    await expect(submitted).toHaveValue(new RegExp(northDetail));
+    await dialog.getByRole('button',{name:'Restore inheritance'}).click();
+    await expect(submitted).toHaveValue(/正背面，向前摆的手/);
+    await dialog.getByLabel('Direction detail',{exact:true}).fill(northDetail);
+    await expect(submitted).toHaveValue(new RegExp(northDetail));
+    const exact=await submitted.inputValue();
+    await dialog.getByRole('button',{name:'Copy final prompt',exact:true}).click();
+    await expect.poll(async()=>(await app.evaluate(({clipboard})=>clipboard.readText())).replaceAll('\r\n','\n')).toBe(exact);
+    await page.screenshot({path:testInfo.outputPath('prompt-direction.png'),animations:'disabled'});
+    await closeEditor(dialog);
+    await expect(trigger).toBeFocused();
+    expect(await viewport()).toBe(view);
+
+    await jump(page,idle.id);
+    const independent=card(page,idle.id);
+    await independent.getByLabel('Reference view',{exact:true}).selectOption('N');
+    await expect(independent.getByLabel('Generation scope')).toHaveCount(0);
+    await independent.getByRole('button',{name:'Prompt',exact:true}).click();
+    dialog=page.getByRole('dialog');
+    await expect(dialog.getByRole('button',{name:'Direction override'})).toHaveCount(0);
+    await dialog.locator('summary').filter({hasText:'Prompt sent to H3'}).click();
+    const single=dialog.getByLabel('Prompt sent to H3',{exact:true});
+    await expect(single).toHaveValue(/始终保留靛蓝外套的描边/);
+    expect(await single.inputValue()).not.toContain(northDetail);
+    expect(await single.inputValue()).not.toContain(actionBody);
+    await closeEditor(dialog);
+    await page.getByRole('button',{name:'Add motion',exact:true}).click();
+    await page.getByRole('dialog').getByRole('button',{name:/^Eat white rice/}).click();
+    await page.keyboard.press('Control+s');
+    await expect.poll(async()=>(await state(page)).project.action_nodes.length).toBe(snapshot.action_nodes.length+1);
+    const saved=(await state(page)).project;
+    expect(saved.global_prompt.retention_analysis).toBe('始终保留靛蓝外套的描边。');
+    expect(saved.action_nodes[0].overrides.N.prompt_layer.direction_detail).toBe(northDetail);
+    expect(saved.action_nodes[1].directions).toEqual(['N']);
+    expect(saved.action_nodes.at(-1)).toMatchObject({directions:['SE'],common:{frames:107,steps:40,fps:12}});
+    const oversized=await page.evaluate(project=>window.studio.call('project.save',{project,text:'x'.repeat(4*1024*1024)}),saved.id);
+    expect(oversized).toMatchObject({ok:false,issue:{key:'error.requestTooLarge'}});
+    expect((await state(page)).project.id).toBe(saved.id);
+    await closeSavedDesktop(app,page);
+    app=await launch(data);
+    page=await app.firstWindow();
+    await expect(card(page,'design')).toBeVisible();
+    const reopened=(await state(page)).project;
+    expect(reopened.global_prompt).toEqual(saved.global_prompt);
+    expect(reopened.action_nodes).toEqual(saved.action_nodes);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('one direction unlocks the same card, and external PNGs can start independently',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-canvas-inputs-'));
+  const data=path.join(root,'studio');
+  const target=path.join(root,'project');
+  await mkdir(target);
+  await preset(data);
+  let app;
+  try {
+    app=await launch(data);
+    const page=await app.firstWindow();
+    await pickFolder(app,target);
+    await page.getByLabel('Motion template',{exact:true}).selectOption('original');
+    await page.getByRole('button',{name:'New blank project'}).click();
+    await expect(card(page,'design')).toBeVisible();
+    const walk=(await state(page)).project.action_nodes[0];
+    const motion=card(page,walk.id);
+    await expect(motion).toHaveAttribute('data-state','locked');
+    await expect(card(page,'pixel-'+walk.id)).toHaveCount(0);
+    await expect(card(page,'export')).toHaveCount(0);
+
+    const files=['000','001'].map(i=>fileURLToPath(new URL('../../examples/desktop/foreground/walk-S/'+i+'.png',import.meta.url)));
+    await picks(app,files);
+    await page.getByRole('button',{name:'Import original PNG frames',exact:true}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'Choose ordered PNG files'}).click();
+    await expect.poll(async()=>(await state(page)).project.sources.length).toBe(1);
+    const imported=(await state(page)).project.sources[0];
+    const external='pixel-'+imported.id;
+    await jump(page,external);
+    await expect(card(page,external)).toHaveAttribute('data-state','ready');
+    await card(page,external).getByRole('button',{name:'Use this version'}).click();
+    await card(page,external).getByRole('button',{name:'Render pixel version'}).click();
+    await expect.poll(async()=>(await state(page)).project.renders.length).toBe(1);
+    const result=(await state(page)).project.renders[0];
+    expect(result.variants.map(v=>v.size)).toEqual([128,256]);
+    expect(imported.provenance.action_id).toBeUndefined();
+    expect((await state(page)).project.jobs.some(j=>j.kind==='h3')).toBe(false);
+
+    // Two separate raw branches can have the same default name and view.
+    await page.getByRole('button',{name:'Import original PNG frames',exact:true}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'Choose ordered PNG files'}).click();
+    await expect.poll(async()=>(await state(page)).project.sources.length).toBe(2);
+    const next=(await state(page)).project.sources.find(s=>s.id!==imported.id);
+    expect(next.label).toBe(imported.label);
+    const second='pixel-'+next.id;
+    await jump(page,second);
+    await card(page,second).getByRole('button',{name:'Use this version'}).click();
+    await card(page,second).getByRole('button',{name:'Render pixel version'}).click();
+    await expect.poll(async()=>(await state(page)).project.renders.length).toBe(2);
+    await jump(page,'export');
+    const output=card(page,'export');
+    const ready=await parameters(page,output);
+    await expect(ready.locator('.export-list').getByRole('checkbox')).toHaveCount(2);
+    await closeEditor(ready);
+    await output.getByRole('button',{name:'Select latest versions'}).click();
+    const exporting=await parameters(page,output);
+    await expect(exporting.locator('.export-list').getByRole('checkbox',{checked:true})).toHaveCount(2);
+    await exporting.getByRole('checkbox',{name:'256 × 256'}).uncheck();
+    await closeEditor(exporting);
+    const folder=path.join(root,'128-only');
+    await mkdir(folder);
+    await pickFolder(app,folder);
+    await output.getByRole('button',{name:/^Export selected/}).click();
+    await expect(page.getByRole('status').filter({hasText:'Saved to'})).toBeVisible();
+    const [bundle]=await readdir(folder);
+    const payload=JSON.parse(await readFile(path.join(folder,bundle,'character.json'),'utf8'));
+    expect(payload.clips.map(clip=>clip.variants.map(v=>v.size))).toEqual([[128],[128]]);
+    await page.getByRole('button',{name:'Dismiss notice'}).click();
+
+    await jump(page,'design');
+    const mount=await motion.elementHandle();
+    await pickFolder(app,fileURLToPath(new URL('../../examples/presets/acheng/N.png',import.meta.url)));
+    await card(page,'design').getByRole('button',{name:'North',exact:true}).click();
+    await card(page,'design').getByRole('button',{name:'Import N master PNG'}).click();
+    await expect(motion).toHaveAttribute('data-state','ready');
+    expect(await motion.evaluate((node,prior)=>node===prior,mount)).toBe(true);
+    await expect(motion.getByLabel('Direction to edit or generate')).toHaveValue('N');
+    await expect(card(page,'pixel-'+walk.id)).toHaveAttribute('data-state','ready');
+    await jump(page,'pixel-'+walk.id);
+    const recipe=card(page,'pixel-'+walk.id);
+    const finishing=await parameters(page,recipe);
+    await finishing.locator('summary').filter({hasText:'Advanced finishing'}).click();
+    await finishing.getByLabel('Keep motion in regions (JSON)').fill('{}');
+    await expect(recipe).toHaveAttribute('data-state','draft');
+    await finishing.getByLabel('Keep motion in regions (JSON)').fill('');
+    await closeEditor(finishing);
+    await expect(recipe).toHaveAttribute('data-state','ready');
+    await jump(page,walk.id);
+    const walking=await parameters(page,motion);
+    await walking.locator('.motion-directions button[title="South"]').click();
+    await closeEditor(walking);
+    await motion.getByLabel('Generation scope').selectOption('all');
+    await expect(motion.getByText('Direction references missing: S',{exact:true})).toBeVisible();
+    await motion.getByLabel('Direction to edit or generate').selectOption('N');
+    await motion.getByLabel('Generation scope').selectOption('one');
+    await expect(motion.getByText('Direction references missing: S',{exact:true})).toHaveCount(0);
+    await expect(card(page,'export')).toHaveAttribute('data-state','ready');
+    await page.screenshot({path:testInfo.outputPath('canvas-progressive.png'),animations:'disabled'});
+    const removing=await parameters(page,motion);
+    await removing.getByRole('button',{name:'Remove motion node',exact:true}).click();
+    await expect(motion).toHaveCount(0);
+    await page.locator('.flow-tools').getByRole('button',{name:'Add motion',exact:true}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'Walk',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'Walk',exact:true})).toBeVisible();
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('one Settings dialog changes theme and language without losing a draft',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-workbench-theme-'));
+  const data=path.join(root,'studio');
+  const target=path.join(root,'test');
+  await mkdir(target);
+  await preset(data);
+  let app;
+  try {
+    app=await launch(data);
+    let page=await app.firstWindow();
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1040,720));
+    await pickFolder(app,target);
+    await page.getByRole('button',{name:/A-Cheng .*8 views/}).click();
+    const reference=await parameters(page,card(page,'design'));
+    await reference.getByLabel('Project name',{exact:true}).fill('同步验证 · draft');
+    await closeEditor(reference);
+    await page.getByRole('button',{name:'Settings',exact:true}).click();
+    const dialog=page.getByRole('dialog');
+    await expect(dialog.getByText('Codex · ImageGen')).toHaveCount(0);
+    await dialog.getByRole('radio',{name:'Dark',exact:true}).click();
+    await dialog.getByRole('radio',{name:'简体中文',exact:true}).click();
+    await expect(page.locator('html')).toHaveAttribute('lang','zh-CN');
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTitle('同步验证 · draft',{exact:true})).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    expect(await page.locator('.canvas-card').first().evaluate(card=>getComputedStyle(card).boxShadow)).toBe('none');
+    await page.screenshot({path:testInfo.outputPath('workbench-dark-zh.png'),animations:'disabled'});
+    await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:2});});
+    await closeWindow(app);
+    await expect(page.getByTitle('同步验证 · draft',{exact:true})).toBeVisible();
+    await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:0});});
+    const exiting=app.waitForEvent('close');
+    await closeWindow(app);
+    await exiting;
+    app=await launch(data);
+    page=await app.firstWindow();
+    await expect(page.getByTitle('同步验证 · draft',{exact:true})).toBeVisible();
+    await expect(page.locator('html')).toHaveClass(/dark/);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+async function listen(handler) {
+  const server=createServer(handler);
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  return {server,url:`http://127.0.0.1:${server.address().port}`};
+}
+
+test('busy close can be aborted, then stops the owned service even with its native session open', async () => {
+  const data=await mkdtemp(path.join(tmpdir(),'h3-studio-exit-'));
+  await preset(data,'zh-CN');
+  const instance=randomBytes(16).toString('hex');
+  const key=randomBytes(32).toString('hex');
+  const actions=[];
+  let authenticShutdown=false;
+  let nativeBusy=true;
+  const owned=await listen(async(req,res)=>{
+    const chunks=[];
+    for await (const chunk of req)chunks.push(chunk);
+    const args=chunks.length?JSON.parse(Buffer.concat(chunks)):{};
+    res.setHeader('Content-Type','application/json');
+    if(req.url==='/h3-studio/identity')res.end(JSON.stringify({instance,mode:'native'}));
+    else if(req.method==='GET'&&req.url==='/queue'){
+      actions.push('probe');res.end(JSON.stringify({queue_running:nativeBusy?[[1,'legacy']]:[],queue_pending:[]}));
+    }
+    else if(authenticShutdown&&req.url==='/queue'&&args.clear){actions.push('clear');res.end();}
+    else if(authenticShutdown&&req.url==='/interrupt'){actions.push('interrupt');nativeBusy=false;res.end();}
+    else if(args.key!==key){res.statusCode=403;res.end('{}');}
+    else if(req.url==='/h3-studio/exit-admission'){
+      actions.push(args.pending?'prepare':'abort');res.statusCode=404;res.end('{}');
+    } else if(req.url==='/h3-studio/shutdown'){
+      authenticShutdown=true;
+      if(nativeBusy){actions.push('busy');res.statusCode=409;res.end('{"error":"Native queue is not idle"}');}
+      else {actions.push('shutdown');res.end('{"closing":true}');owned.server.close();}
+    } else {res.statusCode=404;res.end('{}');}
+  });
+  const external=await listen((_,res)=>res.end('external service'));
+  let application;
+  try {
+    application=await launch(data);
+    const page=await application.firstWindow();
+    await expect(page.getByRole('button',{name:'设置',exact:true})).toBeVisible();
+    const home=path.join(data,'workshop');
+    await writeFile(path.join(home,'comfy-active.json'),JSON.stringify({instance,key,native_open:true,url:owned.url,base:path.join(home,'comfy',instance)}));
+    await application.evaluate(({dialog})=>{
+      globalThis.recordedPrompts=[];
+      dialog.showMessageBox=async(_,options)=>{
+        recordedPrompts.push(options);
+        return {response:recordedPrompts.length===1?0:1};
+      };
+    });
+    const closeWindow=()=>application.evaluate(({BrowserWindow})=>{
+      const [win]=BrowserWindow.getAllWindows();
+      setImmediate(()=>win.close());
+    });
+    await closeWindow();
+    await expect.poll(()=>actions.slice()).toEqual(['prepare','probe','abort']);
+    expect(await application.evaluate(()=>recordedPrompts[0].buttons)).toEqual(['继续工作','停止并退出']);
+    await expect(page.getByRole('button',{name:'设置',exact:true})).toBeVisible();
+    const exiting=application.waitForEvent('close');
+    const begin=Date.now();
+    await closeWindow();
+    await exiting;
+    expect(Date.now()-begin).toBeLessThan(15_000);
+    expect(actions).toEqual(['prepare','probe','abort','prepare','probe','busy','clear','interrupt','shutdown']);
+    await expect(fetch(owned.url)).rejects.toThrow();
+    expect(await (await fetch(external.url)).text()).toBe('external service');
+    const state=JSON.parse(await readFile(path.join(home,'comfy-active.json'),'utf8'));
+    expect(state).toMatchObject({native_open:false,legacy_shutdown_failed:false});
+  } finally {
+    if(application)await application.close().catch(()=>{});
+    for(const {server} of [owned,external]){server.closeAllConnections();server.close();}
+    await rm(data,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('basic template starts with the first available view and supports a batch after import',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-basic-views-'));
+  const target=path.join(root,'project');
+  await mkdir(target);
+  let app;
+  try {
+    app=await launch(path.join(root,'studio'));
+    const page=await app.firstWindow();
+    await pickFolder(app,target);
+    await page.getByRole('button',{name:'Use my character images'}).click();
+    const design=card(page,'design');
+    await expect(design).toBeVisible();
+    const nodes=(await state(page)).project.action_nodes;
+    expect(nodes.map(n=>n.common.action)).toEqual(['walk','idle-breathe']);
+    const motion=card(page,nodes[0].id);
+    await pickFolder(app,fileURLToPath(new URL('../../examples/presets/acheng/S.png',import.meta.url)));
+    await design.getByRole('button',{name:'South',exact:true}).click();
+    await design.getByRole('button',{name:'Import S master PNG'}).click();
+    await expect(motion.getByLabel('Direction to edit or generate')).toHaveValue('S');
+    await expect(motion.getByLabel('Generation scope')).toHaveValue('one');
+    await expect(card(page,nodes[1].id).getByLabel('Reference view',{exact:true})).toHaveValue('S');
+    await motion.getByLabel('Generation scope').selectOption('all');
+    await expect(motion.getByText(/Direction references missing/)).toBeVisible();
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('H3 setup shows the selected model directory and links a configured Walk to Settings',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-setup-status-'));
+  const profile=path.join(root,'studio');
+  const target=path.join(root,'project');
+  const models=path.join(root,'actual models');
+  const selected=path.join(root,'selected models');
+  await Promise.all([mkdir(target),mkdir(models)]);
+  await symlink(models,selected,process.platform==='win32'?'junction':'dir');
+  const lock=JSON.parse(await readFile(new URL('../../src/h3_character_studio/data/models.lock.json',import.meta.url),'utf8'));
+  for(const weight of lock.models){
+    const category=path.join(models,weight.subdir);
+    await mkdir(category,{recursive:true});
+    await writeFile(path.join(category,weight.filename??path.posix.basename(weight.file)),'existing local file');
+  }
+  let app;
+  try {
+    await preset(profile);
+    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    const page=await app.firstWindow();
+    const status=page.getByRole('button',{name:'H3 · Needs setup',exact:true});
+    await expect(status).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await status.click();
+    const settings=page.getByRole('dialog',{name:'Settings'});
+    await expect(settings.getByRole('heading',{name:/H3 runtime/i})).toBeVisible();
+    await pickFolder(app,selected);
+    await settings.getByRole('button',{name:'Choose model folder'}).click();
+    await expect(settings.getByTitle(selected,{exact:true})).toBeVisible();
+    await expect(settings.getByText('All weights found',{exact:true})).toBeVisible();
+    await expect(settings.getByText('Found',{exact:true})).toHaveCount(4);
+    const actual=settings.getByText(await realpath(models),{exact:true});
+    await expect(actual).toBeHidden();
+    await settings.getByText('Actual location',{exact:true}).click();
+    await expect(actual).toBeVisible();
+    await settings.getByRole('button',{name:'Close settings'}).click();
+
+    await pickFolder(app,target);
+    await page.getByRole('button',{name:/A-Cheng .*8 views/}).click();
+    await expect(card(page,'design')).toBeVisible();
+    const project=(await state(page)).project;
+    const walk=project.action_nodes.find(node=>node.common.action==='walk');
+    const motion=card(page,walk.id);
+    await expect(motion.getByRole('button',{name:'Generate',exact:true})).toBeDisabled();
+    await motion.getByRole('button',{name:'Open H3 settings',exact:true}).click();
+    await expect(settings.getByRole('heading',{name:/H3 runtime/i})).toBeVisible();
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('source settings can choose a runtime and return to automatic discovery without restarting', async () => {
+  test.skip(!!process.env.H3_TEST_EXECUTABLE,'Release builds only use their pinned runtime pack');
+  const root=await mkdtemp(path.join(tmpdir(),'h3-dev-location-'));
+  const profile=path.join(root,'profile');
+  const dir=path.join(root,'external H3 runtime');
+  const python=path.join(dir,'python',process.platform==='win32'?'python.exe':'bin/python3');
+  const comfy=path.join(dir,'sources','comfy');
+  const birefnet=path.join(dir,'sources','birefnet');
+  for(const file of [python,path.join(comfy,'main.py'),path.join(birefnet,'birefnet','models','birefnet.py')]){
+    await mkdir(path.dirname(file),{recursive:true});
+    await writeFile(file,'fixture');
+  }
+  let app;
+  try {
+    await preset(profile);
+    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    const page=await app.firstWindow();
+    await page.getByRole('button',{name:'H3 · Needs setup',exact:true}).click();
+    const settings=page.getByRole('dialog',{name:'Settings'});
+    await pickFolder(app,dir);
+    await settings.getByRole('button',{name:'Choose runtime folder'}).click();
+    await expect(settings.getByTitle(dir,{exact:true})).toBeVisible();
+    await expect(settings.getByText('Selected manually',{exact:true})).toBeVisible();
+    await expect(settings.getByText('Missing model files (4).',{exact:true})).toBeVisible();
+
+    const config=path.join(root,'shared runtime.json');
+    await writeFile(config,JSON.stringify({python,comfy,birefnet}));
+    await picks(app,[config]);
+    await settings.getByRole('button',{name:'Choose runtime config'}).click();
+    await expect(settings.getByTitle(config,{exact:true})).toBeVisible();
+
+    const discovered=path.join(profile,'workshop','dev-runtime.json');
+    await writeFile(discovered,JSON.stringify({python,comfy,birefnet}));
+    await settings.getByRole('button',{name:'Use automatic discovery'}).click();
+    await expect(settings.getByTitle(discovered,{exact:true})).toBeVisible();
+    await expect(settings.getByText('Found automatically',{exact:true})).toBeVisible();
+    await expect.poll(async()=>Boolean((await state(page)).pack.ready)).toBe(true);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('offline bundle is reviewed before import and foreign weights are refused', async () => {
+  const root=await mkdtemp(path.join(tmpdir(),'h3-offline-bundle-'));
+  const profile=path.join(root,'profile');
+  const folder=path.join(root,'bundle');
+  await mkdir(path.join(folder,'models','vae'),{recursive:true});
+  const lock=JSON.parse(await readFile(new URL('../../src/h3_character_studio/data/models.lock.json',import.meta.url),'utf8'));
+  const vae=lock.models.find(row=>row.subdir==='vae');
+  const relative=`models/vae/${vae.filename??path.posix.basename(vae.file)}`;
+  const runtimeOnly=path.join(folder,'h3-offline-runtime.json');
+  await writeFile(runtimeOnly,JSON.stringify({schema:'h3-offline-bundle',schema_version:1,
+    runtime:{manifest:'h3-runtime-v0-test.json'},models:[]}));
+  const foreign=path.join(folder,'h3-offline-foreign.json');
+  await writeFile(foreign,JSON.stringify({schema:'h3-offline-bundle',schema_version:1,
+    models:[{id:vae.id,path:relative,size:vae.size,sha256:'0'.repeat(64)}]}));
+  let app;
+  try {
+    await preset(profile);
+    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    const page=await app.firstWindow();
+    await page.getByRole('button',{name:'H3 · Needs setup',exact:true}).click();
+    const settings=page.getByRole('dialog',{name:'Settings'});
+    const guide=settings.getByRole('region',{name:'Get H3 generation ready'});
+    await expect(guide.getByText('Download everything',{exact:true})).toBeVisible();
+    await expect(guide.getByText('4 missing',{exact:false})).toBeVisible();
+
+    await picks(app,[runtimeOnly]);
+    await guide.getByRole('button',{name:'Choose offline bundle…'}).click();
+    await expect(guide.getByRole('heading',{name:'h3-offline-runtime.json'})).toBeVisible();
+    // A source checkout skips the runtime; the installed app checks it against its pinned release.
+    await expect(guide.getByText(process.env.H3_TEST_EXECUTABLE?'The runtime in this bundle belongs to another Studio version.':
+      'Skipped in a source checkout',{exact:true})).toBeVisible();
+    await expect(guide.getByText('Not in bundle',{exact:true})).toHaveCount(4);
+    await guide.getByRole('button',{name:'Cancel',exact:true}).click();
+    await expect(guide.getByText('Import an offline bundle',{exact:true})).toBeVisible();
+
+    await picks(app,[foreign]);
+    await guide.getByRole('button',{name:'Choose offline bundle…'}).click();
+    await expect(guide.getByRole('alert').getByText('A weight in this bundle does not match this Studio version.')).toBeVisible();
+    await expect(guide.getByRole('button',{name:'Import',exact:true})).toHaveCount(0);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('start cards lead into the sample, the guide follows its progress and reset keeps a backup', async () => {
+  const root=await mkdtemp(path.join(tmpdir(),'h3-onboarding-'));
+  const profile=path.join(root,'profile');
+  let app;
+  try {
+    await preset(profile);
+    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    const page=await app.firstWindow();
+    await expect(page.getByRole('button',{name:'Get H3 ready',exact:true})).toBeVisible();
+    await expect(page.getByText('Generating needs H3',{exact:true})).toHaveCount(3);
+    await page.getByRole('button',{name:'Open offline sample',exact:true}).click();
+    const guide=page.getByRole('complementary',{name:'Next step'});
+    await expect(guide).toBeVisible();
+    await expect(guide.getByRole('button',{name:'Reset sample'})).toBeVisible();
+    await expect(guide.getByText('Pixel versions are ready. Export them all from the export card.')).toBeVisible({timeout:90_000});
+    await guide.getByRole('button',{name:'Show',exact:true}).click();
+    await expect(card(page,'export')).toHaveAttribute('data-selected','true');
+    const motion=card(page,(await state(page)).project.action_nodes[0].id);
+    await expect(motion.getByRole('button',{name:'Generate',exact:true})).toHaveAttribute('title',/H3/);
+
+    const output=card(page,'export');
+    const exportAll=output.getByRole('button',{name:/^Export all latest · \d+$/});
+    await expect(exportAll).toHaveText(/· 9$/);
+    const folder=path.join(root,'exports');
+    await mkdir(folder);
+    await pickFolder(app,folder);
+    await app.evaluate(({shell})=>{globalThis.revealed=[];shell.showItemInFolder=item=>globalThis.revealed.push(item);});
+    await exportAll.click();
+    const saved=page.getByRole('status').filter({hasText:'Saved to'});
+    await expect(saved).toBeVisible();
+    const [bundle]=await readdir(folder);
+    const manifest=JSON.parse(await readFile(path.join(folder,bundle,'character.json'),'utf8'));
+    expect(manifest.clips).toHaveLength(9);
+    expect(manifest.formats).toEqual(['frames','atlas','webp']);
+    const meta=JSON.parse(await readFile(path.join(folder,bundle,manifest.clips[0].metadata),'utf8'));
+    expect(meta.schema).toBe('h3-studio-clip-metadata');
+    expect(meta.source.sample).toBe(true);
+    await readFile(path.join(folder,bundle,'SHA256SUMS.txt'),'utf8');
+    await page.getByRole('button',{name:'Show in folder'}).click();
+    // Exports report the canonical path (Windows temp may be an 8.3 short name).
+    await expect.poll(()=>app.evaluate(()=>globalThis.revealed)).toEqual([path.join(await realpath(folder),bundle)]);
+    expect(await page.evaluate(()=>window.studio.reveal('/etc/passwd'))).toBe(false);
+    await page.getByRole('button',{name:'Dismiss notice'}).click();
+
+    await expect.poll(async()=>(await state(page)).project.jobs.some(job=>['queued','running'].includes(job.state))).toBe(false);
+    await page.evaluate(()=>{window.confirm=()=>true;});
+    await guide.getByRole('button',{name:'Reset sample'}).click();
+    await expect.poll(async()=>(await readdir(path.join(profile,'workshop','examples'))).filter(name=>name.includes('-backup-')).length).toBe(1);
+    await expect(page.getByRole('complementary',{name:'Next step'})).toBeVisible();
+    await page.getByRole('complementary',{name:'Next step'}).getByRole('button',{name:'Hide guide'}).click();
+    await expect(page.getByRole('complementary',{name:'Next step'})).toHaveCount(0);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('opaque sample clip explains both matting paths and round-trips through an external tool', async () => {
+  const root=await mkdtemp(path.join(tmpdir(),'h3-matte-'));
+  const profile=path.join(root,'profile');
+  let app;
+  try {
+    await preset(profile);
+    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    const page=await app.firstWindow();
+    await page.getByRole('button',{name:'Open offline sample',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
+    const raw=(await state(page)).project.sources.find(s=>s.mode==='toonout');
+    expect(raw.label).toBe('Raw H3 · Walk · S');
+    const id='pixel-'+raw.id;
+    await jump(page,id);
+    const panel=card(page,id);
+    const choice=panel.getByRole('radiogroup',{name:'Matting'});
+    await expect(choice.getByRole('radio',{name:/Built-in ToonOut/})).toBeVisible();
+    await choice.getByRole('radio',{name:/Matting workshop or another tool/}).click();
+    await panel.getByText('Use another tool (file round trip)').click();
+
+    const exports=path.join(root,'for matting');
+    await mkdir(exports);
+    await pickFolder(app,exports);
+    await app.evaluate(({shell})=>{globalThis.revealed=[];shell.showItemInFolder=item=>globalThis.revealed.push(item);});
+    await panel.getByRole('button',{name:'Export raw frames (ZIP)'}).click();
+    await expect(page.getByRole('status').filter({hasText:'Raw frames saved to'})).toBeVisible();
+    const [zip]=await readdir(exports);
+    expect(zip).toMatch(/-for-matting-.*\.zip$/);
+    await page.getByRole('button',{name:'Show in folder'}).click();
+    await expect.poll(()=>app.evaluate(()=>globalThis.revealed)).toEqual([path.join(await realpath(exports),zip)]);
+    await page.getByRole('button',{name:'Dismiss notice'}).click();
+
+    // The sample's ToonOut foreground of the same take stands in for the tool's transparent result.
+    const matted=path.join(root,'matted');
+    await mkdir(matted);
+    for(let i=0;i<raw.frames.length;i++){
+      const name=String(i).padStart(3,'0')+'.png';
+      await writeFile(path.join(matted,name),await readFile(fileURLToPath(new URL('../../examples/desktop/foreground/walk-S/'+name,import.meta.url))));
+    }
+    await pickFolder(app,matted);
+    await panel.getByRole('button',{name:'Import result folder'}).click();
+    await expect(page.getByRole('status').filter({hasText:'Imported the matting result'})).toBeVisible();
+    const derived=(await state(page)).project.sources.find(s=>s.provenance.derived_from===raw.id);
+    expect(derived).toMatchObject({mode:'rgba',direction:raw.direction,provenance:{provider:'external-matte',branch:raw.id}});
+    await expect(panel.getByRole('button',{name:'In use',exact:true})).toBeVisible();
+    await expect(panel.getByText('Matted outside Studio',{exact:true})).toBeVisible();
+    await expect(panel.getByLabel('Raw version',{exact:true}).locator('option:checked')).toHaveText(/Matted externally/);
+    await panel.getByRole('button',{name:'Compare with the raw frames'}).click();
+    await expect(panel.locator('.matte-compare .clip-strip')).toHaveCount(2);
+    await panel.getByRole('button',{name:'Render pixel version'}).click();
+    await expect.poll(async()=>(await state(page)).project.renders.some(r=>r.source===derived.id),{timeout:60_000}).toBe(true);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+// Minimal STORED zip writer for test fixtures.
+function storedZip(files) {
+  const locals=[], central=[];
+  let offset=0;
+  for(const [name,content] of Object.entries(files)){
+    const data=Buffer.from(content), file=Buffer.from(name), crc=crc32(data);
+    const head=Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50,0);head.writeUInt16LE(20,4);head.writeUInt32LE(crc,14);
+    head.writeUInt32LE(data.length,18);head.writeUInt32LE(data.length,22);head.writeUInt16LE(file.length,26);
+    const entry=Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50,0);entry.writeUInt16LE(20,4);entry.writeUInt16LE(20,6);entry.writeUInt32LE(crc,16);
+    entry.writeUInt32LE(data.length,20);entry.writeUInt32LE(data.length,24);entry.writeUInt16LE(file.length,28);entry.writeUInt32LE(offset,42);
+    locals.push(head,file,data);central.push(entry,file);
+    offset+=head.length+file.length+data.length;
+  }
+  const size=central.reduce((n,b)=>n+b.length,0), end=Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(central.length/2,8);end.writeUInt16LE(central.length/2,10);
+  end.writeUInt32LE(size,12);end.writeUInt32LE(offset,16);
+  return Buffer.concat([...locals,...central,end]);
+}
+
+// Stands in for chroma-key-workbench-web: speaks h3studio.matting/1 through window.h3studioHost.
+const fakeWorkshop=`<!doctype html><meta charset="utf-8"><title>Fake workshop</title><p id="state">waiting</p><script>
+const P='h3studio.matting/1';
+window.h3studioHost.onMessage(m=>{if(m.type==='load'){window.job=m;document.getElementById('state').textContent='loaded '+m.label+' '+m.zip.byteLength;}});
+window.sendBack=bytes=>window.h3studioHost.send({protocol:P,type:'result',job_id:window.job.job_id,zip:new Uint8Array(bytes).buffer,recipe:{},tool:{name:'spoofed',version:'0'}});
+window.h3studioHost.send({protocol:P,type:'hello',tool:{name:'fake',version:'9.9.9'}});
+</script>`;
+
+test('the embedded matting workshop gets the raw frames and its result becomes a new version', async () => {
+  const root=await mkdtemp(path.join(tmpdir(),'h3-workshop-'));
+  const profile=path.join(root,'profile');
+  const tool=path.join(root,'tool');
+  let app;
+  try {
+    await preset(profile);
+    await mkdir(tool);
+    const zip=storedZip({'index.html':fakeWorkshop});
+    await writeFile(path.join(tool,'matting-web-9.9.9.zip'),zip);
+    await writeFile(path.join(tool,'studio-manifest.json'),JSON.stringify({schema:'h3studio.matting-tool',schema_version:1,
+      name:'fake-workshop',version:'9.9.9',protocol:'h3studio.matting/1',entry:'index.html',zip:'matting-web-9.9.9.zip',
+      size:zip.length,sha256:createHash('sha256').update(zip).digest('hex')}));
+    // The update check must stay local: a refused port, then the bundled copy opens.
+    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:'',H3_STUDIO_MATTING_TOOL:tool,
+      H3_STUDIO_MATTING_URL:'https://127.0.0.1:9/studio-manifest.json'});
+    const page=await app.firstWindow();
+    await page.getByRole('button',{name:'Open offline sample',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
+    // Slow CPU runners: let the sample's pixel batch finish so the import is not starved.
+    await expect.poll(async()=>(await state(page)).project.jobs.some(job=>['queued','running'].includes(job.state)),
+      {timeout:120_000}).toBe(false);
+    // Import errors open a dialog on the workshop window; record them instead of blocking.
+    await app.evaluate(({dialog})=>{globalThis.mattingErrors=[];
+      dialog.showMessageBox=async(_,options)=>{globalThis.mattingErrors.push(`${options.message} ${options.detail??''}`);return {response:0};};});
+    const raw=(await state(page)).project.sources.find(s=>s.mode==='toonout');
+    const id='pixel-'+raw.id;
+    await jump(page,id);
+    const panel=card(page,id);
+    await panel.getByRole('radiogroup',{name:'Matting'}).getByRole('radio',{name:/Matting workshop/}).click();
+    await expect(panel.getByText('Workshop v9.9.9',{exact:false})).toBeVisible();
+    const opened=app.waitForEvent('window');
+    await panel.getByRole('button',{name:'Open the matting workshop'}).click();
+    const workshop=await opened;
+    await expect(workshop.locator('#state')).toHaveText(/^loaded Raw H3 · Walk · S .* \d+$/);
+    expect(await workshop.evaluate(()=>typeof window.studio)).toBe('undefined');
+    await expect(panel.getByRole('button',{name:'Matting workshop is open…'})).toBeDisabled();
+
+    const frames={};
+    const rows=[];
+    for(let i=0;i<raw.frames.length;i++){
+      const name='frames/'+String(i).padStart(5,'0')+'.png';
+      frames[name]=await readFile(fileURLToPath(new URL('../../examples/desktop/foreground/walk-S/'+String(i).padStart(3,'0')+'.png',import.meta.url)));
+      rows.push({path:name,duration_ms:42});
+    }
+    frames['animation.json']=JSON.stringify({version:1,size:raw.size,loop:true,frames:rows});
+    const result=storedZip(frames);
+    await workshop.evaluate(bytes=>window.sendBack(bytes),Array.from(result));
+    // Success closes the workshop; a failed import shows a dialog instead (recorded above).
+    await expect.poll(async()=>workshop.isClosed()||(await app.evaluate(()=>globalThis.mattingErrors.length))>0,
+      {timeout:120_000}).toBe(true);
+    expect(await app.evaluate(()=>globalThis.mattingErrors)).toEqual([]);
+    await expect.poll(async()=>(await state(page)).project.sources.some(s=>s.provenance.derived_from===raw.id)).toBe(true);
+    const derived=(await state(page)).project.sources.find(s=>s.provenance.derived_from===raw.id);
+    // Tool identity comes from the verified manifest, not from what the page claims.
+    expect(derived.provenance.tool).toEqual({name:'fake-workshop',version:'9.9.9'});
+    await expect(panel.getByRole('button',{name:'In use',exact:true})).toBeVisible();
+    await expect(panel.getByText('Matted outside Studio with fake-workshop 9.9.9')).toBeVisible();
+    expect(await readdir(path.join(profile,'workshop','tools','matting'))).toEqual(['9.9.9']);
+    expect((await state(page)).matting).toMatchObject({url:'https://127.0.0.1:9/studio-manifest.json',error:'matting.offline',version:'9.9.9'});
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});

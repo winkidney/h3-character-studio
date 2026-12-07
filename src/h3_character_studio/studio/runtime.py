@@ -1,0 +1,618 @@
+"""Private loopback ComfyUI lifecycle and lossless H3 submission recovery."""
+import errno
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import time
+import uuid
+import urllib.error
+from urllib.parse import quote
+
+import yaml
+
+from .. import core, generation, prompts, setup, workflow
+from .install import read_json
+from .messages import Notice, Progress
+from .pixels import read_png, relative, ingest
+from .runtime_location import RuntimeLocations
+from .aw import chroma
+
+FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+LEGACY_CONNECT_LIMIT = 2.5
+CANVAS_SIZES = (256, 384, 512, 640, 768, 896, 1024)
+FRAME_COUNTS = tuple(range(22, 261, 17))
+# Names from the pinned ComfyUI KSamplerSelect/BasicScheduler schemas.
+SAMPLERS = (
+    "res_multistep", "euler", "euler_cfg_pp", "euler_ancestral", "euler_ancestral_cfg_pp", "heun", "heunpp2",
+    "exp_heun_2_x0", "exp_heun_2_x0_sde", "dpm_2", "dpm_2_ancestral", "lms", "dpm_fast", "dpm_adaptive",
+    "dpmpp_2s_ancestral", "dpmpp_2s_ancestral_cfg_pp", "dpmpp_sde", "dpmpp_sde_gpu", "dpmpp_2m", "dpmpp_2m_cfg_pp",
+    "dpmpp_2m_sde", "dpmpp_2m_sde_gpu", "dpmpp_2m_sde_heun", "dpmpp_2m_sde_heun_gpu", "dpmpp_3m_sde",
+    "dpmpp_3m_sde_gpu", "ddpm", "lcm", "ipndm", "ipndm_v", "deis", "cfgpp_ud10_ab", "res_multistep_cfg_pp",
+    "res_multistep_ancestral", "res_multistep_ancestral_cfg_pp", "gradient_estimation", "gradient_estimation_cfg_pp",
+    "er_sde", "seeds_2", "seeds_3", "sa_solver", "sa_solver_pece", "ddim", "uni_pc", "uni_pc_bh2",
+)
+SCHEDULERS = ("simple", "sgm_uniform", "karras", "exponential", "ddim_uniform", "beta", "normal", "linear_quadratic", "kl_optimal")
+DIRECTIONS = {
+    "N": "directly away from camera, back view facing screen up", "NE": "rear three-quarter, facing screen up-right",
+    "E": "profile facing screen right", "SE": "front three-quarter, facing screen down-right",
+    "S": "directly toward the camera, front view facing screen down", "SW": "front three-quarter, facing screen down-left",
+    "W": "profile facing screen left", "NW": "rear three-quarter, facing screen up-left",
+}
+ACTIONS = prompts.ACTION_LABELS
+
+
+class PendingSubmission(RuntimeError):
+    """Never resubmit automatically when the first outcome is not provable."""
+
+
+def env_for(home, source):
+    env = os.environ.copy()
+    for k in ("PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP", "CONDA_PREFIX", "VIRTUAL_ENV"):
+        env.pop(k, None)
+    return dict(env, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HOME=str(home / "hf-cache"),
+                PYTHONNOUSERSITE="1", PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=str(source),
+                NO_PROXY="localhost,127.0.0.1,::1", no_proxy="localhost,127.0.0.1,::1")
+
+
+def available_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def identity(state):
+    try:
+        details = generation.request(state["url"], "/h3-studio/identity", timeout=1)
+        return details if details.get("instance") == state["instance"] else None
+    except (OSError, ValueError):
+        return None
+
+
+def identify(state):
+    return identity(state) is not None
+
+
+def confirmed_stopped(state, *, timeout=LEGACY_CONNECT_LIMIT):
+    try:
+        live = generation.request(state["url"], "/h3-studio/identity", timeout=timeout)
+        return isinstance(live, dict) and bool(live.get("instance")) and live["instance"] != state["instance"]
+    except (OSError, ValueError) as error:
+        reason = error.reason if isinstance(error, urllib.error.URLError) else error
+        # CPython can preserve Winsock's refusal code as a plain OSError.
+        # A timeout or reset is not proof that the listener stopped.
+        winsock_refused = 10061
+        return isinstance(reason, ConnectionRefusedError) or (
+            isinstance(reason, OSError) and (
+                reason.errno in (errno.ECONNREFUSED, winsock_refused)
+                or getattr(reason, "winerror", None) == winsock_refused))
+
+
+class Runtime:
+    def __init__(self, home, source, models, pack, *, checkout=None, override=None):
+        self.home, self.source = Path(home), Path(source)
+        self.models = models
+        self.locations = RuntimeLocations(pack, checkout, override)
+        self.process = None
+        self.instance = None
+        self.starting_instance = None
+        self.exit_revision = 0
+        self.state_file = self.home / "comfy-active.json"
+        state = self.state()
+        if state and self.owns(state):
+            self.reconcile_mode(state)
+
+    def layout(self):
+        found = self.locations.locate()
+        if not found or not found.layout:
+            raise Notice("error.runtimeRequired", "Choose or install a local H3 CUDA runtime in Settings")
+        return found.layout
+
+    def available(self):
+        found = self.locations.locate()
+        return bool(found and found.layout)
+
+    def running(self):
+        process = self.process
+        return process is not None and process.poll() is None
+
+    def state(self):
+        return read_json(self.state_file) if self.state_file.exists() else None
+
+    def owns(self, state):
+        instance = state.get("instance", "")
+        return (isinstance(instance, str) and re.fullmatch(r"[0-9a-f]{32}", instance)
+                and Path(state.get("base", "")).resolve() == self.home / "comfy" / instance
+                and re.fullmatch(r"http://127\.0\.0\.1:[1-9][0-9]{0,4}", state.get("url", "")))
+
+    def native_active(self):
+        state = self.state()
+        if (state and state.get("instance") == self.instance and self.process is not None
+                and self.process.poll() is not None):
+            self.clear_native(state)
+            return False
+        return bool(state and state.get("native_open"))
+
+    def reconcile_mode(self, state):
+        live = identity(state)
+        if live and live.get("mode") in ("studio", "native"):
+            active = live["mode"] == "native"
+            if state.get("native_open") != active:
+                state["native_open"] = active
+                core.write_json(self.state_file, state)
+        elif not live and state.get("native_open"):
+            self.clear_native(state)
+        return live
+
+    def clear_native(self, state, *, verified_stopped=False):
+        current = self.state()
+        if (current and current.get("instance") == state.get("instance") and
+                (current.get("native_open") or (verified_stopped and current.get("legacy_shutdown_failed")))):
+            current["native_open"] = False
+            if verified_stopped:
+                current["legacy_shutdown_failed"] = False
+            core.write_json(self.state_file, current)
+
+    def switch(self, desired, state=None):
+        state = state or self.state()
+        if not state or not self.owns(state) or not identify(state):
+            if state and self.owns(state):
+                self.clear_native(state)
+            return
+        try:
+            result = generation.request(state["url"], "/h3-studio/mode", {"key": state["key"], "mode": desired})
+        except urllib.error.HTTPError as error:
+            if error.code == 409:
+                raise ValueError("Wait for the native ComfyUI queue to finish first") from error
+            raise
+        state["native_open"] = result["mode"] == "native"
+        core.write_json(self.state_file, state)
+
+    def ensure(self, *, cancelled=lambda: False, cpu=False):
+        if cancelled():
+            raise InterruptedError("Runtime start cancelled")
+        layout = self.layout()
+        layout_record = layout.record()
+        refs = {} if cpu else self.models.paths()
+        state = self.state()
+        if state and self.owns(state) and self.reconcile_mode(state):
+            if (state["instance"] != self.instance or state["refs"] != refs or state["cpu"] != cpu
+                    or state.get("layout") != layout_record):
+                if not self.close():
+                    raise ValueError("Wait for the existing native queue before changing the H3 setup")
+            else:
+                return state
+        if self.process and self.process.poll() is None:
+            raise ValueError("A previous Studio runtime is still starting or stopping")
+        instance = uuid.uuid4().hex
+        key = uuid.uuid4().hex + uuid.uuid4().hex
+        base = self.home / "comfy" / instance
+        folders = {name: base / name for name in ("input", "output", "temp", "user", "data")}
+        for folder in folders.values():
+            folder.mkdir(parents=True)
+        nodes = folders["data"] / "custom_nodes/H3CharacterStudio"
+        nodes.mkdir(parents=True)
+        (nodes / "__init__.py").write_text(
+            "import os\nfrom server import PromptServer\n"
+            "from h3_character_studio.comfy_nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS\n"
+            "from h3_character_studio.studio.comfy_bridge import install_bridge\n"
+            "install_bridge(PromptServer.instance, os.environ['H3_RUNTIME_INSTANCE'], os.environ['H3_RUNTIME_KEY'])\n",
+            encoding="utf-8")
+        model_paths = {m["id"]: {m["subdir"]: str(Path(refs[m["id"]]["path"]).parent)}
+                       for m in setup.models() if m["id"] in refs and m["subdir"] != "toonout"}
+        (base / "models.yaml").write_text(yaml.safe_dump(model_paths, allow_unicode=True), encoding="utf-8")
+        port = available_port()
+        arguments = [str(layout.python), str(layout.comfy / "main.py"), "--listen", "127.0.0.1", "--port", str(port),
+                     "--base-directory", str(folders["data"]), "--input-directory", str(folders["input"]),
+                     "--output-directory", str(folders["output"]), "--user-directory", str(folders["user"]),
+                     "--temp-directory", str(folders["temp"]), "--extra-model-paths-config", str(base / "models.yaml"),
+                     "--disable-auto-launch", "--disable-api-nodes", "--disable-all-custom-nodes",
+                     "--whitelist-custom-nodes", "H3CharacterStudio", "--preview-method", "none"]
+        arguments.extend(["--cpu"] if cpu else ["--lowvram", "--reserve-vram", "1", "--fast-disk",
+                                               "--disable-pinned-memory", "--cache-none"])
+        if cancelled():
+            raise InterruptedError("Runtime start cancelled")
+        self.starting_instance = instance
+        try:
+            with (base / "comfy.log").open("ab") as log:
+                process = subprocess.Popen(arguments, cwd=base, env=dict(env_for(self.home, self.source),
+                                           H3_RUNTIME_INSTANCE=instance, H3_RUNTIME_KEY=key), stdin=subprocess.DEVNULL,
+                                           stdout=log, stderr=subprocess.STDOUT, creationflags=FLAGS)
+            self.process = process
+            self.instance = instance
+            state = dict(instance=instance, url=f"http://127.0.0.1:{port}", base=str(base), refs=refs, cpu=cpu, key=key,
+                         layout=layout_record, native_open=False)
+            core.write_json(self.state_file, state)
+            deadline = time.monotonic() + 90
+            while process.poll() is None and time.monotonic() < deadline:
+                if cancelled():
+                    raise InterruptedError("Runtime start cancelled")
+                if identify(state):
+                    node = "MiniMaxH3ReferenceToVideo"
+                    if node not in generation.request(state["url"], f"/object_info/{node}", timeout=5):
+                        raise ValueError(f"The local ComfyUI runtime is missing {node}. See {base / 'comfy.log'}")
+                    return state
+                time.sleep(.4)
+            raise ValueError(f"ComfyUI did not start. Check the NVIDIA driver and the log at {base / 'comfy.log'}")
+        except (OSError, ValueError):
+            self.close(startup=True)
+            raise
+        finally:
+            self.starting_instance = None
+
+    def native(self, graph_path=None, *, cancelled=lambda: False):
+        state = self.ensure(cancelled=cancelled)
+        if graph_path:
+            path = Path(graph_path)
+            dest = Path(state["base"]) / "user/default/workflows" / f"studio-{path.parent.name}.json"
+            core.write_json(dest, read_json(path))
+        self.switch("native", state)
+        return state["url"]
+
+    def exit_admission(self, pending):
+        state = self.state()
+        if not state or not self.owns(state) or not isinstance(state.get("key"), str):
+            return False
+        current = state["instance"] == self.instance
+        if current and self.starting_instance == self.instance:
+            # No native workspace or Studio submission is admitted before startup finishes.
+            return False
+        live = current and self.running()
+        if not live and (current or not identify(state)):
+            return False
+        try:
+            self.exit_revision += 1
+            result = generation.request(state["url"], "/h3-studio/exit-admission",
+                                        {"key": state["key"], "pending": pending, "revision": self.exit_revision}, timeout=.7)
+            return result.get("busy") is not False
+        except urllib.error.HTTPError as error:
+            # An older Studio instance has no barrier protocol. Never adopt
+            # that process into the new session or signal it using a saved PID.
+            if error.code == 404 and pending:
+                try:
+                    queue = generation.request(state["url"], "/queue", timeout=.4)
+                    return bool(queue.get("queue_running") or queue.get("queue_pending"))
+                except (OSError, ValueError):
+                    pass
+            return pending
+        except (OSError, ValueError):
+            return pending
+
+    def stop_legacy_jobs(self, state):
+        """A 409 from the old authenticated shutdown handler proves ownership.
+
+        Use the pinned ComfyUI queue endpoints only in that instance. Never
+        recover a process handle from an old PID, port or executable name.
+        """
+        deadline = time.monotonic() + 2.5
+        while time.monotonic() < deadline:
+            if not identify(state):
+                return False
+            try:
+                generation.request(state["url"], "/queue", {"clear": True}, timeout=.4, allow_empty=True)
+                generation.request(state["url"], "/interrupt", {}, timeout=.4, allow_empty=True)
+                generation.request(state["url"], "/h3-studio/shutdown", {"key": state["key"]}, timeout=.4)
+                return True
+            except urllib.error.HTTPError as error:
+                if error.code != 409:
+                    return False
+            except (OSError, ValueError):
+                return False
+            time.sleep(.15)
+        return False
+
+    def record_legacy_shutdown(self, state, failed):
+        current = self.state()
+        if current and current.get("instance") == state.get("instance"):
+            current["legacy_shutdown_failed"] = failed
+            core.write_json(self.state_file, current)
+
+    def legacy_shutdown_failed(self):
+        state = self.state()
+        return bool(state and state.get("legacy_shutdown_failed"))
+
+    def close(self, *, startup=False, studio_exit=False, legacy_confirmed=False):
+        proc = self.process
+        state = self.state()
+        owned = state and self.owns(state) and "key" in state
+        current = owned and state["instance"] == self.instance
+        stopped_legacy = False
+        if not startup and owned and (current if studio_exit and proc else identify(state)):
+            try:
+                generation.request(state["url"], "/h3-studio/shutdown",
+                                   {"key": state["key"], "studio_exit": studio_exit and bool(current)},
+                                   timeout=.7 if studio_exit else 2)
+            except urllib.error.HTTPError as error:
+                if error.code == 409:
+                    if studio_exit and not proc and legacy_confirmed:
+                        if not self.stop_legacy_jobs(state):
+                            self.record_legacy_shutdown(state, True)
+                            return False
+                    elif not (studio_exit and current and proc):
+                        if studio_exit and not proc:
+                            self.record_legacy_shutdown(state, True)
+                        return False
+                elif not (studio_exit and current and proc):
+                    if studio_exit and not proc:
+                        self.record_legacy_shutdown(state, True)
+                        return False
+                    raise
+            except (OSError, ValueError):
+                if not (studio_exit and current and proc):
+                    if studio_exit and not proc:
+                        self.record_legacy_shutdown(state, True)
+                        return False
+                    raise
+            if proc and proc.poll() is None:
+                try:
+                    proc.wait(timeout=.75 if studio_exit else 7)
+                except subprocess.TimeoutExpired:
+                    pass
+            elif not proc:
+                # Winsock can delay a localhost refusal beyond the short
+                # identity probes. Allow a bounded connection attempt before
+                # treating the previous instance as unverified.
+                deadline = time.monotonic() + (4 if studio_exit else 7)
+                while (remaining := deadline - time.monotonic()) > 0:
+                    if confirmed_stopped(state, timeout=min(LEGACY_CONNECT_LIMIT, remaining)):
+                        stopped_legacy = True
+                        break
+                    time.sleep(max(0, min(.15, deadline - time.monotonic())))
+                if not stopped_legacy:
+                    if studio_exit:
+                        self.record_legacy_shutdown(state, True)
+                    return False
+        elif not startup and not proc and owned and identify(state):
+            return False
+        if proc and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=1.5 if studio_exit else 12)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=2)
+        self.process = None
+        if owned:
+            self.clear_native(state, verified_stopped=bool(current or stopped_legacy))
+        return True
+
+
+def action_settings(data):
+    width, frames, steps = data.get("width", 768), data.get("frames", 56), data.get("steps", 40)
+    height = data.get("height", width)
+    if any(type(side) is not int or side not in CANVAS_SIZES for side in (width, height)):
+        raise ValueError("Use a supported H3 width and height (256–1024 px)")
+    if type(frames) is not int or frames not in FRAME_COUNTS:
+        raise ValueError("H3 frame count must be 17k+5, from 22 to 260")
+    if type(steps) is not int or not 1 <= steps <= 100:
+        raise ValueError("H3 steps must be 1 to 100")
+    fps, denoise = data.get("fps", 24.0), data.get("denoise", 1.0)
+    if type(fps) not in (int, float) or not 1 <= fps <= 60:
+        raise ValueError("Output FPS must be 1 to 60")
+    if type(denoise) not in (int, float) or not 0 < denoise <= 1:
+        raise ValueError("Denoise must be greater than 0 and at most 1")
+    sampler, scheduler = data.get("sampler", "res_multistep"), data.get("scheduler", "simple")
+    if sampler not in SAMPLERS or scheduler not in SCHEDULERS:
+        raise ValueError("Choose a supported sampler and scheduler")
+    limits = {"tile_size": (64, 32), "overlap": (0, 32), "temporal_size": (8, 4), "temporal_overlap": (4, 4)}
+    decode = {k: data.get(k, default) for k, default in workflow.DECODE_DEFAULTS.items()}
+    if any(type(decode[k]) is not int or not minimum <= decode[k] <= 4096 or decode[k] % step
+           for k, (minimum, step) in limits.items()):
+        raise ValueError("Use valid VAE tile distances in multiples of 32 px or 4 frames")
+    if decode["overlap"] * 4 > decode["tile_size"] or decode["temporal_overlap"] * 2 > decode["temporal_size"]:
+        raise ValueError("VAE overlap must fit within a quarter of the spatial tile and half of the temporal tile")
+    flags = {k: data.get(k, default) for k, default in (("anchor_end", True), ("allow_upscale", True))}
+    if any(type(v) is not bool for v in flags.values()):
+        raise ValueError("Invalid H3 input processing option")
+    return dict(width=width, height=height, frames=frames, steps=steps, fps=float(fps), mid_guide_frame=-1,
+                sampler=sampler, scheduler=scheduler, denoise=float(denoise), **decode, **flags)
+
+
+def generation_prompt(spec, background):
+    if "final_prompt" in spec:
+        return spec["final_prompt"]
+    mode = spec.get("prompt_mode", "studio")
+    if mode == "verbatim":
+        prompt = spec["prompt"]
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise ValueError("An original H3 prompt is required")
+        return prompt
+    if mode != "studio":
+        raise ValueError("Unknown H3 prompt mode")
+    settings = spec["settings"]
+    return prompts.motion_prompt(spec["action"], spec["direction"], background, frames=settings["frames"],
+                                 anchor_end=settings.get("anchor_end", True),
+                                 with_identity=bool(spec.get("identity_reference")),
+                                 notes=spec["prompt"], whale=spec.get("prompt_profile") == "whale-girl")
+
+
+def safe_background(master, *, prefer_green=False):
+    palette = chroma.master_colors(master)
+    choices = (("#ff00ff", [255, 0, 255]), ("#00ff00", [0, 255, 0]))
+    for color, rgb in reversed(choices) if prefer_green else choices:
+        try:
+            chroma.validate_palette(palette, rgb)
+            # The final contamination check is more sensitive than the basic
+            # palette check. Neutral lets ToonOut preserve those shadow colors.
+            if not chroma.key_pixels(palette, rgb, hue_degrees=35, saturation=.08).any():
+                return color
+        except chroma.ChromaError as error:
+            if error.code != "background_palette_conflict":
+                raise
+    # AW's neural-only route is preferable to deleting intentional colors.
+    return "#808080"
+
+
+def cancel_prompt(service, state, raw):
+    pid = state.get("prompt_id")
+    if not pid or not identify(service):
+        raise PendingSubmission("Original ComfyUI task is unknown; no other task was cancelled")
+    try:
+        deadline = time.monotonic() + 30
+        acknowledged = False
+        while time.monotonic() < deadline:
+            if raw.is_file():
+                return False  # The finished result won the race.
+            if not acknowledged:
+                ack = generation.request(service["url"], f"/api/jobs/{quote(pid, safe='')}/cancel", {}, timeout=2)
+                acknowledged = ack.get("cancelled") is True
+            q = generation.request(service["url"], "/queue", timeout=2)
+            if not any(row[1] == pid for key in ("queue_running", "queue_pending") for row in q.get(key, [])):
+                if not acknowledged and not raw.is_file():
+                    raise PendingSubmission("Original task is absent without a cancellation acknowledgement")
+                return not raw.is_file()
+            time.sleep(.25)
+    except (OSError, ValueError) as error:
+        raise PendingSubmission("Cancellation was not confirmed. Check the original task before retrying.") from error
+    raise PendingSubmission("ComfyUI has not confirmed cancellation of the original task")
+
+
+def pose_rows(rows, frame_count):
+    if not isinstance(rows, list) or len(rows) > 8:
+        raise ValueError("Use at most eight pose guides")
+    frames = [row["frame"] for row in rows]
+    if any(type(i) is not int or not 0 < i < frame_count - 1 for i in frames) or len(set(frames)) != len(frames):
+        raise ValueError("Pose guides require distinct internal frame indexes")
+    return sorted(rows, key=lambda row: row["frame"])
+
+
+def frozen_pose_name(frame):
+    return f"poses/{frame:03d}.png"
+
+
+def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: False, send_gate=None):
+    job = attempt / "job.json"
+    state = read_json(job) if job.exists() else None
+    if state and state.get("submission_attempts"):
+        service = state["service"]
+        if not runtime.owns(service) or state["run_id"] != attempt.name:
+            raise PendingSubmission("Stored task does not belong to this Studio runtime")
+        # Completed sealed frames are recoverable even after the owned runtime exited.
+        raw = Path(service["base"]) / "output/h3-character" / state["run_id"] / "raw.json"
+        if not (raw.is_file() or identify(service)):
+            raise PendingSubmission("Cannot find the original ComfyUI instance. Previous submission not repeated.")
+    else:
+        service = runtime.ensure(cancelled=cancelled)
+        queue_state = generation.request(service["url"], "/queue")
+        if any(queue_state.get(key) for key in ("queue_running", "queue_pending")):
+            raise ValueError("Native ComfyUI is busy. Wait for its queue before dispatching Studio generation.")
+        master = core.contained(root, spec["master"]["path"])
+        if core.digest(master) != spec["master"]["sha256"]:
+            raise ValueError("Frozen H3 master has changed")
+        run_id = attempt.name
+        # Chromakey choice is fixed before generation. Preserve even a small intended key-colored decoration.
+        background = spec.get("background") or safe_background(read_png(master).convert("RGBA"))
+        prompt = generation_prompt(spec, background)
+        reference = spec.get("generation_reference", spec["master"])
+        source = core.contained(root, reference["path"])
+        frozen = source.read_bytes()
+        if hashlib.sha256(frozen).hexdigest() != reference["sha256"]:
+            raise ValueError("Frozen H3 generation reference has changed")
+        core.replace_bytes(attempt / "prompt.txt", prompt.encode("utf-8"))
+        core.replace_bytes(attempt / "master.png", frozen)
+        upload = attempt / "master.png"
+        layout = spec.get("reference_layout")
+        if layout:
+            from ..reference import frame_motion_reference
+            with read_png(upload) as original:
+                fitted = frame_motion_reference(original, tuple(layout["source_bounds"]), layout)
+            upload = attempt / "direction-input.png"
+            core.replace_bytes(upload, core.canonical_png(fitted))
+        image = generation.upload(service["url"], upload, run_id + ".png")
+        identity = spec.get("identity_reference")
+        identity_image = None
+        if identity:
+            identity_bytes = core.contained(root, identity["path"]).read_bytes()
+            if hashlib.sha256(identity_bytes).hexdigest() != identity["sha256"]:
+                raise ValueError("Frozen H3 identity reference has changed")
+            if identity["sha256"] == reference["sha256"]:
+                raise ValueError("Use a distinct global design reference")
+            core.replace_bytes(attempt / "identity.png", identity_bytes)
+            identity_image = generation.upload(service["url"], attempt / "identity.png", run_id + "-identity.png")
+        poses = {}
+        for row in pose_rows(spec.get("poses", []), spec["settings"]["frames"]):
+            frame = row["frame"]
+            path = core.contained(root, row["path"])
+            if core.digest(path) != row["sha256"]:
+                raise ValueError("Frozen H3 pose guide has changed")
+            local = attempt / frozen_pose_name(frame)
+            local.parent.mkdir(exist_ok=True)
+            core.replace_bytes(local, path.read_bytes())
+            poses[frame] = generation.upload(service["url"], local, f"{run_id}-pose-{frame:03d}.png")
+        graph = workflow.graph(image, run_id, spec["settings"], prompt, int(spec["seed"]),
+                               poses=poses, background=background, identity_reference=identity_image)
+        info = generation.request(service["url"], "/object_info")
+        missing = sorted({node["class_type"] for node in graph.values()} - set(info))
+        if missing:
+            raise ValueError("Pinned ComfyUI nodes not found: " + ", ".join(missing))
+        core.write_json(attempt / "workflow.api.json", graph)
+        core.write_json(attempt / "workflow.json", workflow.api_to_ui(graph, info))
+        state = dict(run_id=run_id, url=service["url"], service={k: service[k] for k in ("url", "base", "instance")}, status="prepared",
+                     client_id=uuid.uuid4().hex, submission_attempts=0, background=background,
+                     master_sha256=reference["sha256"], approved_master_sha256=spec["master"]["sha256"],
+                     prompt_sha256=core.digest(attempt / "prompt.txt"),
+                     graph_sha256=core.digest(attempt / "workflow.api.json"))
+        if identity:
+            state["identity_reference_sha256"] = identity["sha256"]
+        if layout:
+            state["direction_input_sha256"] = core.digest(upload)
+            state["reference_layout"] = layout
+        core.write_json(job, state)
+        if cancelled():
+            raise InterruptedError("H3 generation cancelled before submission")
+        state = generation.submit(attempt, headers={"X-H3-Studio-Key": service["key"]}, send_gate=send_gate)
+    raw_dir = Path(service["base"]) / "output/h3-character" / state["run_id"]
+    # Keep the original provider UUID and job graph across network or process loss.
+    deadline = time.monotonic() + 90 * 60
+    while not (raw_dir / "raw.json").is_file():
+        if state["status"] == "rejected":
+            raise ValueError("ComfyUI rejected H3. See the saved workflow and job response.")
+        if state["status"] == "failed":
+            raise ValueError("H3 failed in ComfyUI. See the saved provider history and runtime log.")
+        if time.monotonic() > deadline:
+            raise PendingSubmission("Original H3 task exceeded the wait limit. Check its native history before retrying.")
+        if closing():
+            raise PendingSubmission("Studio exited while H3 was active. Check the original task before retrying.")
+        if cancelled():
+            if cancel_prompt(service, state, raw_dir / "raw.json"):
+                raise InterruptedError("H3 generation cancelled")
+            break
+        pid = state.get("prompt_id")
+        progress(Progress("progress.h3" if pid else "progress.h3Reconcile", "H3 rendering · " + (pid or "checking")[:13],
+                          {"id": pid[:13]} if pid else {}))
+        try:
+            state = generation.follow(attempt, seconds=2)
+        except (OSError, ValueError) as error:
+            raise PendingSubmission("Lost the original ComfyUI connection; reconcile before retrying") from error
+        if not state.get("prompt_id") or state["status"] == "generated":
+            if not (raw_dir / "raw.json").exists():
+                raise PendingSubmission("Original task has no verified lossless output yet")
+    manifest = read_json(raw_dir / "raw.json")
+    if not manifest.get("generation_complete") or len(manifest["frames"]) != spec["settings"]["frames"]:
+        raise ValueError("H3 lossless output has the wrong frame count")
+    try:
+        state = generation.follow(attempt, seconds=6)
+    except OSError:
+        pass  # Verified completed frame receipt remains portable after shutdown.
+    target = attempt / "raw-source"
+    if (target / "source.json").is_file():
+        from .pixels import verified
+        source = read_json(target / "source.json")
+        verified(root, source["frames"])
+    else:
+        if target.exists():
+            # An interrupted local copy is not an upstream generation retry.
+            target.rename(attempt / ("interrupted-copy-" + uuid.uuid4().hex[:8]))
+        source = ingest(root, target, [core.contained(raw_dir, row["path"]) for row in manifest["frames"]],
+                        label=spec["label"], direction=spec["direction"], mode="toonout", fps=str(manifest["fps"]),
+                        expected=[row["sha256"] for row in manifest["frames"]], provenance=dict(provider="minimax-h3",
+                        master=spec["master"], generation_reference_sha256=state["master_sha256"],
+                        background=state["background"], prompt_id=state.get("prompt_id"), action=spec["action"],
+                        **{key: spec[key] for key in ("action_id", "name", "loop") if key in spec},
+                        workflow=relative(root, attempt / "workflow.json"), api_graph_sha256=state["graph_sha256"],
+                        **({"identity_reference_sha256": state["identity_reference_sha256"]}
+                           if "identity_reference_sha256" in state else {})))
+    return source

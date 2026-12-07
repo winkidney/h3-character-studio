@@ -1,5 +1,11 @@
 # 第三方与来源
 
+Electron 和前端依赖的版本锁在 `desktop/package-lock.json`。按需运行包分发固定的 ComfyUI 和 BiRefNet 源码及锁定的 Python 依赖，不含模型权重。桌面像素加工抽取清单位于 `src/h3_character_studio/data/desktop-pixel-source.json`，记录 Asset Workbench 提交以及抽取前后的摘要，保留 MIT 许可。
+
+桌面使用官方 shadcn/ui Radix Nova 源码，保留[上游 MIT 许可](third_party/shadcn-ui-LICENSE)。各元件的来源与 registry 摘要记录于 `desktop/ui/components/ui/UPSTREAM.json`，本地调整包括导入路径、Lucide 图标和 Studio 的主题样式。
+
+Studio Han 是 [Noto Sans CJK SC](https://github.com/notofonts/noto-cjk) 2.004 的重命名子集，使用 Fedora `google-noto-sans-cjk-vf-fonts-2.004-10.fc43` 的简中字体；仅保留应用简中界面和内置模板用到的字符，作为离线回退。文件 SHA-256 为 `b23ec61ebaf3f99f927a4dc843521dbf97e5aa68908b98d5657c6b6553c4648b`，保留 [SIL OFL 1.1](third_party/studio-han-OFL)。
+
 本项目独立代码与文档使用 MIT。保留 AssetWorkbench 仓库原有 [MIT 许可](third_party/asset-workbench-LICENSE)，并在 SOURCE.json 记录抽取时的提交、工作区状态和文件摘要。AssetWorkbench 抽取时存在未提交修改，因此提交号不是全部来源的证明，文件摘要才标明本次使用的实际字节。
 
 - ComfyUI 固定提交 `a8686f2b33fc540f137df50c0f0719953830a5e7`，独立下载至运行环境，保留上游 [LICENSE](https://github.com/Comfy-Org/ComfyUI/blob/a8686f2b33fc540f137df50c0f0719953830a5e7/LICENSE)。
@@ -8,7 +14,7 @@
 - ToonOut 固定于 `joelseytre/toonout`，模型页标注 [MIT](https://huggingface.co/joelseytre/toonout)。文件路径、版本、大小与 SHA-256 随包保存。
 - 几何向量、光流传播与法线编码函数来自用户本地 hd-2d-godot 角色制作工具。游戏场景、原角色图片和 SpriteLamp 移植 shader 未打包。新工具使用外部形体 YAML，未复制银饰少女专用的坐标和衣色分类。
 
-模型页与许可链接于 2026-10-13 核对。发布物不包含模型、ComfyUI 源码、私有游戏或本机绝对路径配置；这些依赖在使用者机器上单独准备。示例候选由内置 ImageGen 生成，回执不虚构可指定的模型版本或种子，也不保证相同提示词能重现相同像素。
+模型页与许可链接于 2026-10-13 核对。发布物不包含模型、ComfyUI 源码、私有游戏或本机绝对路径配置；这些依赖在使用者机器上单独准备。三套随包角色参考已获作者的再分发授权。原图摘要、裁切关系及配方见 [角色清单](examples/presets/catalog.json)。补做方向图使用外部内置 ImageGen，Studio 桌面包不包含生图客户端。
 
 ## Z Labs Pixel 12px 字体
 

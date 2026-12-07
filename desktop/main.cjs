@@ -1,0 +1,370 @@
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, shell } = require('electron');
+const { spawn } = require('node:child_process');
+const { createWriteStream, existsSync, mkdirSync } = require('node:fs');
+const path = require('node:path');
+const readline = require('node:readline');
+const { pathToFileURL } = require('node:url');
+const { preferences } = require('./preferences.cjs');
+const { mattingTool } = require('./matting-window.cjs');
+
+const ops = new Set([
+  'state', 'project.open', 'project.new', 'project.sample', 'project.save', 'project.position',
+  'image.import', 'image.identity', 'image.master', 'h3.enqueueNodes', 'h3.recipe', 'h3.details', 'h3.previewPrompt', 'h3.check', 'source.import',
+  'pixels.enqueue', 'pixels.edge_failure', 'sprites.export', 'queue.pause', 'queue.cancel', 'queue.retry', 'queue.history',
+  'native.open', 'native.resume', 'models.select', 'models.download', 'pack.install', 'runtime.select', 'runtime.auto',
+  'bundle.inspect', 'bundle.install', 'h3.prepare', 'setup.cancel', 'setup.sources', 'source.matte_export', 'source.matte_import',
+  'matting.update',
+]);
+
+protocol.registerSchemesAsPrivileged([{scheme: 'studio-asset', privileges: {standard: true, secure: true}},
+  // The matting workshop needs fetch, module workers and WASM from its own origin.
+  {scheme: 'h3tool', privileges: {standard: true, secure: true, supportFetchAPI: true, stream: true}}]);
+app.setName('H3 Character Studio');
+let win, worker, prefs, exitFlow, matting;
+// Only paths this session's exports returned can be shown in the file manager.
+const revealable = new Set();
+let readyToQuit = false;
+let pendingEdits = null;
+let invalidRaw = false;
+let next = 0;
+const pending = new Map();
+const maxRequest = 4 * 1024**2;
+const tooLarge = Symbol('oversized workspace');
+const wireRequest = (id, method, params) => JSON.stringify({id, method, params}) + '\n';
+
+class StudioError extends Error {
+  constructor(key, detail, values) {
+    super(detail ?? key);
+    this.issue = {key, detail, values};
+  }
+}
+
+function launchWorker() {
+  const repo = path.resolve(__dirname, '..');
+  const bundle = path.join(process.resourcesPath, 'studio');
+  const windows = process.platform === 'win32';
+  const executable = app.isPackaged ? path.join(bundle, 'python', windows ? 'python.exe' : 'bin/python3') :
+    process.env.H3_STUDIO_PYTHON || path.join(repo, '.venv', windows ? 'Scripts/python.exe' : 'bin/python');
+  const home = path.join(app.getPath('userData'), 'workshop');
+  mkdirSync(home, {recursive: true});
+  const args = ['-s', '-B', '-u', '-m', 'h3_character_studio.studio.worker', '--owned-process-tree', '--home', home,
+    '--sample', app.isPackaged ? path.join(bundle, 'sample') : path.join(repo, 'examples', 'desktop'),
+    '--presets', app.isPackaged ? path.join(bundle, 'presets') : path.join(repo, 'examples', 'presets')];
+  // Tests (also of the installed binary) supply their own workshop copy and keep the update check local.
+  // Either way the workshop is only used after its SHA-256 matches its manifest.
+  const tool = process.env.H3_STUDIO_MATTING_TOOL || (app.isPackaged ? path.join(bundle, 'matting') : '');
+  if (tool && existsSync(path.join(tool, 'studio-manifest.json'))) args.push('--matting-tool', tool);
+  if (process.env.H3_STUDIO_MATTING_URL) args.push('--matting-url', process.env.H3_STUDIO_MATTING_URL);
+  if (app.isPackaged) args.push('--runtime-pin', path.join(bundle, 'runtime-pin.txt'));
+  else {
+    args.push('--dev-root', repo);
+    if (process.env.H3_STUDIO_DEV_RUNTIME) args.push('--dev-runtime', process.env.H3_STUDIO_DEV_RUNTIME);
+  }
+  const env = {...process.env, PYTHONPATH: app.isPackaged ? path.join(bundle, 'source') : path.join(repo, 'src'),
+    PYTHONUTF8: '1', PYTHONNOUSERSITE: '1', PYTHONIOENCODING: 'utf-8'};
+  for (const key of ['PYTHONHOME', 'PYTHONSTARTUP', 'VIRTUAL_ENV', 'CONDA_PREFIX']) delete env[key];
+  worker = spawn(executable, args, {cwd: home, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: !windows});
+  const log = createWriteStream(path.join(home, 'worker.log'), {flags: 'a'});
+  worker.stderr.pipe(log);
+  log.on('error', () => {});
+  worker.stdin.on('error', offline);
+  worker.on('error', offline);
+  worker.on('exit', () => {
+    // On Linux a fault can kill the worker before its own cleanup. Group
+    // membership is established at spawn, not reconstructed from a PID file.
+    if (process.platform !== 'win32') forceTree();
+    offline();
+  });
+  readline.createInterface({input: worker.stdout}).on('line', line => {
+    try {
+      const msg = JSON.parse(line);
+      const waiter = pending.get(msg.id);
+      if (!waiter) return;
+      pending.delete(msg.id);
+      clearTimeout(waiter.timer);
+      if ('error' in msg) waiter.reject(new StudioError(msg.notice?.key ?? 'error.operation', msg.error, msg.notice?.values));
+      else waiter.resolve(msg.result);
+    } catch (error) {
+      log.write(`Invalid worker response: ${error.name}\n`);
+    }
+  });
+}
+
+function offline() {
+  for (const waiter of pending.values()) {
+    clearTimeout(waiter.timer);
+    waiter.reject(new StudioError('error.offline'));
+  }
+  pending.clear();
+}
+
+function alive() {
+  return worker?.pid && worker.exitCode === null && worker.signalCode === null;
+}
+
+function call(method, params, controlTimeout = 0) {
+  const id = ++next;
+  if (!alive() || !worker.stdin.writable) return Promise.reject(new StudioError('error.offline'));
+  if (exitFlow && !controlTimeout) {
+    return Promise.reject(new StudioError('exit.wait'));
+  }
+  const request = wireRequest(id, method, params);
+  if (Buffer.byteLength(request) > maxRequest) return Promise.reject(new StudioError('error.requestTooLarge'));
+  const timeout = controlTimeout || (/^(models\.|pack\.|bundle\.install$|h3\.prepare$)/.test(method) ? 12 * 60 * 60 * 1000 :
+    method === 'sprites.export' ? 60 * 60 * 1000 : method.startsWith('source.matte_') ? 10 * 60 * 1000 : 1000 * 150);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new StudioError('error.timeout'));
+    }, timeout);
+    pending.set(id, {resolve, reject, timer});
+    worker.stdin.write(request);
+  });
+}
+
+function forceTree() {
+  if (!worker?.pid) return;
+  try {
+    if (process.platform === 'win32') {
+      if (alive()) worker.kill();
+    } else {
+      process.kill(-worker.pid, 'SIGKILL');
+    }
+  } catch (error) {
+    if (error.code !== 'ESRCH') console.error('Studio process group cleanup failed:', error.code);
+  }
+}
+
+function waitForWorker(milliseconds) {
+  if (!alive()) return Promise.resolve(true);
+  return new Promise(resolve => {
+    const exited = () => {clearTimeout(timer); resolve(true);};
+    const timer = setTimeout(() => {worker.off('exit', exited); resolve(!alive());}, milliseconds);
+    worker.once('exit', exited);
+  });
+}
+
+async function stopWorker(unresponsive, confirmed) {
+  matting?.close();
+  if (win && !win.isDestroyed()) win.webContents.send('studio:closing');
+  if (alive()) {
+    if (unresponsive) {
+      forceTree();
+      await waitForWorker(4_000);
+    } else {
+      const exited = waitForWorker(10_000);
+      if (worker.stdin.writable) worker.stdin.end(JSON.stringify({method:'shutdown.commit',confirmed})+'\n');
+      if (!await exited) {
+        forceTree();
+        await waitForWorker(4_000);
+      }
+    }
+  }
+  readyToQuit = true;
+  app.quit();
+}
+
+function requestExit() {
+  if (exitFlow) return;
+  exitFlow = (async () => {
+    if (invalidRaw && win && !win.isDestroyed() && !win.webContents.isCrashed()) {
+      const {response} = await dialog.showMessageBox(win, {
+        type:'warning', title:'H3 Character Studio', message:prefs.text('prompt.exitInvalid'),
+        buttons:[prefs.text('prompt.keepEditing'), prefs.text('edit.discard')], defaultId:0, cancelId:0, noLink:true,
+      });
+      if (response !== 1) return;
+    }
+    if (pendingEdits && win && !win.isDestroyed() && !win.webContents.isCrashed()) {
+      const choice = await confirmEdits();
+      if (choice === 'cancel') return;
+      if (choice === 'save') {
+        if (pendingEdits === tooLarge) {
+          await dialog.showMessageBox(win, {type:'error', message:prefs.text('error.requestTooLarge')});
+          return;
+        }
+        try {
+          await call('project.save', pendingEdits, 10_000);
+          pendingEdits = null;
+          win.webContents.send('studio:saved-on-close');
+        } catch {
+          await dialog.showMessageBox(win, {type:'error', message:prefs.text('error.saveBeforeClose')});
+          return;
+        }
+      }
+    }
+    const activity = await call('shutdown.prepare', {}, 1900).catch(() => ({busy: Boolean(alive()), unresponsive:true}));
+    let confirmed = false;
+    if (activity.busy && win && !win.isDestroyed()) {
+      const lease = setInterval(() => {void call('shutdown.renew', {}, 1500).catch(() => {});}, 2000);
+      let response;
+      try {
+        ({response} = await dialog.showMessageBox(win, {
+          type: 'warning', title: 'H3 Character Studio', message: prefs.text('exit.title'),
+          detail: prefs.text('exit.detail'), buttons: [prefs.text('exit.keep'), prefs.text('exit.stop')],
+          defaultId: 0, cancelId: 0, noLink: true,
+        }));
+      } finally {
+        clearInterval(lease);
+      }
+      if (response !== 1) {
+        await call('shutdown.abort', {}, 1800).catch(() => {});
+        return;
+      }
+      confirmed = true;
+    }
+    await stopWorker(activity.unresponsive,confirmed);
+  })().catch(async error => {
+    console.error('Studio exit failed:', error.name);
+    await call('shutdown.abort', {}, 1800).catch(() => {});
+  }).finally(() => {exitFlow = undefined;});
+}
+
+async function confirmEdits() {
+  const {response} = await dialog.showMessageBox(win, {
+    type:'question', title:'H3 Character Studio', message:prefs.text('edit.unsavedQuestion'),
+    buttons:[prefs.text('edit.save'), prefs.text('edit.discard'), prefs.text('edit.cancel')],
+    defaultId:0, cancelId:2, noLink:true,
+  });
+  return ['save','discard','cancel'][response] ?? 'cancel';
+}
+
+function checkSender(event) {
+  if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) {
+    throw new Error('Invalid Studio window');
+  }
+}
+
+function startApp() {
+  prefs = preferences(path.join(app.getPath('userData'), 'studio-preferences.json'),
+    app.getPreferredSystemLanguages()[0] ?? app.getLocale());
+  nativeTheme.themeSource = prefs.get().theme;
+  launchWorker();
+  protocol.handle('studio-asset', async request => {
+    try {
+      const url = new URL(request.url);
+      if (request.method !== 'GET' || url.pathname !== '/preview' || !['project','preset','sample'].includes(url.host)) return new Response(null, {status: 403});
+      const id = url.searchParams.get('id');
+      const file = url.host === 'project' ? await call('asset.path', {project:id, path:url.searchParams.get('path')}) :
+        url.host === 'sample' ? await call('sample.asset', {name:url.searchParams.get('name')}) :
+        await call('preset.asset', {id, role:url.searchParams.get('role')});
+      return await net.fetch(pathToFileURL(file).href);
+    } catch {
+      return new Response(null, {status: 404});
+    }
+  });
+  ipcMain.handle('studio:read', async (event, method, args) => {
+    checkSender(event);
+    if (!ops.has(method) || !args || typeof args !== 'object') throw new Error('Invalid Studio request');
+    try {
+      if (method === 'runtime.select') {
+        if (app.isPackaged) throw new StudioError('error.runtimeRequired');
+        if (exitFlow) throw new StudioError('exit.wait');
+        let options;
+        if (args.kind === 'folder') options = {title: prefs.text('settings.chooseRuntimeFolder'), properties: ['openDirectory']};
+        else if (args.kind === 'json') options = {properties: ['openFile'], filters: [{name: prefs.text('picker.devRuntime'), extensions: ['json']}]};
+        else throw new StudioError('h3Setup.invalidRuntime');
+        const picked = await dialog.showOpenDialog(win, options);
+        if (picked.canceled || !picked.filePaths[0]) return {ok: true, result: null};
+        args = {path: picked.filePaths[0]};
+      }
+      const result = await call(method, args);
+      if (method === 'sprites.export' && result) {
+        for (const item of [result.folder, result.zip]) if (typeof item === 'string') revealable.add(item);
+      }
+      if (method === 'source.matte_export' && typeof result?.zip === 'string') revealable.add(result.zip);
+      if (method === 'native.open') {
+        const url = new URL(result);
+        const permitted = url.protocol === 'http:' && url.hostname === '127.0.0.1' && !!url.port;
+        if (!permitted || url.username || url.password) throw new Error('Unexpected external URL');
+        if (!exitFlow) await shell.openExternal(url.href);
+        return {ok: true, result: !exitFlow};
+      }
+      return {ok: true, result};
+    } catch (error) {
+      return {ok: false, issue: error.issue ?? {key: 'error.operation', detail: error.message}};
+    }
+  });
+  matting = mattingTool({call, text: key => prefs.text(key), preload: path.join(__dirname, 'matting-preload.cjs')});
+  ipcMain.handle('studio:matting', async (event, args) => {
+    checkSender(event);
+    if (exitFlow) return {ok: false, issue: {key: 'exit.wait'}};
+    if (!args || typeof args.project !== 'string' || typeof args.source !== 'string') throw new Error('Invalid matting request');
+    try {
+      return {ok: true, result: await matting.open({project: args.project, source: args.source, label: args.label})};
+    } catch (error) {
+      return {ok: false, issue: error.issue ?? {key: 'error.operation', detail: error.message}};
+    }
+  });
+  ipcMain.handle('studio:reveal', (event, target) => {
+    checkSender(event);
+    if (typeof target !== 'string' || !revealable.has(target)) return false;
+    shell.showItemInFolder(target);
+    return true;
+  });
+  ipcMain.handle('studio:confirm-edits', async event => {
+    checkSender(event);
+    return exitFlow ? 'cancel' : confirmEdits();
+  });
+  ipcMain.on('studio:pending-edits', (event, draft) => {
+    if (!win || event.senderFrame !== win.webContents.mainFrame || event.sender !== win.webContents) return;
+    if (draft === null) pendingEdits = null;
+    else if (draft && typeof draft === 'object' && typeof draft.project === 'string') {
+      pendingEdits = Buffer.byteLength(wireRequest(Number.MAX_SAFE_INTEGER, 'project.save', draft)) > maxRequest ? tooLarge : draft;
+    }
+  });
+  ipcMain.on('studio:invalid-raw', (event, value) => {
+    if (!win || event.senderFrame !== win.webContents.mainFrame || event.sender !== win.webContents) return;
+    if (typeof value === 'boolean') invalidRaw = value;
+  });
+  ipcMain.handle('studio:preferences', (event, change) => {
+    checkSender(event);
+    if (!change) return prefs.get();
+    const current = prefs.set(change);
+    nativeTheme.themeSource = current.theme;
+    win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#09090b' : '#fafafa');
+    return current;
+  });
+  ipcMain.handle('studio:choose', async (event, kind) => {
+    checkSender(event);
+    if (exitFlow) return [];
+    const options = {
+      folder: {properties: ['openDirectory', 'createDirectory']},
+      png: {properties: ['openFile'], filters: [{name: prefs.text('picker.png'), extensions: ['png']}]},
+      frames: {properties: ['openFile', 'multiSelections'], filters: [{name: prefs.text('picker.frames'), extensions: ['png']}]},
+      graph: {properties: ['openFile'], filters: [{name: prefs.text('picker.graph'), extensions: ['json']}]},
+      runtime: {properties: ['openFile'], filters: [{name: prefs.text('picker.runtime'), extensions: ['json']}]},
+      bundle: {properties: ['openFile'], filters: [{name: prefs.text('picker.bundle'), extensions: ['json']}]},
+      matte: {properties: ['openFile'], filters: [{name: prefs.text('picker.matte'), extensions: ['zip']}]},
+    }[kind];
+    if (!options || !Object.hasOwn(options, 'properties')) throw new Error('Unknown picker');
+    const picked = await dialog.showOpenDialog(win, options);
+    return picked.canceled ? [] : picked.filePaths;
+  });
+  win = new BrowserWindow({width: 1470, height: 960, minWidth: 1040, minHeight: 720,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#09090b' : '#fafafa', show: false,
+    icon: path.join(__dirname, 'branding', 'icons', '256x256.png'), title: 'H3 Character Studio', autoHideMenuBar: true,
+    webPreferences: {preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true,
+      nodeIntegration: false, webSecurity: true}});
+  win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
+  win.webContents.on('will-navigate', event => event.preventDefault());
+  win.on('close', event => {
+    if (readyToQuit) return;
+    event.preventDefault();
+    requestExit();
+  });
+  win.on('closed', () => {win = undefined;});
+  win.once('ready-to-show', () => win?.show());
+  win.loadFile(path.join(__dirname, 'dist', 'index.html'));
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.whenReady().then(startApp).catch(error => {console.error(error); app.quit();});
+  app.on('window-all-closed', () => app.quit());
+  app.on('before-quit', event => {
+    if (readyToQuit || !worker) return;
+    event.preventDefault();
+    requestExit();
+  });
+  app.on('second-instance', () => {if (win) {win.restore(); win.focus();}});
+}

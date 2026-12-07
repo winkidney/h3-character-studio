@@ -1,0 +1,174 @@
+"""The matting workshop, versioned and updated apart from Studio (ADR 0007).
+
+The website publishes ``studio-manifest.json`` beside ``matting-web-<version>.zip``.
+Studio keeps verified copies under ``<home>/tools/matting/<version>/`` and opens the
+newest one whose protocol it speaks. Copies come from the website, the copy shipped
+with the app, or an offline bundle's ``matting/`` folder.
+"""
+import hashlib
+import io
+import json
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+import zipfile
+
+from .messages import Notice
+
+MANIFEST_URL = "https://slassgear.com/apps/matting/studio-manifest.json"
+SCHEMA = "h3studio.matting-tool"
+PROTOCOL = "h3studio.matting/1"
+MAX_MANIFEST = 64 * 1024
+MAX_ZIP = 64 * 1024**2
+MAX_UNPACKED = 256 * 1024**2
+MAX_FILES = 2000
+RECHECK = 6 * 3600
+VERSION = re.compile(r"^(\d{1,4})\.(\d{1,4})\.(\d{1,6})$")
+ZIP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.zip$")
+
+
+def version_key(version):
+    match = VERSION.match(version or "")
+    if not match:
+        raise ValueError(f"Invalid tool version: {version!r}")
+    return tuple(int(part) for part in match.groups())
+
+
+def validate(manifest):
+    """Return the manifest if Studio can use it; raise Notice otherwise."""
+    try:
+        ok = (isinstance(manifest, dict) and manifest.get("schema") == SCHEMA and manifest.get("schema_version") == 1
+              and isinstance(manifest.get("name"), str) and 0 < len(manifest["name"]) <= 80
+              and ZIP_NAME.match(str(manifest.get("zip", ""))) and type(manifest.get("size")) is int
+              and 0 < manifest["size"] <= MAX_ZIP and re.fullmatch(r"[0-9a-f]{64}", str(manifest.get("sha256", "")))
+              and manifest.get("entry", "index.html") == "index.html")
+        version_key(manifest.get("version"))
+    except ValueError:
+        ok = False
+    if not ok:
+        raise Notice("matting.badManifest", "The matting workshop manifest is not valid")
+    if manifest.get("protocol") != PROTOCOL:
+        raise Notice("matting.protocol", f"This workshop speaks {manifest.get('protocol')}; update Studio to use it",
+                     {"protocol": str(manifest.get("protocol"))[:40]})
+    return manifest
+
+
+def unpack(data, target):
+    """Extract a verified ZIP without trusting any member path."""
+    with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+        members = [m for m in bundle.infolist() if not m.is_dir()]
+        if len(members) > MAX_FILES or sum(m.file_size for m in members) > MAX_UNPACKED:
+            raise Notice("matting.badManifest", "The matting workshop package is too large")
+        for member in members:
+            pure = PurePosixPath(member.filename)
+            if pure.is_absolute() or not pure.parts or any(p in ("", ".", "..") for p in pure.parts) or "\\" in member.filename:
+                raise Notice("matting.badManifest", f"Unsafe path in the workshop package: {member.filename}")
+            out = target.joinpath(*pure.parts)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with bundle.open(member) as src, open(out, "xb") as dst:
+                shutil.copyfileobj(src, dst)
+    if not (target / "index.html").is_file():
+        raise Notice("matting.badManifest", "The workshop package has no index.html")
+
+
+class MattingTool:
+    def __init__(self, home, bundled=None, *, url=MANIFEST_URL, opener=urllib.request.urlopen):
+        self.root = Path(home) / "tools" / "matting"
+        self.bundled = Path(bundled) if bundled else None
+        self.url, self.opener = url, opener
+        self.checked = None
+
+    def installed(self):
+        rows = []
+        if not self.root.is_dir():
+            return rows
+        for folder in self.root.iterdir():
+            try:
+                manifest = json.loads((folder / "tool.json").read_text(encoding="utf-8"))
+                validate(manifest)
+            except (OSError, ValueError):
+                continue  # half-written or foreign folders are ignored, never opened
+            if folder.name == manifest["version"] and (folder / "index.html").is_file():
+                rows.append(dict(manifest, path=str(folder)))
+        return sorted(rows, key=lambda row: version_key(row["version"]), reverse=True)
+
+    def current(self):
+        rows = self.installed()
+        if not rows and self.bundled:
+            try:
+                self.install_from(self.bundled, origin="bundled")
+            except (OSError, ValueError):
+                pass
+            rows = self.installed()
+        return rows[0] if rows else None
+
+    def status(self):
+        tool = self.current()
+        info = dict(version=tool and tool["version"], origin=tool and tool.get("origin"), url=self.url)
+        if self.checked:
+            info.update(checked_at=self.checked["at"], latest=self.checked.get("latest"), error=self.checked.get("error"))
+        return info
+
+    def install(self, manifest, data, origin):
+        validate(manifest)
+        if len(data) != manifest["size"] or hashlib.sha256(data).hexdigest() != manifest["sha256"]:
+            raise Notice("matting.checksum", "The downloaded workshop does not match its manifest")
+        target = self.root / manifest["version"]
+        if target.is_dir() and (target / "tool.json").is_file():
+            return target
+        self.root.mkdir(parents=True, exist_ok=True)
+        staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=self.root))
+        try:
+            unpack(data, staging)
+            # tool.json last: a folder without it is never treated as installed.
+            (staging / "tool.json").write_text(json.dumps(dict(manifest, origin=origin, installed_at=int(time.time())),
+                                                          indent=2, ensure_ascii=False), encoding="utf-8")
+            if target.exists():
+                shutil.rmtree(target)
+            staging.rename(target)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+        return target
+
+    def install_from(self, folder, origin="bundle"):
+        """Install from a folder holding studio-manifest.json and its ZIP (app resources or offline bundle)."""
+        folder = Path(folder)
+        manifest = validate(json.loads((folder / "studio-manifest.json").read_text(encoding="utf-8")))
+        current = self.installed()
+        if current and version_key(current[0]["version"]) >= version_key(manifest["version"]):
+            return Path(current[0]["path"])
+        return self.install(manifest, (folder / manifest["zip"]).read_bytes(), origin)
+
+    def read(self, url, limit):
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.scheme != "https" or parsed.username or parsed.password:
+            raise Notice("matting.badManifest", "The workshop must be downloaded over HTTPS")
+        # A generic client name: no user or project details leave the machine.
+        request = urllib.request.Request(url, headers={"User-Agent": "H3CharacterStudio"})
+        with self.opener(request, timeout=20) as response:
+            data = response.read(limit + 1)
+        if len(data) > limit:
+            raise Notice("matting.badManifest", "The workshop download is larger than allowed")
+        return data
+
+    def update(self, *, max_age=None):
+        """Fetch the website manifest and install a newer workshop. Returns status()."""
+        if max_age is not None and self.checked and time.time() - self.checked["at"] < max_age:
+            return self.status()
+        try:
+            manifest = validate(json.loads(self.read(self.url, MAX_MANIFEST)))
+            current = self.current()
+            if not current or version_key(manifest["version"]) > version_key(current["version"]):
+                self.install(manifest, self.read(urllib.parse.urljoin(self.url, manifest["zip"]), manifest["size"]), "online")
+            self.checked = dict(at=time.time(), latest=manifest["version"])
+        except Notice as error:
+            self.checked = dict(at=time.time(), error=error.key)
+            raise
+        except (OSError, ValueError) as error:
+            self.checked = dict(at=time.time(), error="matting.offline")
+            raise Notice("matting.offline", f"Could not reach the workshop update site: {error}") from error
+        return self.status()

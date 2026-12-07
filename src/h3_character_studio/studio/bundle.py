@@ -1,0 +1,151 @@
+"""Offline bundle: one JSON file next to runtime parts and unpacked model weights.
+
+The bundle file itself is not trusted. Every component is checked against data this
+Studio build already pins: the runtime manifest SHA-256 and the model lock.
+"""
+from pathlib import Path
+import re
+
+from .. import setup
+from . import install
+from .messages import Notice
+
+SCHEMA = "h3-offline-bundle"
+MAX_BYTES = 256 * 1024
+
+
+def bundle_name():
+    return f"h3-offline-{install.RELEASE}-{install.platform_id()}"
+
+
+def model_entry(row):
+    """Bundles use the same folder layout as a model folder, so 'use in place' can select it."""
+    return "models/" + setup.model_path(Path(""), row).as_posix()
+
+
+class Bundle:
+    def __init__(self, path):
+        path = Path(path).expanduser()
+        if not path.is_file() or path.stat().st_size > MAX_BYTES:
+            raise Notice("bundle.invalid", "Choose the h3-offline-….json file from an offline bundle")
+        self.path = path.resolve(strict=True)
+        self.folder = self.path.parent
+        try:
+            info = install.read_json(self.path)
+        except (OSError, ValueError) as error:
+            raise Notice("bundle.invalid", f"Offline bundle file is not valid JSON: {error}") from error
+        if not isinstance(info, dict) or info.get("schema") != SCHEMA or info.get("schema_version") != 1:
+            raise Notice("bundle.invalid", "This file is not an H3 Studio offline bundle")
+        self.info = info
+        self.runtime = self.parse_runtime(info.get("runtime"))
+        self.models = self.parse_models(info.get("models") or [])
+        if not self.runtime and not self.models:
+            raise Notice("bundle.empty", "The offline bundle contains neither a runtime nor model weights")
+
+    def parse_runtime(self, value):
+        if value is None:
+            return None
+        name = value.get("manifest") if isinstance(value, dict) else None
+        if not isinstance(name, str) or not re.fullmatch(r"h3-runtime-[A-Za-z0-9._-]+\.json", name):
+            raise Notice("bundle.invalid", "The bundle's runtime entry is invalid")
+        return self.folder / name
+
+    def parse_models(self, rows):
+        if not isinstance(rows, list):
+            raise Notice("bundle.invalid", "The bundle's model list is invalid")
+        locked = {row["id"]: row for row in setup.models()}
+        result = {}
+        for row in rows:
+            ident = row.get("id") if isinstance(row, dict) else None
+            lock = locked.get(ident)
+            if not lock or ident in result:
+                raise Notice("bundle.invalid", f"Unknown or repeated model in bundle: {ident}")
+            # Size, hash and layout must equal this build's lock; a bundle cannot introduce other weights.
+            if row.get("size") != lock["size"] or row.get("sha256") != lock["sha256"] or row.get("path") != model_entry(lock):
+                raise Notice("bundle.modelMismatch", f"Bundle model does not match this Studio build: {ident}")
+            result[ident] = dict(lock, source=self.folder / row["path"])
+        return result
+
+    def runtime_status(self, pack):
+        if not self.runtime:
+            return dict(included=False)
+        status = dict(included=True, installed=pack.ready(), size=0, issue=None, skipped=False)
+        if status["installed"]:
+            return status
+        if not pack.manifest_sha256:
+            # Source checkouts use a local runtime and never install a pinned release pack.
+            status["skipped"] = True
+            return status
+        try:
+            _, parts = pack.manifest(self.runtime)
+            status["size"] = sum(row["size"] for row in parts)
+            for row in parts:
+                part = self.folder / row["name"]
+                if not part.is_file() or part.stat().st_size != row["size"]:
+                    status["issue"] = {"key": "bundle.partMissing", "values": {"file": row["name"]}}
+                    break
+        except (OSError, ValueError) as error:
+            status["issue"] = {"key": "bundle.runtimeMismatch", "detail": str(error)[:400]}
+        return status
+
+    def inspect(self, models, pack):
+        summary = models.inspect()
+        current = {row["id"]: row for row in summary["files"]}
+        rows, copy_bytes = [], 0
+        for lock in setup.models():
+            entry = self.models.get(lock["id"])
+            row = dict(id=lock["id"], size=lock["size"], included=bool(entry), present=current[lock["id"]]["status"] == "found")
+            if entry:
+                try:
+                    ok = entry["source"].is_file() and entry["source"].stat().st_size == lock["size"]
+                except OSError:
+                    ok = False
+                row["issue"] = None if ok else {"key": "bundle.fileMissing", "values": {"file": entry["source"].name}}
+                if not row["present"]:
+                    copy_bytes += lock["size"]
+            rows.append(row)
+        runtime = self.runtime_status(pack)
+        complete = len(self.models) == len(rows)
+        return dict(path=str(self.path), name=self.path.name, release=self.info.get("release"),
+                    runtime=runtime, models=rows, target_root=summary["root"], free_bytes=summary["free_bytes"],
+                    copy_bytes=copy_bytes, can_reference=complete,
+                    ready=not runtime.get("issue") and not any(row.get("issue") for row in rows))
+
+    def install(self, models, pack, progress, *, mode="copy", cancelled=lambda: False):
+        if mode not in ("copy", "reference"):
+            raise ValueError("Unknown bundle import mode")
+        report = self.inspect(models, pack)
+        if not report["ready"]:
+            issue = report["runtime"].get("issue") or next(row["issue"] for row in report["models"] if row.get("issue"))
+            raise Notice(issue["key"], issue.get("detail") or "The offline bundle is incomplete", issue.get("values"))
+        if mode == "reference" and not report["can_reference"]:
+            raise Notice("bundle.referenceIncomplete", "Use in place needs all model weights inside the bundle")
+        runtime_step = bool(self.runtime and not report["runtime"]["installed"] and not report["runtime"]["skipped"])
+        steps = int(bool(self.models)) + int(runtime_step)
+        step = 0
+        if self.models:
+            step += 1
+            if mode == "reference":
+                # Hash in place once: transfer damage is likely, and later checks only look at paths.
+                total = sum(row["size"] for row in self.models.values())
+                meter = install.Meter(progress, "progress.verifyBundle", total, step=step, steps=steps)
+                for entry in self.models.values():
+                    meter.stage("progress.verifyBundle", file=entry["source"].name)
+                    install.hash_verified(entry["source"], entry["size"], entry["sha256"], meter, cancelled=cancelled)
+                models.select(self.folder / "models")
+            else:
+                if report["free_bytes"] is not None and report["free_bytes"] < report["copy_bytes"] + 64 * 1024**2:
+                    raise Notice("setup.noSpace", "Not enough free space in the model folder for these weights")
+                root = Path(report["target_root"])
+                meter = install.Meter(progress, "progress.copyBundle", report["copy_bytes"], step=step, steps=steps)
+                for row in report["models"]:
+                    entry = self.models.get(row["id"])
+                    if not entry or row["present"]:
+                        continue  # Existing weights stay untouched.
+                    meter.stage("progress.copyBundle", file=entry["source"].name)
+                    install.copy_verified(entry["source"], setup.model_path(root, entry), entry["size"], entry["sha256"],
+                                          meter, cancelled=cancelled)
+        if runtime_step:
+            step += 1
+            pack.install(self.runtime, progress, cancelled=cancelled, step=step, steps=steps)
+        return dict(models=models.inspect(), runtime=pack.ready())

@@ -17,14 +17,17 @@ class H3CharacterReference:
         return {"required": {"images": ("IMAGE",), "mask": ("MASK",),
             "background": ("STRING", {"default": "#ff00ff"}),
             "width": ("INT", {"default": 768, "min": 256, "max": 2048, "step": 32}),
-            "height": ("INT", {"default": 768, "min": 256, "max": 2048, "step": 32})}}
+            "height": ("INT", {"default": 768, "min": 256, "max": 2048, "step": 32})},
+            "optional": {"allow_upscale": ("BOOLEAN", {"default": True})}}
 
-    def prepare(self, images, mask, background, width, height):
+    def prepare(self, images, mask, background, width, height, allow_upscale=True):
         import torch
         image = Image.fromarray(np.rint(images[0].detach().cpu().numpy() * 255).clip(0, 255).astype(np.uint8))
         alpha = Image.fromarray(np.rint((1 - mask[0].detach().cpu().numpy()).clip(0, 1) * 255).astype(np.uint8))
         image.putalpha(alpha.resize(image.size, Image.Resampling.NEAREST))
         scale = min(width / image.width, height / image.height)
+        if not allow_upscale:
+            scale = min(scale, 1.0)
         image = image.resize((round(image.width * scale), round(image.height * scale)), Image.Resampling.NEAREST)
         result = Image.new("RGBA", (width, height), (*core.rgb(background), 255))
         result.alpha_composite(image, ((width - image.width) // 2, (height - image.height) // 2))

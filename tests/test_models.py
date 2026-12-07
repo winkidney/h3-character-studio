@@ -20,7 +20,7 @@ class SharedModelsTests(unittest.TestCase):
                        sha256=hashlib.sha256(content).hexdigest())
             with patch.object(setup, "models", return_value=[row]), \
                     patch.object(setup.urllib.request, "urlopen") as download:
-                self.assertEqual(setup.download_models(root), {"toonout": str(target)})
+                self.assertEqual(setup.download_models(root), {"toonout": str(target.resolve())})
                 download.assert_not_called()
                 target.write_bytes(b"different model bytes!")
                 with self.assertRaisesRegex(ValueError, "Existing model changed"):

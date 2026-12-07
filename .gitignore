@@ -10,3 +10,10 @@ output/
 runs/
 models/
 *.part
+desktop/node_modules/
+desktop/dist/
+desktop/release/
+desktop/resources/
+desktop/test-results/
+desktop/playwright-report/
+desktop/h3-pack-*/

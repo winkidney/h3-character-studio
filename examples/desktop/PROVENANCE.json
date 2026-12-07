@@ -1,0 +1,1396 @@
+{
+  "schema_version": 1,
+  "sample": "deepseek-whale-girl-v3",
+  "workflow": {
+    "comfy": "a8686f2b33fc540f137df50c0f0719953830a5e7",
+    "toonout_node": "5443a2aa16cfbd98bb2f7dcc8bdcb70439e08529"
+  },
+  "master_preparation": {
+    "canvas": [
+      128,
+      128
+    ],
+    "floor": 120,
+    "pivot": [
+      64,
+      120
+    ],
+    "turnaround_sha256": "3769106ec0735094d3d0f9eb19cc877387558d2e9fef43778fe1b47cd36fed32"
+  },
+  "masters": {
+    "S": {
+      "archivePath": "art/source/whale-girl-20261021/pixel-redesign/motions/walk-south-v5/master-native128.png",
+      "sha256": "b448269887feb530d11d0e4478897a622eeac2f4cf7979d87c11d7e37c167190",
+      "sourceSize": [
+        128,
+        128
+      ],
+      "method": "byte-identical reference",
+      "archive_label": "south",
+      "file": "masters/S.png"
+    },
+    "N": {
+      "archivePath": "art/source/whale-girl-20261021/pixel-redesign/north-native-v1.png",
+      "sha256": "3150a85b690efb4e21d9adf11476287638f8e9ed466da055d25bdb2b685ae686",
+      "sourceSize": [
+        128,
+        128
+      ],
+      "method": "byte-identical reference",
+      "archive_label": "north",
+      "file": "masters/N.png"
+    },
+    "NE": {
+      "method": "independent ImageGen turnaround quadrant; hard alpha then nearest-neighbor",
+      "sheet_crop_xyxy": [
+        124,
+        671,
+        452,
+        1177
+      ],
+      "threshold": 192,
+      "native_draw_xy": [
+        16,
+        8
+      ],
+      "sha256": "29f87880a3600acc3424e89ae6bbfab9e970d3dab93d8b03a85b2473aa0a7b21",
+      "file": "masters/NE.png"
+    },
+    "E": {
+      "method": "independent ImageGen turnaround quadrant; hard alpha then nearest-neighbor",
+      "sheet_crop_xyxy": [
+        147,
+        52,
+        448,
+        543
+      ],
+      "threshold": 192,
+      "native_draw_xy": [
+        16,
+        8
+      ],
+      "sha256": "79d031c7afa59ef5c9a0bb755281482b2ce6c182dd9193ce00647c8f317374c1",
+      "file": "masters/E.png"
+    },
+    "SE": {
+      "archivePath": "art/source/whale-girl-20261021/pixel-redesign/east-native-v5.png",
+      "sha256": "67495749e83d6c2a19247879b26ef8a5ee46aa78abfefb15db906308644d826a",
+      "sourceSize": [
+        128,
+        128
+      ],
+      "method": "byte-identical reference",
+      "archive_label": "east",
+      "file": "masters/SE.png"
+    },
+    "SW": {
+      "archivePath": "art/source/whale-girl-20261021/pixel-redesign/west-native-v5.png",
+      "sha256": "e9c84d1bc5df00b6dd1b9d15b90f3d4de5a9e0d5b88c4235a469937ac1bf743e",
+      "sourceSize": [
+        128,
+        128
+      ],
+      "method": "byte-identical reference",
+      "archive_label": "west",
+      "file": "masters/SW.png"
+    },
+    "W": {
+      "method": "independent ImageGen turnaround quadrant; hard alpha then nearest-neighbor",
+      "sheet_crop_xyxy": [
+        805,
+        52,
+        1105,
+        543
+      ],
+      "threshold": 192,
+      "native_draw_xy": [
+        44,
+        8
+      ],
+      "sha256": "22150954e3e23712360dde5327e0359b5c575814b5b07d8003e32491ffbee6cd",
+      "file": "masters/W.png"
+    },
+    "NW": {
+      "method": "independent ImageGen turnaround quadrant; hard alpha then nearest-neighbor",
+      "sheet_crop_xyxy": [
+        794,
+        674,
+        1128,
+        1178
+      ],
+      "threshold": 192,
+      "native_draw_xy": [
+        40,
+        8
+      ],
+      "sha256": "33b73f829f17496523208de07cf1dbd12217f9d4939e9fb95b1f42a14f493d49",
+      "file": "masters/NW.png"
+    }
+  },
+  "pose_notes": {
+    "N:left-contact": {
+      "file": "N-left-contact-1254.png",
+      "sha256": "c36453fe92bd8e84b9742499e95afcc3a45eb1d5359b9e377cb472e1aaa8e1f8",
+      "source": "N-reference-1254.png",
+      "resolution": [
+        1254,
+        1254
+      ],
+      "arm_gain": 1.0,
+      "leg_gain": 1.0,
+      "rear_cuff_restricted": true
+    },
+    "N:left-passing": {
+      "file": "N-left-passing-1254.png",
+      "sha256": "49da69ba488301547eaa4d66ca514b09d66674d9420c272636f181739282031d",
+      "source": "N-reference-1254.png",
+      "resolution": [
+        1254,
+        1254
+      ],
+      "arm_gain": 1.0,
+      "leg_gain": 1.0,
+      "rear_cuff_restricted": true
+    },
+    "N:right-contact": {
+      "file": "N-right-contact-1254.png",
+      "sha256": "5d6f891189df5967b5657aa357803734c070d869246469455471abe021a6dee2",
+      "source": "N-reference-1254.png",
+      "resolution": [
+        1254,
+        1254
+      ],
+      "arm_gain": 1.0,
+      "leg_gain": 1.0,
+      "rear_cuff_restricted": true
+    },
+    "N:right-passing": {
+      "file": "N-right-passing-1254.png",
+      "sha256": "1c6b1a54e29819599f24920e985ae4b65941012d369f4fd4570272250b4b19dd",
+      "source": "N-reference-1254.png",
+      "resolution": [
+        1254,
+        1254
+      ],
+      "arm_gain": 1.0,
+      "leg_gain": 1.0,
+      "rear_cuff_restricted": true
+    },
+    "S:left-contact": {
+      "file": "S-left-contact-1254.png",
+      "sha256": "783720f944ed5c14c808a43d9e78afbad371e7b834b942b31733ff481cc023fe",
+      "source": "S-reference-1254.png",
+      "resolution": [
+        1254,
+        1254
+      ],
+      "arm_gain": 1.0,
+      "leg_gain": 1.0,
+      "rear_cuff_restricted": false
+    },
+    "S:left-passing": {
+      "file": "S-left-passing-1254.png",
+      "sha256": "c8659a92d212ba17b4a63626c61366bfc0c56fbf37b9ca95b11160b75a04a6a4",
+      "source": "S-reference-1254.png",
+      "resolution": [
+        1254,
+        1254
+      ],
+      "arm_gain": 1.0,
+      "leg_gain": 1.0,
+      "rear_cuff_restricted": false
+    },
+    "S:right-contact": {
+      "file": "S-right-contact-1254.png",
+      "sha256": "39ba5ff2c82dcd85824eddb4927598ce4f8d40cd797b886593764cd43eeb3441",
+      "source": "S-reference-1254.png",
+      "resolution": [
+        1254,
+        1254
+      ],
+      "arm_gain": 1.0,
+      "leg_gain": 1.0,
+      "rear_cuff_restricted": false
+    },
+    "S:right-passing": {
+      "file": "S-right-passing-1254.png",
+      "sha256": "83982224dd059a6ad7448932efc9010d5eeb1fc67a5c50a32763845b8cb17afb",
+      "source": "S-reference-1254.png",
+      "resolution": [
+        1254,
+        1254
+      ],
+      "arm_gain": 1.0,
+      "leg_gain": 1.0,
+      "rear_cuff_restricted": false
+    }
+  },
+  "clips": {
+    "walk-S": {
+      "direction": "S",
+      "batch": "original-v9",
+      "h3_job": "r-68a12e21330d48ae848fb56ecfe6cbfc",
+      "matte_job": "r-4325569ca426429d9cda5713042630ca",
+      "runtime_manifest_sha256": "5f143ae3d5cb5217835a572e8e00b4cd0cdaeaeded30112cab32b4c23a9c4382",
+      "prompt_id": "c70eff94-c88c-4017-aaaa-d3e6ece3f1a5",
+      "effective_prompt_sha256": "ea796a9a80cb74526efe132fd364184f36ddb0d5798f29cefe765f5c9f760884",
+      "api_graph_sha256": "053b669550e85e721520e56561cd37d29f559e2329ec3477f84dbf1511e7031a",
+      "source_frame_range": [
+        0,
+        22
+      ],
+      "raw_frame_sha256": [
+        "6e65618fb379ce045b1548c8d4a2d5b940a1d5952a7bf8d1e667dde1ea091f50",
+        "1aeeb2d24c7fcf89b587b2e5b63778fa5246b41a3e03ddf5ea6056e85a0ad9e7",
+        "9c2ffad7700495e33f293ffd628de69f071c2d197d592b7d6afd1f3583e1ddf2",
+        "e4aa5798eea44c4b9a20914002cd1ed220b01d9fa9b9d465260806ffa8de5d49",
+        "6f4712cfd65e76abcc6e7115c5ecf91363a3bdecd5f37e72ab779a2191cc1d47",
+        "ad7fc64b583159daa6929b70c930a147bc1a4d55684f245450b21161940da8b3",
+        "eac675d39e2a2a53d21c4de477241fa07d12c77bd8ba7d3db17ca4083988869c",
+        "fdb014cf47f5a847916c3984119764015d5e9718ad3dc5726e49a7a5f2a7cb75",
+        "584ef6b418397905e4553a2a0b6b889dd953c509bdab36bfba096a399cfd9a55",
+        "8d42cdd3a419e7a4b8193a307df089653459e8507d23b1ee163300767f98b8d8",
+        "3a93be128a5c4aec1317a29a8b94f094760bc407d0d1ea380957e8eb15bb89f1",
+        "87059e6f19373df63dea958dbafcd93840711f3b078ff5f95735a84526f7b004",
+        "508d85693a0f3d8f32eb3343026c62620c473f704001a2462ca2d660d3db33e8",
+        "de33cc51e865f4c1fd164d6abbebd4758040c589d67f98d365ec49e5b0cf66b9",
+        "bd7941e25ca0fde6b3d5badeacac8d99185aa1aa460509c0306b0b9764878c7c",
+        "473b261556c62a9d7e6baa56b209eecd7dbbd7e7dfc66cd23b5a7046279d4c90",
+        "c7d9d7992b88b897d2510ce6c9ad0c82ed595fdba22cc1aca738e4127fa4ca94",
+        "577e09962a4a4c1cd6bf566cd91fecb744ce99ce4b45f26ad6747adac3bea420",
+        "4d41b24f9a389dc3be49c12c1db2b5fa4db6d6c48c1eccb40850489aea95c84a",
+        "ad785a86e62bca6b04b10f3e60c69bfbb45ed890b22dfb141c9bad21debcfb86",
+        "52f3f28b73a3978d47b1d47c427a491666bda8e8fdb330f5d261dd2f9a8b9b48",
+        "1b6eb42696215b4f5306701a8d2c82ce2f4c5082e7bd7d40d7fec05a925fe6c8"
+      ],
+      "review": {
+        "identity": "Direct front view, two fin ears, original whale apron and white headband stay identifiable.",
+        "phases": [
+          {
+            "source_frame": 4,
+            "observation": "right foot contacts with the opposite wrist closer to camera and lower on its own side"
+          },
+          {
+            "source_frame": 6,
+            "observation": "torso loads over the right shoe and the fore/aft weight shift stays below the waist"
+          },
+          {
+            "source_frame": 9,
+            "observation": "body rises over the right stance and the opposite shoe passes on its own rail"
+          },
+          {
+            "source_frame": 14,
+            "observation": "left foot contacts with the opposite wrist closer to camera and lower on its own side"
+          },
+          {
+            "source_frame": 19,
+            "observation": "body rises over left support and hands return around the passing pose"
+          }
+        ],
+        "depth_walk_checks": {
+          "right": {
+            "load": 6,
+            "passing": 9,
+            "wrist_range": [
+              4,
+              7
+            ]
+          },
+          "left": {
+            "load": 16,
+            "passing": 19,
+            "wrist_range": [
+              14,
+              17
+            ]
+          }
+        },
+        "side_calibration": {
+          "E": {
+            "contact_source_frames": [
+              11,
+              27
+            ],
+            "near_wrist_x": [
+              49.7,
+              75.7
+            ]
+          },
+          "W": {
+            "contact_source_frames": [
+              6,
+              16
+            ],
+            "near_wrist_x": [
+              75.5,
+              45.8
+            ]
+          }
+        },
+        "output_policy": "complete 22 frames at 24 fps; ToonOut, alpha and fixed resize/export only"
+      },
+      "observed_source_size": [
+        512,
+        512
+      ],
+      "period_ms": 917,
+      "preserve_take": true,
+      "generation_reference_sha256": "c8659a92d212ba17b4a63626c61366bfc0c56fbf37b9ca95b11160b75a04a6a4"
+    },
+    "walk-N": {
+      "direction": "N",
+      "batch": "original-v10",
+      "h3_job": "r-b05dedbd9ff145f7b1533e68f7bce7c4",
+      "matte_job": "r-66b00b8d1fa44051af22e9010cb94892",
+      "runtime_manifest_sha256": "5f143ae3d5cb5217835a572e8e00b4cd0cdaeaeded30112cab32b4c23a9c4382",
+      "prompt_id": "02ec1daa-0f9f-461d-ac7d-442836f1f736",
+      "effective_prompt_sha256": "257b167409564d8a50d1126ffbfad373913e1f9c74b9d5b87e951d18b3416026",
+      "api_graph_sha256": "2a7b15222627d4f76af14ac1e8c68f8ea9b35e8a19df652c19b415afebe4f603",
+      "source_frame_range": [
+        0,
+        22
+      ],
+      "raw_frame_sha256": [
+        "dc6a6d7b5bc4c7c13569779b37ca1ef18607df7450cacc52bfb5b6f3565fc447",
+        "c2821d13a81d0239bd6bc35c5fc5390e83355e844d01d31138ac70e7d3703e4f",
+        "aeb9a61da0f8a4687bd447e2191815971ef246d160d66b647b373b49ddfd1d12",
+        "8239043a068c49c46b40c8ffc2afe214200487e4a9be2c4aac72858dd2402d62",
+        "4117c81ef8d69ed8002df2c684498a5613a8e38b2637d000038e90294b234fb1",
+        "c26941690f633b08f42d037ab7227c1f4c9a55dbb7d93b5b7e1be8662cf78ff1",
+        "0f0eb5673ff12bc8b7e70d61c597b7b8658a539d1bf70aedf5d492e2e6c6f3eb",
+        "007bf7fcd5a8553b34c6124c7ab562b1c5da7667f10f78932693d29815a3dfe2",
+        "c56fe9ffccabd83aeba39098c28a70691943e5caf82bbc2da89880eee2ec8630",
+        "f540998588e223ef10778ac8cf3a827e8d344e39e94acdc95825b7bbea521434",
+        "f532676e8c25aa7f3edf9ba09d043e8ed959f2f76580d14399862c36d1e8a5d2",
+        "5cfccbc583ef85c13a90ed48ab945020705b72633a58db83f183a1cf1b46c434",
+        "a80d24bc35d276426ebd54a108251f09fbf5c7d5051d20d13801412fe33c4638",
+        "d38d2f4f720385f1d07514de2f80f172b266ae434c5ba5dbd6961dc69efbe0c0",
+        "db250b6d66c07401c0bd3dd7709f1bea767b2d222f23fe67021f2d6cf9636322",
+        "f9a5a43c6569d53e407ce37cf61dc471e27e180f3e9e3dd22b0b2050911db693",
+        "4cca691952b16d2a1e1c50205fc2cf251abdaffc6bfcc098227b4ae2462b5a18",
+        "e2577e3fe3fea2ca6258ca2ab769a930b1b3fa2b63cfc11d85ab89c590b731a1",
+        "0d43a099f8c20bea2dda9f0106280b83a9310188d0e299fb844fa6df09b9b6c6",
+        "6ade61a20555c2311744f011a0961f678cfa3d9f78ded1293bfdd3524c7a1d28",
+        "7067be45cecf2f3944b89548b7ded364e8461c2f156264ac1520d8ee69afcc2d",
+        "3183a67ba0560687a629b19ee0079f4a6d0e2b14f6a7b245a7f284da9cff3b39"
+      ],
+      "review": {
+        "identity": "Direct rear view throughout, white back bow, curled ahoge and a single tail on the same side.",
+        "phases": [
+          {
+            "source_frame": 4,
+            "observation": "right foot reaches away with the left cuff higher and further away, while the right cuff trails nearer"
+          },
+          {
+            "source_frame": 9,
+            "observation": "body rises above the right support; both cuffs pass through neutral"
+          },
+          {
+            "source_frame": 14,
+            "observation": "left foot reaches away with the right cuff higher and further away"
+          },
+          {
+            "source_frame": 19,
+            "observation": "body rises above left support and returns to the continuous passing pose"
+          }
+        ],
+        "depth_walk_checks": {
+          "right": {
+            "load": 5,
+            "passing": 9,
+            "wrist_range": [
+              3,
+              7
+            ]
+          },
+          "left": {
+            "load": 15,
+            "passing": 19,
+            "wrist_range": [
+              14,
+              17
+            ]
+          }
+        },
+        "side_calibration": {
+          "E": {
+            "contact_source_frames": [
+              11,
+              27
+            ],
+            "near_wrist_x": [
+              49.7,
+              75.7
+            ]
+          },
+          "W": {
+            "contact_source_frames": [
+              6,
+              16
+            ],
+            "near_wrist_x": [
+              75.5,
+              45.8
+            ]
+          }
+        },
+        "output_policy": "complete 22 frames at 24 fps; ToonOut, alpha and fixed resize/export only"
+      },
+      "observed_source_size": [
+        512,
+        512
+      ],
+      "period_ms": 917,
+      "preserve_take": true,
+      "generation_reference_sha256": "49da69ba488301547eaa4d66ca514b09d66674d9420c272636f181739282031d"
+    },
+    "walk-NE": {
+      "direction": "NE",
+      "batch": "stride-v4",
+      "h3_job": "r-cfe7ae4d421449fda9961d1b5643624f",
+      "matte_job": "r-72b2dba839884e5e957f79204a24637b",
+      "runtime_manifest_sha256": "5f143ae3d5cb5217835a572e8e00b4cd0cdaeaeded30112cab32b4c23a9c4382",
+      "prompt_id": "0511e1aa-7215-4719-873e-7fd046da568e",
+      "effective_prompt_sha256": "e9506ba32a27cec9e482eea1515017ef99aad53c3bccf2cae428f8b29ffce051",
+      "api_graph_sha256": "11e68cb6cde898c69d328f29abd64a3bb554fffb42285839bdc0dd0e8d249263",
+      "source_frame_range": [
+        11,
+        38
+      ],
+      "raw_frame_sha256": [
+        "946d1876499fe9f16c1f3bb56855f5df5f9f7ba7d3956197a256aa45add6aae4",
+        "e488ce4d89927192c719c405ed79ee576c9250a0eb9e15958fe45bd0902e0188",
+        "b08b1c6f91a2ac848bfe9c9e8c4f82cf1284a207626184afcf31428ef846510e",
+        "738aff22c2c3aebf7e829976d8de85313c920945daafe8a35e93c262adf4f674",
+        "8ecd97d1255e146f305ac3db1e944dd615d01634e4b16a29d765df60f11bea7e",
+        "a524f550eff8e35c858db247650b70bb513056f38ca7bc0905f353039d9cade0",
+        "458d48616317a078c7840889ac52e544760f664df049ffbd6ca45fb122fba0a2",
+        "13d12a83e8a427b0e7cf6a8e2e1582fdadab22929579004d1d742afc1840bcfe",
+        "9ca4374ecca4c777610ac1cd42be824cb7aa3313dc968a2f04b7b7cf4d437d3c",
+        "63dd82ccfc6f9d00987805e88ec822b2be01fe96af3920c707866b954b5bc3ce",
+        "47588d9562e59351025ea84d8cee6dc4c0d37885be10f2442004c2db3891649f",
+        "b95aa77d038a2bec4bb642e4fb19b554c3eb5c48b6daa77ac9a430f0979a0e2e",
+        "f9f7c0f490fe1c082586866961728779210fd3c59af1715e7727cfe475f2c361",
+        "0e4f4bf3c0091e73ad7ddc006542910558b859e8b4ea720fcf3263b535f53ed9",
+        "9db42a7e6e2db4b2e8d02587ef31fdb5b23694b1ce4c9376145eb29ac98398b2",
+        "ae4758ef6602b8e2132ba822d1ef5000243166f006fc4d50503899d52521ded7",
+        "bc6509f38df46ed7950741ca492c202cc990a21aff8da154371522605686abb2",
+        "29d3736d796a8bd4435a9c818595a49e07140dcdb75d2af35b4ae09ad0a6a1e6",
+        "d50eaf3a2d7672d425f2cdd67f86bb7126775737e6d22e93aac422ef3a06af5e",
+        "5508f32a952d1f12f765756cd4fe4ebe864d656dbed45f06edbbcabe4b09fd5f",
+        "142c594cc2b28a1a78508e11d9f06f402e8b7f79ae485a08743ffc57326690ab",
+        "d18de42868c774c58703f5f78198d17a020817f2af4c0548ad81650ae9b55ccd",
+        "01acd66768f3cf34f6505eeac1b1fc4bc394f8a97aa83362b98c2b5d552db703",
+        "e6a178873816367a1f9a3c995b13eec1c307444eb5dfc2282ce3161a73a5034b",
+        "241970a8361319dbde7d5b287ba73f90ead9a7342963ac005115ef9e23242a0d",
+        "b6b2d49af3c579dc1b62aa623718d2d5d72202015e1b46a9e323852f641f02b9",
+        "265461b90564ccec7463533a703523de7421a33be193295333ec913ceb28c74a"
+      ],
+      "review": {
+        "identity": "Rear three-quarter right, bow visible and face remains occluded, no raised swinging hands from the rejected take.",
+        "phases": [
+          {
+            "source_frame": 11,
+            "observation": "short double-support pose with two separate shoe shapes"
+          },
+          {
+            "source_frame": 17,
+            "observation": "rear screen-left shoe supports; leading shoe has visible clearance"
+          },
+          {
+            "source_frame": 22,
+            "observation": "leading screen-right shoe has taken the weight"
+          },
+          {
+            "source_frame": 27,
+            "observation": "second shoe passes the planted one below the hem"
+          },
+          {
+            "source_frame": 35,
+            "observation": "following weight transfer with the opposite leg behind"
+          }
+        ]
+      },
+      "observed_source_size": [
+        384,
+        384
+      ],
+      "period_ms": 1000
+    },
+    "walk-E": {
+      "direction": "E",
+      "batch": "stride-v4",
+      "h3_job": "r-73992b35ae0d4ded870185cf06f8b6eb",
+      "matte_job": "r-879d911fcee949cdad938d597995afe9",
+      "runtime_manifest_sha256": "5f143ae3d5cb5217835a572e8e00b4cd0cdaeaeded30112cab32b4c23a9c4382",
+      "prompt_id": "41b46306-bf8b-4db0-8a3d-47aa92fd3868",
+      "effective_prompt_sha256": "4d7336e6157d6d1f86222853582d8e2f6e1957116f4c3ae6975e36f7aeec4376",
+      "api_graph_sha256": "68e8ae244a6d9c2e7996045242860ddcb21a4b99b5200948ba684330858e7f90",
+      "source_frame_range": [
+        9,
+        42
+      ],
+      "raw_frame_sha256": [
+        "bc9a6c5fbb5b9e09b5e22cbea235c9df94bf7528f968931959a5d78788be8a33",
+        "dffe937aedcd60f3b631ebe2140f02d79488f56c13f4c548fb32a34016faadaa",
+        "14c17f210524c68fbc9660859f5f9a933df804917f55e03a2ce7bde29dbd5d19",
+        "4e6dab3b9cbbcd816b2f9de77c30aa4b953350c1b59481cab6c7d686dced2579",
+        "89977058454b636f59c6553ffb1a73289f8cf29e1aff358a4f9d83ea7c6fd733",
+        "fb840ebfa4ba8f81885e9d4cf4c8b1ae10eace59e67e65ab62af30a27475fa81",
+        "e5a04af6c394f73d4cd2b29378c6118a4ce03774e3ed8dfe9af68c188ffe3870",
+        "91f6ffe27568a8ba1a84a9654a7dc739cd907acfb4ec39cbdd7e631be7dce6bf",
+        "9e5207555c165572aaf082ef82f91cc531e3b8ccfaf5763a9dcd382fbf06531d",
+        "39caeae03e115ab2da4b82b14d46ba7e32b7856344311911107d2ed7bd09e8b1",
+        "a328ebec8df57cc65de2879cdebe9cafe016ff3f5bfa38dd652242b42552543c",
+        "d503babc90f70d9af7fd013a646d3b9eca66a0171d7882c338b1b52f4d9fdf3b",
+        "1f946938e767d953b24d664eedaae9a10bb547d1dfd1be18550f30775d500193",
+        "f2a6a586693efcf13bada5b5e1c680574be4f6cd726a4f2793f3928625bca867",
+        "a227b31904c1ba348867ae2f8f649745f0c75556c6d2b7bc6e4da904ebb4d10f",
+        "e0c2d53015ace4acd792b7a96a21ffa2505eea8a2917aa97f45b0e4334bd527e",
+        "15446a77450a9a7bfc71c6c910d8ff6ae99f1d5e9ca69a47b64117c10aefc9c8",
+        "46dcf241fcac7e7991565735cf84734bbfff51599618d8fbe87029227f97f270",
+        "deb6ca5d69145478c2b8adb09b4ce242bfe9be78d9100c6fff09ae5c9248ccbe",
+        "bc17528fa0c7d207c880bbb926d8cd026862d4e2cc7818db94e835969eff94df",
+        "dc9cb2dc356ff6aa17c47958627dce9c009264ce867f6e2fef7c40b4981c37fd",
+        "dc0597961b65754fc5a12d914d1545fd8774c0ad9faeafc0b3b5ec60fc5838ae",
+        "7359ebd0963c6ad6f7d05657f0b02432a26e2af74e736c53f00f43fd393b90ce",
+        "e962fde7109ea3b5bf187fce16949f9d4b5db8f504a53e85e5b4d5d09aee3854",
+        "c7415515c1beb239ca0ab11855e0f68b31159f4bd02ac9a7412731887d269c91",
+        "f9e426861529e4070d4e9b1174475ceb7e1217936b323dec10149d2a8fa83cb4",
+        "4a76771d5271f567b7c0df8ba5cd430250af9710c2b9e8a7c29b94167c91bc7e",
+        "1e170fc5a29ec45652c45c2fe73649975a9cef4081cf9ecca8426e27ba5685cb",
+        "cf5d61a08dacee6add59e90a4f7c1452a69f64359f249d5e104041425319e843",
+        "c2211dc14205b66b24f8b882698d32b72ecbacb1a563f895753a0595bea6d779",
+        "c561af91d4454ce0d005e587692bbd511f225b08d499c5a16aec6d3d0d6a74a2",
+        "b7c69bdab98298f13dbebdd4245aa8d464bbf2c160ed42f9b1ea62384c996d3d",
+        "a1d53e46f17bfcb434752318eeec8fb051fba59f218423413cfcfdd769c4bd39"
+      ],
+      "review": {
+        "identity": "Right-facing profile with one near eye, fixed nose direction, white headband and single tail.",
+        "phases": [
+          {
+            "source_frame": 11,
+            "observation": "trailing shoe supports while the front toes approach the ground"
+          },
+          {
+            "source_frame": 14,
+            "observation": "front shoe reaches the floor before the trailing toe leaves"
+          },
+          {
+            "source_frame": 20,
+            "observation": "planted front foot is under the body as the far leg passes"
+          },
+          {
+            "source_frame": 27,
+            "observation": "feet split again at the alternate stride"
+          },
+          {
+            "source_frame": 31,
+            "observation": "second front contact overlaps with the trailing shoe"
+          },
+          {
+            "source_frame": 39,
+            "observation": "body passes the opposite stance shoe"
+          }
+        ]
+      },
+      "observed_source_size": [
+        384,
+        384
+      ],
+      "period_ms": 1000
+    },
+    "walk-SE": {
+      "direction": "SE",
+      "batch": "neutral-v3",
+      "h3_job": "r-8e2f16afd18d4877832445961c962020",
+      "matte_job": "r-ea08de52515e409298947b805faa1c38",
+      "runtime_manifest_sha256": "5f143ae3d5cb5217835a572e8e00b4cd0cdaeaeded30112cab32b4c23a9c4382",
+      "prompt_id": "56fd96f6-29fb-4012-8cda-21c17cb3db80",
+      "effective_prompt_sha256": "e9d630d1dd098859f6fc057e50960c5d7b921c394f94dadadcbfb6a20af8b511",
+      "api_graph_sha256": "1653d6139a05e991e6cce6adb3710d031f4d89c768319cc0724aaff28cc86101",
+      "source_frame_range": [
+        12,
+        34
+      ],
+      "raw_frame_sha256": [
+        "5572af9949bba09a52c323d9e41a48e7e466bd920a022ae391a19d073087353a",
+        "f9dc8081f6bca0f0cf7d25eaad7d0bd9a7427567b0f26e3d451b36dbe64f9833",
+        "2409693b4ec3d17419eab7f5e280d63ed3b3556a1e3f5761fbf3aa4133d5a885",
+        "db84121cafa574d151a3f67db321d734970cde61b96225e9e821255922949660",
+        "18fd420ed6c5f0ced7713b11b8dd602361a8f4a021335c91fd87c832ca1e9218",
+        "5a343304ce1b5ad77a4509b7021570b346e59770b3a742d6c62df92cca7ababe",
+        "95c9c6117aef11e31c66a1207ead1a6a9733c9be57e1ec7078ccc4f7d643cba4",
+        "29a38ff957f0c682f2eeebf4fe0b4868e070777bad4444c9c77f5955ec9223c5",
+        "1d2a8716613ebc53cc37228e85abadc07b82c163812a4b7586bb65a13e7084f0",
+        "f5e08a6a8c9b7866c7594f7cad618420293a1b50ac8e4fb7f3390d5e266d712a",
+        "89eb55e63522e52f51ce92229567f0a8051478514e861ba3bbb0874dbffb7dcd",
+        "03a993410e1a2687916a3e3aad485ea6d3f2edd860677a3ba2c4bef85003cb0e",
+        "c3e12d464ca6440e839c39f7bad4991f3ea90b9159da44ecc48bfeb42e8beb6e",
+        "9b51eb0012768e86afa849e5a0e4f7091bb5591c3a77f40d723b6ff046c86ddf",
+        "dcc0c16841130c141c3c625a44110bfcbdf1d91fd8becdc5a3edc8aa310b4e6c",
+        "08d0f8f31abb11c243ab3abe619d0acf2754620676afcaa445e4d4f8d8635f86",
+        "69c62070ac5bd22fe447f3c703f19707758126d16b2e90893e51a643425eee62",
+        "0321eb3989d9df146a37336aa510f095bf3aa2fb932075bf84305ca66f742d37",
+        "d6c4cef3835217a3bcad039d0dbafedf7019e2472533b2552b85863154a66335",
+        "f2a74b88ef734f3ab6db0ffc428a899ae90b7efd228408534f548bddd69817c4",
+        "b191789c101ecef2bfd334ebe20ebfdb5023d46016818d88136b19a7d7eb1380",
+        "20dba96a7d0e1f41da3ce3f80f0398fa680a9f07b364792b76a675624dd464cb"
+      ],
+      "review": {
+        "identity": "Front three-quarter right, two eyes with foreshortening and visible whale apron.",
+        "phases": [
+          {
+            "source_frame": 12,
+            "observation": "shoes pass under the skirt"
+          },
+          {
+            "source_frame": 16,
+            "observation": "left and right shoes separate; rear shoe bears weight"
+          },
+          {
+            "source_frame": 21,
+            "observation": "front shoe makes new contact while old support starts lifting"
+          },
+          {
+            "source_frame": 24,
+            "observation": "opposite leg crosses behind the supporting front shoe"
+          },
+          {
+            "source_frame": 32,
+            "observation": "opposite ankle flexes through the next pass"
+          }
+        ]
+      },
+      "observed_source_size": [
+        384,
+        384
+      ],
+      "period_ms": 1000
+    },
+    "walk-SW": {
+      "direction": "SW",
+      "batch": "neutral-v3",
+      "h3_job": "r-66585b5843834d84b1a3c385406aa4a8",
+      "matte_job": "r-b4f33b42f54243978fd23471a74cd5f1",
+      "runtime_manifest_sha256": "5f143ae3d5cb5217835a572e8e00b4cd0cdaeaeded30112cab32b4c23a9c4382",
+      "prompt_id": "c06be5ee-bf49-4daf-87f4-83de9c8ecf25",
+      "effective_prompt_sha256": "9cce425b14757c0f612b090758970f473ee33bf3ee14466cf27a3ee2f48bab95",
+      "api_graph_sha256": "1351203549799dca71b7e334b0e7f783d519b45c30ff79b8b9fd603db8498cd9",
+      "source_frame_range": [
+        17,
+        35
+      ],
+      "raw_frame_sha256": [
+        "fa7d01af17e0619bf5bee7678be27e5db18e9da1a4240addf6b793ae9b1546e1",
+        "5e51331155d9f76da73e937460d9d2d1b20d3a6f3f9e19f312bc04137af70850",
+        "abae020d800fcd6122344a8e62fba3a1d2b2d1186b641afeae8233ea26da6658",
+        "725591c3ad816f30519a348c06d9bafd70c44eaf71ca1c5eb51bbc59784e0611",
+        "781b096c15d525faf73e354aaaf2b73d6d8a32887a7e904a147c5cda48513a89",
+        "cb2cd618c9c2d1c530a84d8031c17edc12a8a9c78a290f9f2291c7147be0f9d9",
+        "7bc4821338c12464c8c83dfa9c509b0babfcba68f543ab67473cc722d903a6ee",
+        "4cf8244a40fa2f577d0edb71a82ba7ceeca63b6e0847e49ec5c8de8b205f76d1",
+        "da4f8401134bdc2f29c68e1f091d720e58b613ef1bc6f491daba54824cc331a6",
+        "297a212274c539faa7da192f54fb59901998915347a8348a93dafa7a5243cf83",
+        "139668a1296ca72d86103fbbb1f6de8510ef046fb54f807feec849d2df58acfe",
+        "9b5e2eb649cc1f5418b0c2db69e2536d04bd56148889c60760addc5dc9a1402a",
+        "1291be38859c7274b107f459ad3bc11312055790157b41f2601e493b05dc59e9",
+        "48a9a5242e30cb0483c205250d4ea9a0c2ac02f71df8e75c06de6c9b83362117",
+        "851374ae6d853445597607cf04d1cfa205b4debbda445cfc58067b1bb428447e",
+        "5e66fc85f98d9f0aed5cf90d4dd7c3ec1f8d32fcd7ffb03c68734b409bab5c94",
+        "0f5ac57f431f2a34c8ff15822875af1ab4ad9c8f0bb257b90dd9f069527b5210",
+        "5cb3ec8a5af5ab2911d2d378417a5d65da981b893fbf6a5d9a55ab20a1c4973f"
+      ],
+      "review": {
+        "identity": "Front three-quarter left, visible apron, right trailing tail arrangement and no mirror reuse.",
+        "phases": [
+          {
+            "source_frame": 17,
+            "observation": "trailing screen-right shoe holds while front heel is lifted"
+          },
+          {
+            "source_frame": 18,
+            "observation": "two soles contact during weight transfer"
+          },
+          {
+            "source_frame": 21,
+            "observation": "front screen-left shoe bears weight as the old heel rises"
+          },
+          {
+            "source_frame": 26,
+            "observation": "legs pass in profile beneath the anchored waist"
+          },
+          {
+            "source_frame": 32,
+            "observation": "second support rolls back and prepares the next reach"
+          }
+        ]
+      },
+      "observed_source_size": [
+        384,
+        384
+      ],
+      "period_ms": 1000
+    },
+    "walk-W": {
+      "direction": "W",
+      "batch": "round-v2",
+      "h3_job": "r-2ee325c709de4fc4ad9e913b5087a5d5",
+      "matte_job": "r-7f5fd2c44a2640eaa711cebd629c6d90",
+      "runtime_manifest_sha256": "5f143ae3d5cb5217835a572e8e00b4cd0cdaeaeded30112cab32b4c23a9c4382",
+      "prompt_id": "11cabeae-fe11-4269-a9ff-d570cb9ee806",
+      "effective_prompt_sha256": "ffb521de9bae1857353e310281a8f96ff8db091695cc3980e3462e6d44e76a44",
+      "api_graph_sha256": "7f786a999963afe87ce526fb038772d7a8d52667cf47b3a648727bc46f303644",
+      "source_frame_range": [
+        3,
+        25
+      ],
+      "raw_frame_sha256": [
+        "262df40c185d384cdde9ac00eca0881fc538668da4ca2a8799034b8d5363eafa",
+        "e0b2b64b04e1f2d9ace157a8a348c59a7dcfb213536da1f4d9f298aafe81a792",
+        "98e0a50260cf58d428978fee027e901b3f725fde8eba9af487815ce205afae7a",
+        "0a925f7897fe3b022b340547fff6d88e8cff713ea724f37df2d5a5603c515e38",
+        "99f7e91bb18661746aba526dcb6ff2cdee987986fa423a9ab90c88dc408a4910",
+        "4fc9f1eb128f114e4b6b474e2b861607039242f0f6bea2c5db33ce6bc1381db4",
+        "fc23f63b8c82126be775b812c0f4a55b307ebeb27014b88250c301dc9f280ae9",
+        "a4faa475fe00b81e48284f1bc84519e3df12fa5fb6a115fb35bf84bb29f1081e",
+        "cf411bd9e861aca0ba1eadf891a7b000a1e99ffddf5ff595d59851826a75678f",
+        "2d8bc9a78d7ad1a57e8cc7b37fa51b5c4b3ae0b7c16dcc92122cf7c51bf161c9",
+        "71a436d15473ab641c792422e8c1de6a56ac0d23b58466356e7f0ee8664970ef",
+        "4ac7bcd9cfa32632063bfa770b143195cb51372f4772df965b6092629663ee34",
+        "d22206b44ff2a3338c9fec9d6b1b132df8ce0f8248ea89f658b4fae365b2433e",
+        "95d3e22a429105be3fa7fc940ff060170be0e1c48203853c57ee67200fe92585",
+        "1101de75986e0ae76122746f61648987b4562af2471732523042c344b4670574",
+        "84bc11505f03277a2cb78c8a5dad91b9da9f6466f0e06571ee449f14ace18a4b",
+        "b9c9abe614e7832b244491d4347fd7bfa12b9add520cf9c633dc18a927a37426",
+        "b9db2d452a17aeae4baa156e2d639450a58147233417b086110e59d0d70270c9",
+        "62e73cdcd9244d4852ff643c05073f6708e30a0450bed4912ccd2b8decbb1a52",
+        "d766e6521ae8d9bc21bbf5e2718f7672d4071b6c5b7bd6ba9761266fa437a486",
+        "832f48567e5e2ab66b04af62489aee892c11a5744e3e2719b22c4fd92162f666",
+        "5d8a50cfb29a4697597cccf5f5c244bd5cdb79fcb43160fd0d6901a0222d6069"
+      ],
+      "review": {
+        "identity": "Left-facing profile with one near eye, near fin ear and stable single tail.",
+        "phases": [
+          {
+            "source_frame": 3,
+            "observation": "screen-right trailing shoe supports, leading heel about to touch"
+          },
+          {
+            "source_frame": 6,
+            "observation": "front shoe down; rear heel lifts"
+          },
+          {
+            "source_frame": 12,
+            "observation": "feet cross in a brief double-support transition"
+          },
+          {
+            "source_frame": 16,
+            "observation": "alternate front shoe takes the next contact"
+          },
+          {
+            "source_frame": 22,
+            "observation": "passing pose returns to the opposite support"
+          }
+        ]
+      },
+      "observed_source_size": [
+        384,
+        384
+      ],
+      "period_ms": 1000
+    },
+    "walk-NW": {
+      "direction": "NW",
+      "batch": "round-v2",
+      "h3_job": "r-b31a4c552d0e4a5281f67e887b18ab4e",
+      "matte_job": "r-a8d5e07f98d544d19060f59c61bea456",
+      "runtime_manifest_sha256": "5f143ae3d5cb5217835a572e8e00b4cd0cdaeaeded30112cab32b4c23a9c4382",
+      "prompt_id": "e477cacf-8427-4fea-a60e-151302d848c5",
+      "effective_prompt_sha256": "1ad9a8943e8a9c3b83253f0b2e87ed9383c6c47df980087f048d069d85eb3277",
+      "api_graph_sha256": "95b82bd9d571b0314f27eb5d6da6408c7e37cacf01bdc0325361b9dcd96737ea",
+      "source_frame_range": [
+        12,
+        30
+      ],
+      "raw_frame_sha256": [
+        "4b2a52e6cb5eb56744a67cfe893a79dd5f40cf2a9600b155b7745e003992c059",
+        "6ec698012a6e9f6314f8301125c550d9f4d866f89d8330970b8c3ada1618a2e5",
+        "57cb11460560529a73de4b3d504dc41469dfd632958823150dce8b5e3804e130",
+        "c4016a613444f01411443b7590a6adf09d90b7c61ab340ec1535de39755435fc",
+        "9c4e10ef883f0bcac7a93ed62ceff5f297eb63eb0f5c0e9f2ee4b6754a63ff0c",
+        "e30e3befea593a5364df32a03d853bf48aae5c2200d8ba2323919c7973fc4e95",
+        "9fc1d13d7104c28086e4e4175df43f3761bc6feaaf8013f07f09a8a5a363ec7b",
+        "f3108aef75cbbde6cb4371c2462aa24eede008509591008c779a638382e086ad",
+        "096e66c728bcac5a638409b6ecd500f576a93eaea87a962796483a82f27164ab",
+        "0884fddad3717806c836318f803e4e154a8feb29815926c437c495411516de77",
+        "48e88493eb83520094d0f27fe6fddca06baee69b17e75dad301a93b964655987",
+        "3f963123692766eb86998ec84291ee400681017279fac266fa12d8e831a02ec8",
+        "3430c0d4848b822ea45476f4172b373e8a2a31c796e829f50e44bc98094c1e8b",
+        "1301df682160f2a8c984acb4b82158839169b4b2147ba82fd7c74567a517d865",
+        "724c6c75062f11bc14822ab937680b9db0afd2f6d4dbbd35253ea3b8ee3b4cae",
+        "6233c8f364dab81db70dcabcca665e2abfc4073ee7b770e5ade9f6bc07cbc0b6",
+        "d577cd832cc8aaddb56570bb86097e5ccd67330e9f30ef4822baad6decc8ff74",
+        "499696954fbe2c6f1fb8c18740ca1ec2b0523ab0e170d6a491fae6662624479b"
+      ],
+      "review": {
+        "identity": "Rear three-quarter left with white bow and stable hair, no face turn.",
+        "phases": [
+          {
+            "source_frame": 14,
+            "observation": "near rear shoe supports; far leading shoe approaches the floor"
+          },
+          {
+            "source_frame": 16,
+            "observation": "two visible footprint contacts"
+          },
+          {
+            "source_frame": 18,
+            "observation": "weight shifts onto the front screen-left shoe"
+          },
+          {
+            "source_frame": 22,
+            "observation": "rear shoe swings close to the stance ankle"
+          },
+          {
+            "source_frame": 29,
+            "observation": "passing leg clears the support as the step repeats"
+          }
+        ]
+      },
+      "observed_source_size": [
+        384,
+        384
+      ],
+      "period_ms": 1000
+    },
+    "idle-tail-S": {
+      "direction": "S",
+      "batch": "round-v2",
+      "h3_job": "r-93ce23929c3743b5b04e22026ec629ce",
+      "matte_job": "r-a21d161823a64bd0a43078b933b4fe38",
+      "runtime_manifest_sha256": "5f143ae3d5cb5217835a572e8e00b4cd0cdaeaeded30112cab32b4c23a9c4382",
+      "prompt_id": "2fdac32e-9742-4c1a-b5c1-ee4f2f92b724",
+      "effective_prompt_sha256": "c9c5062fe09723adcff767b166ea04792a9ba279b581fef545ca9af4560a33ea",
+      "api_graph_sha256": "b44cb3affd488103b1e840ab0b7394b683f37305f9b091653e59112c4dcee04e",
+      "source_frame_range": [
+        1,
+        20
+      ],
+      "raw_frame_sha256": [
+        "2e4fc45b6d88c2da3a2ad6e3a0f7a3f318e2946d5f65a2022aa1494b0f412811",
+        "65ad526b4eaeeeae6e480409b7faab48ed840f77664c1aef12868e1e1cfd7f17",
+        "0e9c0322077d4fe229e5537a67d9ec43e738b43183893c431ec1a63835f0cc6e",
+        "458775a3b1287cf5d1f88b70ee210221cab03645e1ba9db994aed843c5bb28c7",
+        "bb7673e638b907ea59b5406dbddc1288f8d73da7a78e50995f0142b62d3f4e2b",
+        "fab495ec1ba01bb0f0c512ecb19efefd2cc5879f06c4f3dde6d313a4c8f0c905",
+        "88357d65b0f57cd90fbe14f21acb6e46215681905b4696bc38891b0b15263487",
+        "400b5d91156522da9c10135fddb788e3082a776c8cc5fde43ccaa08a7ca40314",
+        "cadb9b470469136aa21673f01cdd12cb528474633367f0564756a59e3b35c1af",
+        "931416618d371ee28743f2e951b81f75d64f0921816d1c3dcdc35db8172d75f7",
+        "eeac56219b85b69c149ba59fbc58681f183833511ce81aa8158ea49eb8be3667",
+        "43dc8afdb3a494c9fa1f014ad2fbd7cc84bc52980b00011b0f9fc5c886133cad",
+        "96660ea14db8be05d0481ced3c7d4bceafa19103d12d300254e8cfdd4be51284",
+        "2fbef58201091819249e1b80e23089cc79a3155382c048f58c226374291f9b4a",
+        "0589142eee720309956e741a1487a6922c5c411382376e15e73e689a28a7f787",
+        "ccb2d82b93021b7c650b0b09ae892f01922c0d1e9f9a4535c125036c7b0ef39f",
+        "e96b92c74efb560c3920a8e99111ab970a9aff36d45b4967fe908905924c1746",
+        "19244a94f903a9c88b8649cad13349abdc663e6d5588bbbdf314a1a7be1665c2",
+        "484ca0a4d33172a566ac43b1db75e2e17e2916c829cb958cd7eaf93ec387b45d"
+      ],
+      "review": {
+        "motion": "Original body held exactly; only the attached fluke bends horizontally.",
+        "identity": "Same byte-verified directional master as the walk, also rendered at neutral phase zero."
+      },
+      "observed_source_size": [
+        384,
+        384
+      ],
+      "period_ms": 2400
+    },
+    "idle-tail-N": {
+      "direction": "N",
+      "batch": "neutral-v3",
+      "h3_job": "r-a59150441f084d259551c9d1deba76ce",
+      "matte_job": "r-ae0d03ea0e094d0eae5d0afaa928865a",
+      "runtime_manifest_sha256": "5f143ae3d5cb5217835a572e8e00b4cd0cdaeaeded30112cab32b4c23a9c4382",
+      "prompt_id": "b13629a4-e696-4b5c-9fe7-72f44b2905ca",
+      "effective_prompt_sha256": "4ba50057cdb8ffcdf1390b6d719b77936d40f8467c4289f43a1ed94f725c4ab9",
+      "api_graph_sha256": "b24c12156552a0f4aff8cef31dbc6e78adb5dc6af06f68d6f43a90f916543731",
+      "source_frame_range": [
+        0,
+        39
+      ],
+      "raw_frame_sha256": [
+        "fc54f39969052031006070e59eb87b094a65802fc1dda4a5fb7d1b0de4054a85",
+        "d32af30d73c7412bf2afe898bd3462b029667887e3d5468c41ad496a6ddd8390",
+        "c6f7f5380318540f420e7fe4a912c113d3307455ef24eceabd33d9f02784effa",
+        "a06988d5cc084ac320f0597ba0a1a161d9fec833558a953cea09624a96da4395",
+        "d134cf6f32c01c3b83219487418faea2b392e96b498ab830b6da80457e907f68",
+        "83a47b4333973a9db174c9906c879d71044842c36024747b227015ec34d35b2e",
+        "35f0aad40d61af17c1bbb1c9b345fd518b35cf813ceb80471ed186d984a7cfb4",
+        "6b90a06c74ff667800c22767650592c5d28c099e5ed71569a9f06ce541d5d211",
+        "e565def28b1bc06aab52f42b19a4cd081ff6a0b75516dad4cc29dc133828daf2",
+        "90aa6205a88b70f2224d2e9c0c8ec76e1a5f9f87e2b6de5d0d5963991ad7c654",
+        "6bc1f4c01402b7d5ae4e757c14dfc56b03e9947f3dcfbd6e5eebf67fabbe079e",
+        "c0c5ea46e743f308c0598ef986c79b3d70451c286767c62121d5c1b0f09ca0d2",
+        "94ff712584e57c67b11c540a8e589b2312414996ceae2cc7b8a095b53e86d8da",
+        "0660fc933622d6709e7f934ab80a76a3630350fc43ad9b6a7cab9b8ad73c4d07",
+        "89d1d4e7b645034c95e73b029ff07917400bac3165cba1db02968c19b52c0f02",
+        "73e700de4a73761d2056898c35136ce8573b37fdd26a7efb82297a6fd5a0b321",
+        "c2011618767d3fcef5d17bbc2af3a42d57b712b4df48225aeec7d4de1030d3c2",
+        "d775c9a11faeccc2b852064545434dedc0979dd27369e8061df4a4c79743f3db",
+        "40290250e6e24a6d8aa4e956b48f57440f3585880c0d4f6f6eeaaf0f9b258e4e",
+        "0ec4e5c16bdbb801047671a40b02495c9be382a0b9cb37f33f426bc565bd5e26",
+        "65f7e65901329be76a0ee70f52ed7c9d11fddbc224092487dc2b319f5795cd26",
+        "cde7dd3a748364b05869b808b4e662007dcb7e68b2d3723c321c167efe84f84c",
+        "f089339c7945fbb1aa3e3c3f61fb3ac878660c5d2f8728e745b5b8ba5be55fa2",
+        "61e0ad09ecbaf0eb413d2b11576f2bf5a9e803a2617e165b678698149e945b77",
+        "91dbf2dd8cf2d544e9ef7b5c056445baee5c01633ef50121bd09c1bfc87b215b",
+        "85948d3ea3757074e1519181c18b3c3bf495d170b3caa0b86c575a17566cc4c5",
+        "a43b5e45b301b67321cce0b77f688efd64c991d273bc047ca6cb846c63b4a994",
+        "434263a17d8af3eec0e9d985ad92d6fbbbce03f9d26208b3be21918c7db11732",
+        "debac6949538f7bb4182645c63633866d8a7f418da657f2eea914ede4e13db19",
+        "e763ee3941a194c201ee2fc695a28b545c684b1bf6bcf55be0260051736cb1a4",
+        "dab495bb0e8022fc872e67d37e0d09e188e5cfe798681ce72b5192e07fd17641",
+        "664f195492668a40bf9142d87000c63d26d132b1f05add37b59d572235fcecbd",
+        "b8f8b8539bc85cf82ba9716d05fef3f69a325a146aebeb4a7add3b426da3075c",
+        "490cad7acfa11ce287bb842afb6756ea28f47ca7399de47db120c03a6033444e",
+        "ca37529947bda1ad0f3bf72b690376c0788b373c2e1c961c9dd580aa905f9f0b",
+        "396ec297892e95c2f1feba0932853b3d75971e4e0a758eaa28f3bb8b7509babc",
+        "4c14ab38d5ad1fdad3f33bdd8e0ab29289e8d7be101365d6a58cd5e2f4ff8a8d",
+        "2ba2ab0b19912e2490b75054695259ce91867c73447dac363c45b31c2ec47d39",
+        "268dfd8bb8d8870f72fe5976c044385e98e98c717f85e0e941fd52b25b1dbe27"
+      ],
+      "review": {
+        "motion": "Original body held exactly; only the attached fluke bends horizontally.",
+        "identity": "Same byte-verified directional master as the walk, also rendered at neutral phase zero."
+      },
+      "observed_source_size": [
+        384,
+        384
+      ],
+      "period_ms": 2400
+    },
+    "idle-tail-NE": {
+      "direction": "NE",
+      "batch": "round-v2",
+      "h3_job": "r-9158f7d0bb1e4129b569024919d92eff",
+      "matte_job": "r-4b18d2329f0e4336a44af5f664e5fa03",
+      "runtime_manifest_sha256": "5f143ae3d5cb5217835a572e8e00b4cd0cdaeaeded30112cab32b4c23a9c4382",
+      "prompt_id": "637fce9f-6292-46a1-bcdd-47bc7297c0da",
+      "effective_prompt_sha256": "8227746c73c6d627c17a335c606af203bbcc6d5132c8b210e120aeb5f28a1251",
+      "api_graph_sha256": "195360991afe8055da796dbd4ba9eb8614e260e51f94979c0c0ec35dd8d623f4",
+      "source_frame_range": [
+        0,
+        39
+      ],
+      "raw_frame_sha256": [
+        "4f618a4b9913179156105cdcb540e1b71fee76b6a712dfd53a722f635b80f73b",
+        "827e9c1b8f59a5a318fcd0a34179fe51ea467a30266f79715a9f94734d84ab67",
+        "13993deb8645996631fa557c605361fda4563dd81b16995d1999502ed12c6f0c",
+        "f457c16d89bb95009f2ca032a92fa65f797d7e5b16152557a8d44320d15e299e",
+        "fafd949d2fcbebebe46ad042fbfcfceebaf072292c7485b89a986f5ad2218525",
+        "91dbb655d2118187889ac6799ec3098b211675d5e9b8e7df49c6a1e868b4f438",
+        "95da2ab8f56b5c2f7bdf7a36b67b7360092100a11ac8e174bc3db6573f6da9b6",
+        "acdf2ce0aaf40100692516f551c53c643863798cfd4e969f839ab11446d8575b",
+        "bb19aaaebf0c99794aab92fa038570fee59b754e7d275af0f9477769aa48b787",
+        "5db70eb36642bea6f274b3389782c0edb42ca67a3e99462dd264348de1cec998",
+        "4cb79f8c9207cec90f7072feaf381a55d5e6a9ff1e7c5e3aba7e6960f6211e76",
+        "847e4fed97055d8d9096cfc5712aff1893b5ec3e9581aa204fc75b3830f98f51",
+        "dfa425061178cf5f0295f1185700ff5ac5076330f5edd95db86d1bddf6cf12f4",
+        "234ac20d319b6adb08b424cbd3b8fb731dc1324201ddd209d4049ed135bc673d",
+        "b09449467e44a10ee7a5f6395b8f108e3c7c0b5f31d49f4852574c996b36cbb8",
+        "bcccabec00e00d1c671ec86f4b6ce0c3b40a8183d9e6462b0ec49cb2c77e10a6",
+        "4890e3a56335e20de2430750f4e28833ff5a692e33103a88de06ff42c0fa0053",
+        "5be53cf862cd649b1d359622ae2f5ec3925c93839fdd5ae990be2a0f4d9a434d",
+        "323dd1edfd449a6046b4a5d61fb76412cab09c7552d8f892a654e0748a0125be",
+        "d48f37d6b359cf7c56a5ca3b666856bfe21a17cf0555810b74657b0fe5ff9516",
+        "df6ef5c451ebbb10ceb789fc5badbbb88c9270763bb007c330ac4ed4ebe21523",
+        "beb8422e78baef155262d4f29d949c637c67d53d57cf5b4a1a80c990d493cb58",
+        "d0590ca8b54404d41085927c7218b03a0ceb7146438c34cd998fd1c5939658ef",
+        "33a03572e22afea5e6c218ba6dfb9bc9a3f368f73bb312e9a9b103008afe1704",
+        "52ec09b3846447fd5f87b846279ef90ee8350f5f7e9b53d331b1d8ce7692ee9d",
+        "9187b314f85fd1feea4bcf8e83cf1febd8da00d04a2fca57b2e6b7a73693753c",
+        "e8e5c3f1d5fbc178425979aa63f52abc498e46e1b995359210248006f1fafa0b",
+        "9766248169495b59c0a17a1ecb6db102838e31c1c6fbd305eb3a76da2827a6ea",
+        "66e4b5a40e2191e95cda86b681dd78ebd09572c3db3df10caf3b275f9bcf4fb8",
+        "e03577f8d5d3f92213c0cc836c6e9fcf2526857ca1c7fc5176d244bca2bad5e4",
+        "bcd3605c78a78d7f3e4be2042258fcf496b675b03d39318c9c0ac19b00ac04be",
+        "48b4b9a874aea953e317d2befc06bb2c768cdc87fbd126ab9ed956ce1680dbb2",
+        "a5c9f5e3e046808ba2404db64f5d1cea3102369624ac1c6383eeb94aa3a4d5b5",
+        "71b0831027d307d63d4f279603daa6469bfb92080c3709220d2f18a1cb885a08",
+        "a646fc28228e104bbc8150f7a0b2698541016cd2600830d9f38e61f6e2090a5c",
+        "74bc5f98c48751c3e0ec15f08fb3bb1ccb5652e8a0f9dfba2ef83afed0d700c9",
+        "afd5554ac92b9140cbf229eff4912e38eb48cdfd8f6db226e68282839700d2d7",
+        "a9d57d4eca0f55a0d6c934ccf6375acc7a63e2cae0e073ddd1adb70277a4559d",
+        "52d9dc5c021106b2d5bfe56b7e956939a88e26175c99f78e4b459b85b8e11049"
+      ],
+      "review": {
+        "motion": "Original body held exactly; only the attached fluke bends horizontally.",
+        "identity": "Same byte-verified directional master as the walk, also rendered at neutral phase zero."
+      },
+      "observed_source_size": [
+        384,
+        384
+      ],
+      "period_ms": 2400
+    },
+    "idle-tail-E": {
+      "direction": "E",
+      "batch": "round-v2",
+      "h3_job": "r-0130a8ee7bed4c749fb97ebcaa36c3ea",
+      "matte_job": "r-3dac9a063a91490fbe2c1b8c71826c77",
+      "runtime_manifest_sha256": "5f143ae3d5cb5217835a572e8e00b4cd0cdaeaeded30112cab32b4c23a9c4382",
+      "prompt_id": "c0aac074-1c4a-42c9-bd80-f5cf7ebd8277",
+      "effective_prompt_sha256": "74e50eb511d2464d4f79fd46881f1e11a45b6d574a1757811d50e2fa62552510",
+      "api_graph_sha256": "e092286ebd51e42f1be6224dca007171983d75d07add86c295622e96b23df61b",
+      "source_frame_range": [
+        0,
+        39
+      ],
+      "raw_frame_sha256": [
+        "c25e7f505c6114afe38703bab9d0b3b3d90fba76f92ffafd82e31ddcc08b727a",
+        "65663fa29979537b12a46ff416c120b233ac8e043bb198e5373bbd7dc088d9bb",
+        "f63a5e0d162cd3316412a7370d65928d40e153d89e6674ad4a9ffeab48a56af6",
+        "c1c0b964453bb2aa017f5567db0c095e52b553e32270c0b3307ac2983eec5ed4",
+        "785c5e51e90ccd835f8bb3d0eb1a8c624bc869d4a401ea4fbb8a136125528fd1",
+        "009210824e827ddbf5696f506e956cd3dfc30294bd8666eaaa61572e2f6690e5",
+        "31d839c6c3bbd9fb3ac261b1a9de4d46d2e1ce538db6301a25b51917307135ba",
+        "577d690163b2387dc71b134077d90b340ea4bee9ef17640b55df2f336b80f075",
+        "23a8542143e65bd0d91d166b9c3f5f6f50e54c22389e5380e99904f4f241709f",
+        "1d848d3362442360b9727f24960b134a3bcb1a3ac1d7e3d0966832268f2eed3b",
+        "4c9371f59041f488b387aa3e41f2cc989468975128cabf253c76f4956b43be5a",
+        "7751765ef21f452872b4b437d3762d729b5ac002ccbfb4425a9fa9c8597ef39d",
+        "3f01d0fed6641a667faaea40c0c8d4035b7c00aacd336052eb33f95fcc009b5e",
+        "e78e85f0fce5afe47101f53d1820f5424cd1e69fa21ade461b024a32aeb9fd41",
+        "649fbe9d17788c7d99676af10098688ac665b5975602d3b3facc1b0b69eeba5b",
+        "9371b81a621299389bfafa72c45b1b6c7d3d698f342e2f8812a3b3468c908481",
+        "604d25f6e59d19e73c65b7c15d592175b34ad2e4c21e4089cfd6096e6cc67e80",
+        "695e610840f10c70206ebe07ee0fd5687f4e54acfc73b148056e8a6648d2686f",
+        "b613924925fb698ca48fd9641bdb82f943349f50c13ac3a5f457999665640fbf",
+        "db25052fd664de0c9b4f4472ebb8ae361fb1b3ae152c74f9d1a6a0ed58854a28",
+        "d6e43fdeb9305eb13f5224586d989b86b98c6b37b6a90e35f859fb2056b14a30",
+        "e09d16c746541a178e2e3a531c69e8505ad351260565b6584172fb2e6c9ad53f",
+        "37ddc0edffa1901b903dd127c9315bc0f083e2d38d68fb80a14e1979fd37ec81",
+        "bc4b9a98c9ce14a5bf655f69ca9e99ddd80ad9e41b082bb99fc55014e782bb36",
+        "2f0c29d0c5868b9d8585ccc9ddf1836da846046db322919a4c5dce219e9a2240",
+        "096220bf50b61d3088ea902814f76f28582135b8feac08e6fb0742a31c495f10",
+        "27ac9f205a1526a3009095770cc6023706b17e22d853ac02eac455312f2091b5",
+        "a9e59f6d1b51ea9a9524fabca69fc22d2096a0b3b0e6c32f2144755a2465fc0f",
+        "a0fa69ec73e49187bdf8fbd9b36c88bb94609a2f42341220ef255d0f32d80f84",
+        "1008134257c481e057791c59720c2da1e93543b8d36bc0ec70a08c3cff69ee17",
+        "7b1bd644a0d79827fb207abf7231c8ccb0098acc9d84db209e7dc5846b231c8d",
+        "3d336b41fef4d0cff83107023664c5ad7dd164651f493d378559b107907ddd9a",
+        "2011aff47e572396d7c3a607fd55e51353a130811215dc9807e46e6a6eb5e619",
+        "25721e39784f01f460ec83591214c1fe3101481bd578c0dd55015af541d7e63a",
+        "347ebba866b2cb220260f7c38f59e1eca431dd4aafbd7866bab6878f3ee54fdb",
+        "3aa176c559fe6889383de968f7692faae556a1a9d9628d3033461cea68fb29c9",
+        "7ca18813acd3f66250f575aebe8b5d15e40915b098dd72e84b2f6ab4322df6d6",
+        "b191a4c9abe29ce230531716a09a873896d9ce62e069da2d2056af4855c3d279",
+        "a92b456f3c094a85652bfee7d0ccec6788352469cc3a876f21524cd3dce8f9a6"
+      ],
+      "review": {
+        "motion": "Original body held exactly; only the attached fluke bends horizontally.",
+        "identity": "Same byte-verified directional master as the walk, also rendered at neutral phase zero."
+      },
+      "observed_source_size": [
+        384,
+        384
+      ],
+      "period_ms": 2400
+    },
+    "idle-tail-SE": {
+      "direction": "SE",
+      "batch": "round-v2",
+      "h3_job": "r-b820f5f025b44fd894ffc7536eb8b3b9",
+      "matte_job": "r-5872ed13bf6041748729aaf8eb90047f",
+      "runtime_manifest_sha256": "5f143ae3d5cb5217835a572e8e00b4cd0cdaeaeded30112cab32b4c23a9c4382",
+      "prompt_id": "ad63ead5-72af-48c2-8d61-7be65e3777a7",
+      "effective_prompt_sha256": "f33cfb05dfddc53dcabeed63558d07ba214fb40f63595e6d0cedd29604b3a45b",
+      "api_graph_sha256": "2a65a0543f885c135f19ee40f32f20757bb50788d1b6f6db6d272526fa04976b",
+      "source_frame_range": [
+        0,
+        39
+      ],
+      "raw_frame_sha256": [
+        "69946b17cf23909b00435bf97fc4fa0159861cbb093c73deeafbe5da5f478df6",
+        "d8b885ec2fb945e4a535122a3cea6a7df38d3074d3ed49d89fb3fa118d209604",
+        "2e8fe1bf31dabb37e7088da77559a0de46491d6d2060fe245721487ea535710e",
+        "25888f9dd41e31c2b40b7173c7efb0071fac7e6f10a020e6d2a3e1713c01c7b9",
+        "598ef2853fb106056715a75d383d741143731f272ef6054efd1d730bb56b637a",
+        "5d2cefa9a8b4f78a3e7120fce15f213e6da27be0e9d10345d79fb9a06bc4d5aa",
+        "e5a7a222b96ce9b27048908b00027d07fb1debfc040e4183373ab93136a808de",
+        "257306e36f831150fa6bece850a17af5455febeb14c48bb559b65bebeee23905",
+        "39ba13ad4547b8c58c174a1451e867604e092d7e97e862ff1efa45afbc430757",
+        "e276f20f1b06c783ef4a370d9a27bbf89127857b2d335ff9ead02cd5a4bf6c65",
+        "bd989916c872fb8bba3eadbf501e08ceb6c46753e57203558c81a253a9ec45f3",
+        "52c435ff51ee9eb89079d95eeb8b5f7e588f9196a0c42294b5fd0f7c01bf71b9",
+        "8d259a808ea70458ef34fb3b9afbffda0cc691cd3b0eedc11d42cabed3260dc9",
+        "e0ccfd31f665b121bf3fc32f66256f2d1edfd703dc9130d82da940090ad72e87",
+        "09cbd2c5e4f241056e7c22ed6961c0bb564a589c9c1249970630fbc893b93ee5",
+        "7808df2b29142f2d599ed7378080daaa10da704eb56fb161e18bfa8a22b9625d",
+        "f77d91cbd00cdd0d7f6c9b885a41c8b89832046e593ce179bd8b15d476a8ac1f",
+        "2efb2e2805929ec20ee923b9423773bf732c9daa0fa0ac8230ae37fd105d7d25",
+        "6fc338bdd7e843627a907343c494699ed139254990de22e2084f4263c22c59e8",
+        "bf126b7d2d9555c7cef8b09748269db837679badc0cb3407b2ae5574bddc873f",
+        "c11fb3378ba93f6a26c941c8663bb4e322692ff3ec2d85e716dcb0e6e051c7b8",
+        "08de1c8c8f52ca6c3d4ce603c689eada5c920dd5eaea316084783c4944ce7da4",
+        "6a35f35ec07af420d2b1bbc98338b94d735b17e0b635303a67bc9ab668f67605",
+        "7664342c5f137d954f6f7e0ca99a43b933e6555749efc772527ac652d4f122ac",
+        "7c37a236ddb2870405ecbb0eb252633f4ce33a2c865c10da2abb4be4b2677a19",
+        "00b6a7d7bcdc043310e6d5d12f8ded59a472e2b91c9b7273a677f8ef05379ada",
+        "dd9318d8ebd2498098e1ca3dda80a07c062d52a82e4e0b5e145751820c73d974",
+        "833f017b4250ef1dc6d0e9523a55c6d7f71f86be5ae28e7cc11733f242f4da9d",
+        "0a6c4f0bec206d0eb310eac98e424ae6daf576e69e6647fe7b6dcda750f7ccd4",
+        "cf4449484807bcc85a5a3503cb8aeed2087f9424dd864338421a0e06c4d90fd1",
+        "3fe47da838a9d37cdfda008b7f869d742bbaf053395ebfc0f5b4e5423821058a",
+        "c7f4b2880cc39b7beca4f837557391ebb91f7f61cf60cc1d851ec453e5bb8819",
+        "93265ece3d43d437f0d131d3766e428cdc7281c2b0486d50f19c7040db43c679",
+        "23404561b797a0f0ca0cea1894d417157863af9a4a5402cba2e074cdb7623af1",
+        "9ecf20c3c92291f1851cdc70ad3c33476907c55f67d5c091ba0cb9644b3268e4",
+        "b91b36780ffa4072a46b54352d6084151a9320d4676c100709cc95564657fd10",
+        "620c4c9a820a8d6a422f77c1e9ad2b1d69a2f2687efaa92b2a3dff77c31cf998",
+        "324ec6094dc133add196ea95e71854d0545ee5e132693691e28d305c86373bc9",
+        "2def8f610d83d7b2a171b2e2ce5f7c5319641db0e85d6f82cf6cb0f849841fd4"
+      ],
+      "review": {
+        "motion": "Original body held exactly; only the attached fluke bends horizontally.",
+        "identity": "Same byte-verified directional master as the walk, also rendered at neutral phase zero."
+      },
+      "observed_source_size": [
+        384,
+        384
+      ],
+      "period_ms": 2400
+    },
+    "idle-tail-SW": {
+      "direction": "SW",
+      "batch": "round-v2",
+      "h3_job": "r-e31b785afb6a448da20cb713af534023",
+      "matte_job": "r-0bb6860f6cc2441caabd1cb4a1693be1",
+      "runtime_manifest_sha256": "5f143ae3d5cb5217835a572e8e00b4cd0cdaeaeded30112cab32b4c23a9c4382",
+      "prompt_id": "dd315693-0501-49a3-b52d-b2dfc5222d97",
+      "effective_prompt_sha256": "0f98b6b191f1d8bebab16cdd5d60bd54fc7817906f9553bd377a5b6f218f9ac1",
+      "api_graph_sha256": "52d9198082393624df4c1d41e4548355d90865a8d711cdcfc0e22422328dbf51",
+      "source_frame_range": [
+        0,
+        39
+      ],
+      "raw_frame_sha256": [
+        "96811e947c96a1e67967d40dc1ce61493f11b778083e2bd6d6f0f8d009036af9",
+        "13a756e76660f2b2d94947938cbd324597e7126a89bd2c7b5b7707fc7ab33ba3",
+        "8639d5f57cfd043b1f2d5d865a6978157757fed3860e03a7c329095de06ee582",
+        "40c431987df065b4da3e1c3cdd61adf356fac0a42c9951d0312fa145b5ac64bc",
+        "1b4c4af5f8df5908f6a9623318ae5b49741ed70ae09f0a89fbf5efc74173b4b5",
+        "7c3e2993fedb65f3b0ea42516064c6c62e211c9be0d7569cbf33fb2cb857d130",
+        "f5dbec50229caeb626e5c4c45dc377ff0d18faa39db42d0d2da35d4d5a765c4b",
+        "74d03cc48132afb885b1dff0882daf6d1f08f0e35491859d77c340bf1ca753a5",
+        "e9db93bb77deb6691be628b68330e3c11ffebae152a9205f73c08d09f1db283b",
+        "fad4087c3410c859bb91e1420accc55184bd7cd11c76380cff725781d036bd6f",
+        "9ed529f39dcda87a57a9ef3555bf1513ca5d891540672a05600e8dd827cde0d8",
+        "220f38260ffd07dc7394fdb80402fbf5742372acb98b1f667db31d7d5a151ac7",
+        "c7c40d3d03f4f71aca468f91ec0d0656723e05d1a624d3d0a9c10fc823ffef2f",
+        "0c47738d1484193fb998c3bc607fcbf94a00c1db33c964e14a6a2865a41ad8e3",
+        "57a2a97146e7e5540c70404b69f22ae53c253c49b832131fa1e02ce23c18b22e",
+        "5e5e3ecd8c7bbac7896437711a14806f9fd9bfa547029f03796f483cc246aed1",
+        "dbe7158b8f72c9223126706dcd9829a18f4fe15994a4e507232d53ff7fd1e79b",
+        "a8fd65e8a1dc3d58cef055bbc40e36b4645b812cb050cc9dd88f67b7d7392ee1",
+        "e13c87fc4597cf9e6a012a087bbd280714844637c8da09cb4cdf88140379ad0c",
+        "78a515eddd5b71590cb92032389cd7e6ee5de896e28632860679c2b22876061f",
+        "b03acc7f682dbbaaf9c0414e79bb1ff432a4a098757a6f97d9567d36174af5c3",
+        "7f72ccbdea661fcffa1599309e55952a3213ba3c86166e27ed34343cc05708c8",
+        "c77a675e48e76d602617c6618fdcc64dd4376cd94a53c667a42f322921a68fd5",
+        "d794bde7b2273781f3084fd94167f7e2f1abf127d016ec241c7dfa1ceeefe902",
+        "3c15d3d5265cd40d6cfe0a93f7be07488bef550a82e0b66353d20a4be73d9fca",
+        "098de4875a82c77be83e7dbbe5754d6ebb665fa6ba7d0c528f6e7943888e1305",
+        "69bc56f3196993f009e8459e234a51ae6443cca19682266e416b6bb7d8c01af2",
+        "0afeabd066a74ef7f7c1104b0bdae927cd1c87096124956e48edaca7d7d9da88",
+        "3e29332d40a876a98d2c62cc29a9c8d1c610d886d8506937aa49fe53d8e2f660",
+        "857d84052e77cdff80652a7bc1279b5c30bd68f06a15a798f1be6869d54c1a94",
+        "75aa5af943ec23ef7e25b67007bb4940643ddc9595c9c0ff77bfe8e36f42bc2f",
+        "79fe8f5ed6dec0d8a07c03af5ce1b03b4d4190cb59f4390ed86ccc507e2ae310",
+        "b307d84596e6fb02b3966fad2afee05524ea9bf0f0e274b18057cdc4f5969cfb",
+        "ff72222d47cc2e41bba2dd8961fafd25c50ae9585b48e27269506f4cf9897d16",
+        "0cde8e0cb3addeaa4af0f0576a19a31663d83184c19411b84f7c86f26c371ef0",
+        "ab7662f6346aaa0abf124d4047419fff0c624337ecf5484e01fac1ebed1c805a",
+        "43edede9634e2ce46c4213e23858249be783f5b39b18a4355da2e57e687a63dd",
+        "41049afe6677d909ee34902975183b82a7f709166e40722e9f926343fc72bdac",
+        "dbc4fd594e692470afd0ea881bee4a0736a71c19f1112408250ec39902a6902b"
+      ],
+      "review": {
+        "motion": "Original body held exactly; only the attached fluke bends horizontally.",
+        "identity": "Same byte-verified directional master as the walk, also rendered at neutral phase zero."
+      },
+      "observed_source_size": [
+        384,
+        384
+      ],
+      "period_ms": 2400
+    },
+    "idle-tail-W": {
+      "direction": "W",
+      "batch": "round-v2",
+      "h3_job": "r-37427e38eeb640debd6d9bd60da1de8e",
+      "matte_job": "r-c4491897cad140a6a136b98d288165c3",
+      "runtime_manifest_sha256": "5f143ae3d5cb5217835a572e8e00b4cd0cdaeaeded30112cab32b4c23a9c4382",
+      "prompt_id": "eb7ea584-05ab-4686-b124-aae53bbe29a1",
+      "effective_prompt_sha256": "72ec52a4064be5c1ecef2140a38f2d220ba235f5b0dc60a67a537426f6953d11",
+      "api_graph_sha256": "6e7a2c21b01cf26b06d81e0ecfc6bbbc6f24fbcc209d224ac15be86776feef11",
+      "source_frame_range": [
+        0,
+        39
+      ],
+      "raw_frame_sha256": [
+        "ec6a800036b8e0953921d6d280185009e34e2c45ef228a3f283921ae1129cc99",
+        "3b2f16cecee80a130a158ca6aed2e0f936253a5342c3875bc7c4b784c22b40c9",
+        "d878d0e82cecd6abb630ad43249395bad70390ff9604c209a52cac601ad72c0e",
+        "6723b46f15e03c6ce0c260224639480e8f8c006109db83c0d6b7db938e8f5552",
+        "0a4b7ea264dd5d93c7c745fc578ea5e3ee5ea994ea48ad7e84052dd4321c1b20",
+        "42704813b7f1647ae4a5b5a2ce04d114224e1578cd731995edcc7911c1077c06",
+        "8e73c4e9bfa2b2346e10d4b6c69934329dcf7c4083e6f3467ac09dff1e57390e",
+        "2b80fa780487cd236a20432a50c2c129d6af10d1219e6692dac6730ee9902ed0",
+        "c66d4c3496d7450900198ec13b3af91ee1bd4061b3fbdbcab381d65e8231a631",
+        "d883257a32e640789ddb2f41c14af6db10e812e7848e6822821dc562bcb1e303",
+        "901736f4e1cd7ad05db2d63e065694d2f9d748548ae73de68e1243cd0f4a215d",
+        "6db4e31663b7b39bda22aeee07b63f8f1ea16a2aefaad95df0628d884dfd8dbb",
+        "623d8350eac53565dd1aafd3827adddc0c6f1edeffb7535da92bee2e802d25c0",
+        "69fccd5f80bb817e980224525283a93567a397acd1f822370c1e6abd30bc9df2",
+        "ec8065eaf4fce9d145e3fdc26c73a68b18a826f0bd9199245b148be1cc218b91",
+        "e3e86291c52cb2e675b3132efd2dd823c178fb32abd5ee09bab9f1889eae7f84",
+        "cf50796554118c10edba092e4f235d6870cffcefc8567e2228290cb9e3706d8e",
+        "45b02479bab1971a9f67952de9fe4434ab6d85c270a42467d520e18f3efd88b3",
+        "cd4847fbf1ce8ab2e2b933134c212c4f9e2cf3d9c23150df233e041931d9fdd6",
+        "4ae05669973e0ec0f260c5007f6e9bc278b0b3dad3627009ac6d098c2f59d850",
+        "fdc9dd6bde2eca15c54fc1b9e659d91c4903eb2600364493fa4906b76d804a5f",
+        "ff36e77dce86c3fda54a0df9cc0602c361e7144cca1da153c69cd5dc719a6821",
+        "5e05f1873500b96348b00548626a250770b18a22b967d107c569b320d2e842ce",
+        "f1c4521c9d1d7c033afe3ebef3b104ef1dbef04aafaef5023678dee8ffc2a433",
+        "4cd9c0d671d8fcb5611b28a2c999b71a714bcb5d0022197192a5cab9ad1d1dfb",
+        "88e37aa348fa8af6fdbc98a8239a397ecb9d2d28ddefd05edcf2d7ca175d4834",
+        "116d87e4aa1cd989d8dacbe5aca2082625deae6d630103c3fc313f21c54c1483",
+        "07968e2a5522d8fd9e0d9616cb6fbca203c13789672db4b6af468d5c32271a03",
+        "a35d570197dce4278d20ad9b9c1e53475afdb03c147b97f7aa17fc9abfd8ec99",
+        "97625017c6e6405cdb3e0a78847507d8ac80c2f7cc0db6bdad596c35fef581e7",
+        "e44bbc031568625d0f91664813fea1c80e624a676f23a8292f0cc929394700cf",
+        "b08cd5ac8f21ca872d976c3adc9015f87bbef08163eafee4b0974438f82ccfa7",
+        "434a604c666cc791885b6436c576f0b813e9c88d0b1d34e22b7cdd6d1ebdb89d",
+        "40d3dc971deea2ddb96d29e34c62a5e44b44558c225a951f867e024f661aba7e",
+        "df95b0196e735d9b075edfba0b45979b6a49820cb984802c65dc99b4aea42521",
+        "0383d8a6b648f241dc101cc83eddd8fd06c62da9ee1f630c1fb17b6dce0d0449",
+        "b76a89e8b2a3f0ae1d6eee3cb6ba7408a4dc7bf80786f67e85f0f2b5ae86458b",
+        "376910ac0621fc98721518fa2c3893c55dd37d0016f07a03facefec6aa307cbc",
+        "0fe0023ee3ff64457da5c8f6428393f352b0986f4a9981f6a193e095f22cfd0d"
+      ],
+      "review": {
+        "motion": "Original body held exactly; only the attached fluke bends horizontally.",
+        "identity": "Same byte-verified directional master as the walk, also rendered at neutral phase zero."
+      },
+      "observed_source_size": [
+        384,
+        384
+      ],
+      "period_ms": 2400
+    },
+    "idle-tail-NW": {
+      "direction": "NW",
+      "batch": "round-v2",
+      "h3_job": "r-88a0ad831af54fd59589a9ed4e566a56",
+      "matte_job": "r-bdbc7bb041654fd38d3d3353b0f4f0d9",
+      "runtime_manifest_sha256": "5f143ae3d5cb5217835a572e8e00b4cd0cdaeaeded30112cab32b4c23a9c4382",
+      "prompt_id": "9637465b-0cf5-4044-8f00-4ae335c545bb",
+      "effective_prompt_sha256": "e31fcd828c1a8bdd2e18e76ab6ec05f63f69e8a5650230bb50d7caa523cb508f",
+      "api_graph_sha256": "059d35aae36c8a45959ee5cb3cc9a5371f8f1dbc56ba48284a8e1b7724b8d458",
+      "source_frame_range": [
+        0,
+        39
+      ],
+      "raw_frame_sha256": [
+        "625053c1e6ca86ba42634b2cbe528e0f04776e82c9c59882a37881b08acd7f24",
+        "ed5eb3d5bc79734e0467a9620275f55651594f9b0358c70c15df3a7ee0c82096",
+        "853015ff50eee7cc513825fd2261295dfd6831467099206b8706132e7037d518",
+        "b22c6c2dd923ec4aa20a8f26f5ea7922078d3cb4f1f887a9107d3979d06d8c54",
+        "d330aa165d9defe6fa93d6eb57b066ab9052a4ff885adc43ae28f1913a376590",
+        "f910fb0946b93790781e3169d1592037ac71326cd62d199629ef281125a4268d",
+        "703f8b80e161bfbb65c82aa21ecd6047e460d6869f969a9005d2181ab028ff51",
+        "5de357bfb4329f717efe111cca760891aca68160a454aa85a88b9818bd2f734c",
+        "895f1ce38048b037f937a18f06abe01a8bfcd32ee194bdf8889fe67627041176",
+        "a3120ed57a8b7836a1073eaff2bbb09caa4a4dc315de8858ae2bcd19abb70852",
+        "2a794822669fadb12f67fa840196c274516d45a485fe850a2f9e3fe16f3d57a5",
+        "4cabdfb11376b0a3b9e816f5d2c35e80cda5a367514c2e0cce9080245327c09e",
+        "a7a8afc6ad8780f66e0a12095c02b93367fea73dc025890c8b388ab02ede4f71",
+        "468af76c0474375ebb0aae5eab792210179d84fef09bd9e4eadc187050fc40f5",
+        "eabbbb641d4859830a2542e6df866afb1f40a951a49bed8b98a781c6307d5c22",
+        "02d32724d3edd9f40c5b6aad71295249d61cd1691b5ca350064271200b979a08",
+        "a76c0e7ee48998814a0c1ffa81f513e519e33e9918a1ce4530128d69cabae0f1",
+        "fef35893d24ab1a5da06b8909ce0c455a31090d840a96a56bf494eaabfcf8f81",
+        "2c8410cc8ec94b735917e5b1cf95eedb07fb227b00553580df762388101e1b79",
+        "f9c1907356cf71bd5a86b4b395841abdc2c49aaabbf8b661c94c858f524bea5d",
+        "975d2b976327525c9d49ba048ff25340eb0d1ea1dd3734f5712f83fe4df1715e",
+        "6bd43fbebdf053d82b818bbd432fde17a3c8133203e619a06f08072f7a02201b",
+        "5fd92a2f2be72147fad0efa7eca7313b1eb76f48dfe3f9e73ba29f35a498dcd7",
+        "d2da7b3f69a1c9435f9a31dca1de7115cdbb40620cb3d1ab4ac820b67c077d26",
+        "d3c8af610664b40b83d12d47a596ca779b033cff63b71ee570425a14007dfa5c",
+        "6a2d06ccffa78026a08aa18717d2c3df425ce14e6be9288d9624f5160dbf7f9a",
+        "a0af2c7e097c3254a85b980b63fc9b40dd53861f76deb4e4150b27372dd1bb33",
+        "726b16a40f45bf48bcd292c6d821e74f14df957ebb90e8daf028f026f673ef2f",
+        "e72979affe2bc28393ff8735caf27a1e371c737973a61669c21b907b9a23f5ea",
+        "defcc53c4c7de59e12ca440233cb37dee1bd844193d2bd84bb54957d94fdfd83",
+        "0191632f52afe73cb73559adefe5ff56c11b02f0ecd854bdffc36abfb141f5e3",
+        "1097453f438a9a4095cb4d605ac7a238abacbb8b0f8b447ae61753302750a4e9",
+        "e66d665c0d517d992a5e5b73045ebf9e50df7b8a1ed6194b32fc83e8022a1f4a",
+        "e8f579ecf78b61f3d4145f34202ba6fcb7cede06eafd0c6228151f8800be90a6",
+        "a4731eb0ca41af2ebf7db73c08fb2692396b199394334e430ca333942e49a385",
+        "6074e4b9f46b3eb888562f961dfe2c8af0b37aaf9eb57c20840590e790573a82",
+        "ad295f8886c60a166f1a67b75997ee34dd1c260e2802956913178b00f596f80e",
+        "02ae8d792bfbba58ea028e9d4c044eb963791716890d23da0d3e0e44143d62ef",
+        "bd5572b433b33ec0c91e2af915f11dbe86f73459e338f7ae43bf110c1e2d8515"
+      ],
+      "review": {
+        "motion": "Original body held exactly; only the attached fluke bends horizontally.",
+        "identity": "Same byte-verified directional master as the walk, also rendered at neutral phase zero."
+      },
+      "observed_source_size": [
+        384,
+        384
+      ],
+      "period_ms": 2400
+    },
+    "raw-walk-S": {
+      "direction": "S",
+      "same_h3_job_as": "walk-S",
+      "h3_job": "r-68a12e21330d48ae848fb56ecfe6cbfc",
+      "prompt_id": "c70eff94-c88c-4017-aaaa-d3e6ece3f1a5",
+      "source_frame_range": [
+        0,
+        22
+      ],
+      "raw_frame_sha256": [
+        "6e65618fb379ce045b1548c8d4a2d5b940a1d5952a7bf8d1e667dde1ea091f50",
+        "1aeeb2d24c7fcf89b587b2e5b63778fa5246b41a3e03ddf5ea6056e85a0ad9e7",
+        "9c2ffad7700495e33f293ffd628de69f071c2d197d592b7d6afd1f3583e1ddf2",
+        "e4aa5798eea44c4b9a20914002cd1ed220b01d9fa9b9d465260806ffa8de5d49",
+        "6f4712cfd65e76abcc6e7115c5ecf91363a3bdecd5f37e72ab779a2191cc1d47",
+        "ad7fc64b583159daa6929b70c930a147bc1a4d55684f245450b21161940da8b3",
+        "eac675d39e2a2a53d21c4de477241fa07d12c77bd8ba7d3db17ca4083988869c",
+        "fdb014cf47f5a847916c3984119764015d5e9718ad3dc5726e49a7a5f2a7cb75",
+        "584ef6b418397905e4553a2a0b6b889dd953c509bdab36bfba096a399cfd9a55",
+        "8d42cdd3a419e7a4b8193a307df089653459e8507d23b1ee163300767f98b8d8",
+        "3a93be128a5c4aec1317a29a8b94f094760bc407d0d1ea380957e8eb15bb89f1",
+        "87059e6f19373df63dea958dbafcd93840711f3b078ff5f95735a84526f7b004",
+        "508d85693a0f3d8f32eb3343026c62620c473f704001a2462ca2d660d3db33e8",
+        "de33cc51e865f4c1fd164d6abbebd4758040c589d67f98d365ec49e5b0cf66b9",
+        "bd7941e25ca0fde6b3d5badeacac8d99185aa1aa460509c0306b0b9764878c7c",
+        "473b261556c62a9d7e6baa56b209eecd7dbbd7e7dfc66cd23b5a7046279d4c90",
+        "c7d9d7992b88b897d2510ce6c9ad0c82ed595fdba22cc1aca738e4127fa4ca94",
+        "577e09962a4a4c1cd6bf566cd91fecb744ce99ce4b45f26ad6747adac3bea420",
+        "4d41b24f9a389dc3be49c12c1db2b5fa4db6d6c48c1eccb40850489aea95c84a",
+        "ad785a86e62bca6b04b10f3e60c69bfbb45ed890b22dfb141c9bad21debcfb86",
+        "52f3f28b73a3978d47b1d47c427a491666bda8e8fdb330f5d261dd2f9a8b9b48",
+        "1b6eb42696215b4f5306701a8d2c82ce2f4c5082e7bd7d40d7fec05a925fe6c8"
+      ],
+      "background": "#808080",
+      "note": "Unmodified H3 output frames before ToonOut, shipped so the matting choice can be tried offline."
+    }
+  }
+}

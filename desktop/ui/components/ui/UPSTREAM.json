@@ -1,0 +1,18 @@
+{
+  "registry": "https://ui.shadcn.com/r/styles/radix-nova",
+  "license": "MIT",
+  "sha256_of_registry_items": {
+    "alert": "aaa6f7ee84101a00522e70c60518c18a8dd65770f9066ce56b0b8c77804409af",
+    "badge": "4c7eae206938e55350a0d506c7b35b4c20bfe8b0f51ad2883fd75d6d4a956c27",
+    "button": "c07a8feb7b7ed07ad5279023e45ce23ed7b5b94c7dba3de5c08f30a2aa037de3",
+    "card": "acf04c936ab6b613ed761067d8c2963508ba0f009f2accf2565aa5c3aeb4c06a",
+    "checkbox": "fe791df77078b10eac5363484b77a7e203be9fa9ff9741a5fced9b2546ae0426",
+    "dialog": "0cc5aed4d38ed5580c8636d1f406192cbc3c001fc4eb9fb6fab39ce2deaca6f6",
+    "input": "2a94c176dcab621485ad6f902ec9a8b928b1a380a13c196d467ae46923e49044",
+    "label": "043f0ce3b7d12e8fcbf4af6aa58bc341894f0a3862af7bc3861d78ef0283361f",
+    "radio-group": "5e6cc661a2a19ea5c38de67c5d48e99039f872dd2b2ffd8de7030d2e8c65c178",
+    "sheet": "2bd0d9a16075ad5d9179b575d71ea1967ba73b1fb39400018b519dd9989607e2",
+    "textarea": "940fc16b5a019922c5f3ccf64d765776bf96eb735eeb8685df7b8e1c29ab75ad",
+    "native-select": "b7768152ec197d3f9c7b4ae12e0f6bdc7de69dc1522e9ddcebb3062346a81d58"
+  }
+}

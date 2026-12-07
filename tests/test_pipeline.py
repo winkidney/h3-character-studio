@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw
 import yaml
 
 from h3_character_studio import core, delivery, extraction, generation, normals, recipe, workflow, reference
+from h3_character_studio.studio import runtime
 
 
 class PipelineTests(unittest.TestCase):
@@ -39,6 +40,19 @@ class PipelineTests(unittest.TestCase):
                   dict(id="copper", kind="ellipsoid", ellipse=[120, 104, 6, 7], metallic=True,
                        palette_colors=[[195, 130, 65]])]
         self.geo.write_text(yaml.safe_dump(dict(schema_version=1, keyframes={0: shapes})))
+
+    def test_exported_webp_follows_animation_loop_setting(self):
+        from h3_character_studio.studio.aw import core as studio_core
+
+        frames = [Image.new("RGBA", (8, 8), color) for color in ("red", "blue")]
+        for name, serializer in (("pipeline", core), ("studio", studio_core)):
+            for loop in (False, True):
+                directory = self.root / f"{name}-{loop}"
+                report = dict(loop=loop, sources=[0, 1], durations_ms=[50, 50],
+                              pivot=[4, 7], effective_source_size=[8, 8], palette_rgb=[])
+                serializer.export_frames(frames, report, directory)
+                with Image.open(directory / "preview.webp") as preview:
+                    self.assertEqual(preview.info["loop"], 0 if loop else 1)
 
     def build_normals(self, animation, geo, target, **kwargs):
         # The fixture's copper rectangle is authored in setUp. Bind its exact
@@ -283,6 +297,32 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(g["17"]["inputs"]["frame_idx"], 27)
         self.assertEqual(g["15"]["class_type"], "H3CharacterRawFrames")
         self.assertFalse(any(n["class_type"].startswith("Pixel") for n in g.values()))
+
+    def test_global_design_reaches_vision_encoder_but_not_timeline(self):
+        settings = runtime.action_settings({"width": 768, "frames": 56, "steps": 40})
+        text = "Original motion prompt.\n"
+        prompt = runtime.generation_prompt({"prompt_mode": "verbatim", "prompt": text}, "#00ff00")
+        g = workflow.graph("north.png", "original", settings, prompt, 2110212803,
+                           identity_reference="design.png", background="#00ff00")
+        encoder = g["6"]
+        self.assertEqual(encoder["class_type"], "MiniMaxH3ReferenceToVideo")
+        self.assertEqual(encoder["inputs"]["prompt"], text)
+        self.assertEqual(encoder["inputs"]["ref_images.ref_image_0"], ["2", 0])
+        self.assertEqual(encoder["inputs"]["ref_images.ref_image_1"], [workflow.IDENTITY_LOADER, 0])
+        self.assertNotIn("vae", encoder["inputs"])
+        self.assertEqual(g["8"]["inputs"]["steps"], 40)
+        self.assertEqual(g["15"]["inputs"]["expected_frames"], 56)
+        self.assertEqual([n["inputs"]["image"] for n in g.values() if n["class_type"] == "LoadImage"],
+                         ["north.png", "design.png"])
+        link = g["7"]["inputs"]["conditioning"]
+        frames = []
+        while g[link[0]]["class_type"] == "MiniMaxH3AddGuide":
+            node = g[link[0]]["inputs"]
+            self.assertEqual(node["image"], ["2", 0])
+            frames.append(node["frame_idx"])
+            link = node["positive"]
+        self.assertEqual(frames, [55, 0])
+        self.assertEqual(link, ["6", 0])
 
     def test_rear_orientation_guides_reach_sampler_without_dangling_links(self):
         settings = dict(recipe.DEFAULTS, extra_guide_frames=[13, 41])

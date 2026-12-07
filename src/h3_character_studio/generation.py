@@ -1,4 +1,7 @@
 """Single submission with frozen references and recoverable ComfyUI history."""
+from contextlib import closing
+import http.client
+import io
 import json
 from pathlib import Path
 import shutil
@@ -11,15 +14,37 @@ import uuid
 from . import core, recipe, workflow
 
 
-def request(url, endpoint, data=None):
+def request(url, endpoint, data=None, *, headers=None, timeout=30, allow_empty=False):
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
         raise ValueError("This workflow connects to a local ComfyUI instance")
     body = json.dumps(data).encode() if data is not None else None
     req = urllib.request.Request(url.rstrip("/") + endpoint, data=body,
-                                 headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as response:
-        return json.load(response)
+                                 headers={"Content-Type": "application/json", **(headers or {})})
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        content = response.read()
+        return {} if allow_empty and not content else json.loads(content)
+
+
+def send_studio_prompt(url, payload, headers, send_gate, record_attempt):
+    # Prepare and connect before taking the shutdown gate. Only the local wire
+    # write is serialized with prepare/abort/commit, never the server response.
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
+        raise ValueError("This workflow connects to a local ComfyUI instance")
+    body = json.dumps(payload).encode()
+    destination = parsed.path.rstrip("/") + "/prompt"
+    with closing(http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=5)) as connection:
+        connection.connect()
+        with send_gate():
+            record_attempt()
+            connection.request("POST", destination, body, {"Content-Type": "application/json", **(headers or {})})
+        with connection.getresponse() as response:
+            content = response.read()
+            if response.status >= 400:
+                raise urllib.error.HTTPError(url.rstrip("/") + "/prompt", response.status, response.reason,
+                                             response.headers, io.BytesIO(content))
+            return json.loads(content)
 
 
 def upload(url, path, name):
@@ -47,7 +72,7 @@ def prepare(path, direction, output, url):
     reference = references[direction]
     shutil.copy2(reference["master"], output / "master.png")
     (output / "character.yaml").write_bytes(Path(path).read_bytes())
-    (output / "prompt.txt").write_text(reference["prompt"] + "\n")
+    (output / "prompt.txt").write_bytes(reference["prompt"].encode("utf-8"))
     identifier = f'{spec["id"]}-{direction}-{uuid.uuid4().hex[:12]}'
     state = dict(schema_version=1, run_id=identifier, character_id=spec["id"], direction=direction,
                  status="preparing", url=url, settings=settings, seed=reference["seed"],
@@ -70,21 +95,29 @@ def prepare(path, direction, output, url):
     return state
 
 
-def submit(output):
+def submit(output, *, headers=None, send_gate=None):
     output = Path(output)
-    state = json.loads((output / "job.json").read_text())
+    state = json.loads((output / "job.json").read_text(encoding="utf-8"))
     if state["status"] != "prepared" or state["submission_attempts"]:
         raise ValueError("This run already attempted submission; resume instead")
     for file, key in (("master.png", "master_sha256"), ("workflow.api.json", "graph_sha256"), ("prompt.txt", "prompt_sha256")):
         if core.digest(output / file) != state[key]:
             raise ValueError("Frozen run input changed: " + file)
-    # Persist uncertainty BEFORE network I/O. A lost response never causes retry.
-    state.update(status="submission_unknown", submission_attempts=1)
-    core.write_json(output / "job.json", state)
-    graph = json.loads((output / "workflow.api.json").read_text())
+    def record_attempt():
+        # Persist uncertainty BEFORE the first request byte. A lost response
+        # never causes retry and a parked submission still has zero attempts.
+        state.update(status="submission_unknown", submission_attempts=1)
+        core.write_json(output / "job.json", state)
+
+    graph = json.loads((output / "workflow.api.json").read_text(encoding="utf-8"))
     try:
-        response = request(state["url"], "/prompt", dict(prompt=graph, client_id=state["client_id"],
-                            extra_data={"h3_character_run_id": state["run_id"]}))
+        payload = dict(prompt=graph, client_id=state["client_id"], extra_data={"h3_character_run_id": state["run_id"]})
+        if send_gate:
+            response = send_studio_prompt(state["url"], payload, headers, send_gate, record_attempt)
+        else:
+            record_attempt()
+            options = {"headers": headers} if headers else {}
+            response = request(state["url"], "/prompt", payload, **options)
         if response.get("node_errors") or "prompt_id" not in response:
             state.update(status="rejected", response=response)
         else:
@@ -94,7 +127,9 @@ def submit(output):
             state.update(status="rejected", error=error.read().decode(errors="replace"))
         else:
             state["error"] = str(error)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        if not state["submission_attempts"]:
+            raise
         state["error"] = str(error)
     core.write_json(output / "job.json", state)
     return state
@@ -113,7 +148,7 @@ def find_submission(state, queue, history):
 
 def follow(output, seconds=30):
     output = Path(output)
-    state = json.loads((output / "job.json").read_text())
+    state = json.loads((output / "job.json").read_text(encoding="utf-8"))
     if state["status"] in ("prepared", "preparing", "rejected"):
         return state
     deadline = time.monotonic() + seconds

@@ -5,6 +5,38 @@ from PIL import Image
 from . import core
 
 
+def subject_bounds(image):
+    alpha = image.convert("RGBA").getchannel("A").point([0] * 128 + [255] * 128)
+    return alpha.getbbox() if alpha.getextrema() == (0, 255) else None
+
+
+def shared_motion_layout(bounds, width, height, *, upscale=False):
+    """One square-safe figure height and floor for all directions of a role."""
+    square = min(width, height)
+    limit = 7 * square // 8
+    heights = [600 * square // 768]
+    for x0, y0, x1, y1 in bounds:
+        source_h = y1 - y0
+        heights.append(limit * source_h // (x1 - x0))
+        if not upscale:
+            heights.append(source_h)
+    return {"width": width, "height": height, "figure_height": min(heights),
+            "ground": (height - square) // 2 + 15 * square // 16}
+
+
+def frame_motion_reference(image, bounds, layout):
+    """Frame the original once, before H3. Never change an animation frame."""
+    tile = image.convert("RGBA").crop(bounds)
+    if min(tile.size) <= 0 or layout["figure_height"] < 1:
+        raise ValueError("Invalid character reference framing")
+    w, h = layout["width"], layout["height"]
+    scale = layout["figure_height"] / tile.height
+    fitted = tile.resize((max(1, round(tile.width * scale)), layout["figure_height"]), Image.Resampling.NEAREST)
+    result = Image.new("RGBA", (w, h))
+    result.paste(fitted, ((w - fitted.width) // 2, layout["ground"] - fitted.height))
+    return result
+
+
 def normalize(source, output, *, root_x, size=768, height=648, ground=720):
     source, output = Path(source), Path(output)
     if output.exists():

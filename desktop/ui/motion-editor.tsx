@@ -1,0 +1,205 @@
+import {isDirectionalMotion} from './types';
+import {useState} from 'react';
+import {CopyIcon, FileTextIcon, ImagePlusIcon, SlidersHorizontalIcon, Trash2Icon} from 'lucide-react';
+import {Button} from '@/components/ui/button';
+import {Checkbox} from '@/components/ui/checkbox';
+import {Dialog, DialogClose, DialogTrigger} from '@/components/ui/dialog';
+import {Input} from '@/components/ui/input';
+import {Label} from '@/components/ui/label';
+import {NativeSelect} from '@/components/ui/native-select';
+import {EditorDialog} from './editor-dialog';
+import {Field} from './field';
+import {directionImage} from './inputs';
+import {imageTitle, translate, useI18n, type MessageKey} from './i18n';
+import {actionIssue, selectedDirections} from './canvas-model';
+import {PromptDialog} from './prompt-editor';
+import {h3StatusMessage} from './settings';
+import {asset, directions, type ActionNode, type Direction, type DirectionOverride, type Invoke, type MotionCommon,
+  type MotionSubmission, type Project, type PromptLayer, type State} from './types';
+
+type EditNode=(edit:(node:ActionNode)=>ActionNode)=>void;
+
+export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project,state,global,recipeReady,busy,run,onH3Settings}:{
+  node:ActionNode; onChange:EditNode; onDuplicate?:()=>void; onRemove:()=>void;
+  onQueue:(row:MotionSubmission)=>void; project:Project;state:State;global:PromptLayer;recipeReady:boolean;busy:boolean;run:Invoke;
+  onH3Settings:()=>void;
+}) {
+  const {t}=useI18n();
+  const [direction,onDirection]=useState<Direction>();
+  const [batchChoice,setBatch]=useState<boolean>();
+  const {common}=node;
+  const directional=isDirectionalMotion(common.action);
+  const chosen=selectedDirections(node,project);
+  const focused=direction&&chosen.includes(direction)?direction:chosen.find(d=>project.masters[d])??chosen[0]??'S';
+  const batch=batchChoice??chosen.every(d=>!!project.masters[d]);
+  const launchDirections=directional&&batch?chosen:[focused];
+  const issue=actionIssue(node,project,state.h3_options,global,launchDirections);
+  const usable=state.h3?.phase==='ready'&&!state.native_active;
+  const setupIssue=state.h3&&'issue' in state.h3?state.h3.issue:undefined;
+  const launch=(process:boolean)=>onQueue({id:node.id,directions:launchDirections,process});
+  // Disabled buttons explain themselves on hover, not only in the line below.
+  const blocked=issue?translate(t,issue):!usable?(state.native_active?t('queue.nativeNotice'):translate(t,setupIssue??h3StatusMessage(state.h3))):undefined;
+  const directionOption=(d:Direction)=><option key={d} value={d}>{d} · {t(`direction.${d}`)}
+    {!project.masters[d]?' · '+t('inputs.missing'):''}</option>;
+  const selectView=(d:Direction)=>onChange(current=>({...current,directions:[d],view_id:''}));
+  const oneView=directions.filter(d=>d===focused||project.masters[d]);
+  return <div className="motion-editor">
+    <div className="inline spread motion-card-meta">
+      <span className="editor-tag">{t(directional?'motionCard.directional':'motionCard.single')}</span>
+      <small className="mono">{common.frames} {t('motionCard.frames')} · {common.steps} {t('motionCard.steps')}</small>
+    </div>
+    {directional?<div className={chosen.length>1?'motion-grid launch-scope':undefined}>
+      <Field label={t('action.editDirection')}><NativeSelect value={focused} onChange={e=>onDirection(e.target.value as Direction)}>
+        {(chosen.length?chosen:[focused]).map(directionOption)}
+      </NativeSelect></Field>
+      {chosen.length>1&&<Field label={t('board.generateScope')}><NativeSelect value={batch?'all':'one'} onChange={e=>setBatch(e.target.value==='all')}>
+        <option value="all">{t('action.generateMany',{count:chosen.length})}</option>
+        <option value="one">{t('action.generateDirection',{direction:focused})}</option>
+      </NativeSelect></Field>}
+    </div>:<Field label={t('motionCard.sourceDirection')}><NativeSelect value={focused} onChange={e=>selectView(e.target.value as Direction)}>
+      {oneView.map(directionOption)}
+    </NativeSelect></Field>}
+    <div className="inline motion-launch">
+      <Button size="sm" disabled={busy||!usable||!!issue} title={blocked} onClick={()=>launch(false)}>{t('board.generateOnly')}</Button>
+      <Button size="sm" variant="outline" disabled={busy||!usable||!!issue||!recipeReady}
+        title={blocked??(!recipeReady?t('guide.recipeFirst'):undefined)} onClick={()=>launch(true)}>{t('board.generateProcess')}</Button>
+    </div>
+    {issue?<small className="card-issue">{translate(t,issue)}</small>:!usable&&
+      <div className="motion-backend-hint">
+        <small className="muted">{state.native_active?t('queue.nativeNotice'):translate(t,setupIssue??h3StatusMessage(state.h3))}</small>
+        {!state.native_active&&setupIssue&&<Button size="sm" variant="link" onClick={onH3Settings}>{t('h3Setup.openSettings')}</Button>}
+      </div>}
+    <div className="inline wrap card-edit-actions">
+      <PromptDialog trigger={<Button size="sm" variant="ghost"><FileTextIcon/>{t('prompt.edit')}</Button>} project={project}
+        node={node} direction={focused} actions={[]} global={global} onNode={onChange}/>
+      <Dialog>
+        <DialogTrigger asChild><Button size="sm" variant="ghost"><SlidersHorizontalIcon/>{t('editor.parameters')}</Button></DialogTrigger>
+        <EditorDialog title={node.name||t('action.newName')} description={t('motionCard.settingsHelp')}>
+          <MotionSettings node={node} focused={focused} chosen={chosen} selectDirection={onDirection}
+            onChange={onChange} onDuplicate={onDuplicate} onRemove={onRemove} project={project} state={state} run={run}/>
+        </EditorDialog>
+      </Dialog>
+    </div>
+  </div>;
+}
+
+function MotionSettings({node,focused,chosen,selectDirection,onChange,onDuplicate,onRemove,project,state,run}:{
+  node:ActionNode;focused:Direction;chosen:Direction[];selectDirection:(d:Direction)=>void;onChange:EditNode;
+  onDuplicate?:()=>void;onRemove:()=>void;project:Project;state:State;run:Invoke;
+}) {
+  const {t}=useI18n();
+  const {common}=node;
+  const directional=isDirectionalMotion(common.action);
+  const override=directional?node.overrides[focused]??{}:{};
+  const viewId=directional?override.view_id??'':node.view_id;
+  const selectedView=project.images.find(i=>i.id===viewId)??directionImage(project,focused);
+  const identity=(node.use_identity&&project.images.find(i=>i.id===(common.identity_id||project.identity)))||undefined;
+  const originals=project.images.filter(i=>i.provenance.provider!=='approved-master');
+  const set=<K extends keyof MotionCommon>(key:K,value:MotionCommon[K])=>
+    onChange(row=>({...row,common:{...row.common,[key]:value}}));
+  const putOverride=(edit:DirectionOverride)=>onChange(row=>({...row,overrides:{...row.overrides,[focused]:{...row.overrides[focused],...edit}}}));
+  const setView=(id:string)=>directional?putOverride({view_id:id||undefined}):onChange(row=>({...row,view_id:id}));
+  const upload=async()=>{
+    const [path]=await window.studio.choose('png');
+    if(path){
+      const response=await run('image.import',{path,role:'motion-reference'}) as {image?:string}|undefined;
+      if(response?.image)setView(response.image);
+    }
+  };
+  const range=(key:'width'|'height'|'frames',label:MessageKey,values:number[])=><Field label={t(label)}>
+    <NativeSelect value={common[key]} onChange={e=>set(key,+e.target.value)}>{values.map(n=><option key={n}>{n}</option>)}</NativeSelect>
+  </Field>;
+  const numeric=(key:'steps'|'fps'|'denoise'|'tile_size'|'overlap'|'temporal_size'|'temporal_overlap',
+    label:MessageKey,min:number,max:number,step:number|'any'=1)=><Field label={t(label)}>
+      <Input type="number" step={step} min={min} max={max} value={Number.isFinite(common[key])?common[key]:''}
+        onChange={e=>set(key,e.target.valueAsNumber)}/></Field>;
+  const toggle=(key:'anchor_end'|'allow_upscale',label:MessageKey)=><Label className="toggle">
+    <Checkbox checked={common[key]} onCheckedChange={v=>set(key,v===true)}/>{t(label)}</Label>;
+  const choice=(key:'sampler'|'scheduler',label:MessageKey,items:string[])=><Field label={t(label)}>
+    <NativeSelect value={common[key]} onChange={e=>set(key,e.target.value)}>{items.map(v=><option key={v}>{v}</option>)}</NativeSelect>
+  </Field>;
+  return <div className="editor-settings">
+    <Field label={t('action.name')}><Input maxLength={80} value={node.name} onChange={e=>onChange(row=>({...row,name:e.target.value}))}/></Field>
+    {directional&&<section className="editor-section">
+      <div className="inline spread wrap"><h3>{t('inputs.directions')}</h3><Button variant="ghost" size="sm"
+        onClick={()=>onChange(row=>({...row,directions:[...directions]}))}>{t('action.allDirections')}</Button></div>
+      <div className="motion-directions">{directions.map(d=><Button key={d} size="sm" variant="outline" aria-pressed={chosen.includes(d)}
+        title={t(`direction.${d}`)} onClick={()=>{
+          if(chosen.includes(d)&&chosen.length===1)return;
+          const next=chosen.includes(d)?chosen.filter(x=>x!==d):directions.filter(x=>x===d||chosen.includes(x));
+          onChange(row=>({...row,directions:next}));
+          selectDirection(next.includes(d)?d:next[0]);
+        }}>{d}{!project.masters[d]&&<span className="missing-dot" aria-label={t('inputs.missing')}>·</span>}</Button>)}</div>
+    </section>}
+    <section className="editor-section">
+      <div className="inline spread wrap"><h3>{t('inputs.references')}</h3>
+        {directional&&chosen.length>1?<NativeSelect aria-label={t('action.editDirection')} value={focused}
+          onChange={e=>selectDirection(e.target.value as Direction)}>
+          {chosen.map(d=><option key={d} value={d}>{d} · {t(`direction.${d}`)}</option>)}
+        </NativeSelect>:<span className="editor-tag">{focused} · {t(`direction.${focused}`)}</span>}
+      </div>
+      <div className="motion-references">
+        {[{image:selectedView,name:t('h3.view')},{image:identity,name:t('h3.identity')}].map(({image,name})=>
+          <div key={name} className="motion-ref-header">
+            <span className="motion-ref-thumb">{image&&<img src={asset(project.id,image.path)} alt=""/>}</span>
+            <span className="motion-ref-meta"><strong>{name}</strong><small>{image?.label||t('inputs.missing')}</small></span>
+          </div>)}
+      </div>
+      <div className="motion-grid">
+        <Field label={t('h3.view')}><div className="motion-ref-controls">
+          <NativeSelect aria-label={t('h3.view')} value={viewId} onChange={e=>setView(e.target.value)}>
+            <option value="">{t('action.inheritReference')}</option>
+            {originals.map(i=><option value={i.id} key={i.id}>{imageTitle(t,i)}</option>)}
+          </NativeSelect>
+          <Button variant="outline" size="icon" aria-label={t('h3.chooseViewPng')} onClick={()=>void upload()}><ImagePlusIcon/></Button>
+        </div></Field>
+        <Field label={t('h3.identity')}><NativeSelect value={node.use_identity?(common.identity_id||'default'):'none'}
+          onChange={e=>{
+            const value=e.target.value;
+            onChange(row=>({...row,use_identity:value!=='none',common:{...row.common,identity_id:['default','none'].includes(value)?'':value}}));
+          }}>
+          <option value="default">{t('action.inheritDesign')}</option><option value="none">{t('inputs.noDesign')}</option>
+          {originals.map(i=><option value={i.id} key={i.id}>{imageTitle(t,i)}</option>)}
+        </NativeSelect></Field>
+      </div>
+    </section>
+    <section className="editor-section">
+      <h3>{t('h3.advancedParameters')}</h3>
+      <div className="motion-grid">
+        {range('frames','h3.frames',state.h3_options.frames)}
+        <Field label={t('action.duration')}><div className="duration-readout mono">{(common.frames/common.fps).toFixed(2)} s</div></Field>
+        {range('width','h3.width',state.h3_options.canvas)}{range('height','h3.height',state.h3_options.canvas)}
+        {numeric('steps','h3.steps',1,100)}{numeric('fps','h3.outputFps',1,60,'any')}
+        <Field label={t('h3.seed')}><Input inputMode="numeric" value={common.seed} onChange={e=>set('seed',e.target.value)}/></Field>
+        {directional&&<Field label={t('action.overrideSeed')+' · '+focused}><Input inputMode="numeric" value={override.seed??''}
+          placeholder={common.seed} onChange={e=>putOverride({seed:e.target.value||undefined})}/></Field>}
+      </div>
+      <Field label={t('h3.background')}><Input value={common.background} onChange={e=>set('background',e.target.value)}/></Field>
+      <div className="motion-colors">
+        {([['auto','h3.colorAuto'],['#808080','h3.colorGray'],['#00ff00','h3.colorGreen'],['#ff00ff','h3.colorMagenta']] as const).map(([color,label])=>
+          <Button key={color} size="sm" variant="outline" aria-pressed={common.background===color} onClick={()=>set('background',color)}>{t(label)}</Button>)}
+      </div>
+      <div className="inline wrap">
+        <Label className="toggle"><Checkbox checked={node.loop} onCheckedChange={value=>onChange(row=>({...row,loop:value===true}))}/>{t('pixel.loop')}</Label>
+        {toggle('anchor_end','h3.anchorEnd')}
+      </div>
+      <details><summary>{t('motionCard.advanced')}</summary>
+        <div className="motion-grid">
+          {choice('sampler','h3.sampler',state.h3_options.samplers)}{choice('scheduler','h3.scheduler',state.h3_options.schedulers)}
+          {numeric('denoise','h3.denoise',0.01,1,0.01)}
+          {numeric('tile_size','h3.tileSize',64,4096,32)}{numeric('overlap','h3.overlap',0,4096,32)}
+          {numeric('temporal_size','h3.temporalSize',8,4096,4)}{numeric('temporal_overlap','h3.temporalOverlap',4,4096,4)}
+        </div>
+        {toggle('allow_upscale','h3.allowUpscale')}
+        <div className="inline wrap">
+          <Button size="sm" variant="outline" disabled={state.h3?.phase!=='ready'} onClick={()=>void run('native.open')}>{t('native.open')}</Button>
+          {state.native_active&&<Button size="sm" variant="outline" onClick={()=>void run('native.resume')}>{t('native.resume')}</Button>}
+        </div>
+      </details>
+    </section>
+    <div className="inline wrap">
+      <DialogClose asChild><Button type="button" variant="outline" size="sm" disabled={!onDuplicate} onClick={onDuplicate}><CopyIcon/>{t('action.duplicate')}</Button></DialogClose>
+      <DialogClose asChild><Button type="button" variant="ghost" size="sm" onClick={onRemove}><Trash2Icon/>{t('action.remove')}</Button></DialogClose>
+    </div>
+  </div>;
+}

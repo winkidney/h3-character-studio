@@ -1,5 +1,7 @@
 # H3 character studio
 
+桌面版在无限画布上编辑角色参考、八向行走、独立动作和像素加工，支持 H3 分层提示词、逐帧预览与图集导出。Windows 与 Linux 的使用方式见[桌面版手册](docs/desktop.md)，交互见[用户流程](docs/desktop-ux.md)。下方保留独立 CLI 与角色生产流程。
+
 从四方向角色母版与提示词生成 H3 动画，保留原始帧，用 ToonOut 抠图并直接导出 256×256 像素序列，再绘制逐帧几何法线和金属材质蒙版。
 
 这是从 AssetWorkbench 和 hd-2d-godot 角色制作流程抽取的独立 Python 项目。运行时不需要这两个源码仓库，不包含工作台网页、VGP 或游戏场景。来源文件与摘要见 [SOURCE.json](SOURCE.json)。
@@ -9,6 +11,16 @@
 青绿少女四方向已实际生成，256动画、108帧法线和金属蒙版已在Godot GPU验证，制作实录见 [青绿少女案例](docs/jade-traveler-production.md)。模型推理具有随机性，提示词和来源摘要用于追踪，不承诺不同设备生成相同像素。游戏演示和视频不会改变正式主角。
 
 最新视频采用效果先行的三分钟结构、jibijibi-game 像素字体和分段进度 overlay。新增实际 GPU 交互调参和保存工具；当前四向片使用用户选定的点光 2.65、环境光 0，动画以 1× 正常行走，当前方向以四种颜色高亮，见 [剪辑 runbook](docs/runbooks/06-editing.md)。冷暖环绕已按用户确认的新参数替换，底部采用原配色分段框，短标题在框内、上方附说明。制作页注明实际模型／工作流来源与失败／纠正环节，素材图分别解释用途；片尾含像素文字“三连”动画。
+
+## 桌面版快速上手
+
+1. 下载对应平台的安装包并打开。首页有三张起步卡。
+2. **体验示例**不需要 GPU：打开 DeepSeek 大肥鱼示例，按画布上方的引导条走到导出。
+3. **准备 H3**：网络正常选「联网一键准备」，一次下载运行包和缺少的权重；网络受限时拿到离线包目录，选其中的 `h3-offline-….json` 导入。
+4. 生成后在加工卡选择抠图方式：内置 ToonOut，或打开抠图工坊手动取色（无需 GPU）。
+5. 在项目导出卡点「全部导出（各组最新）」，得到 PNG 序列、图集、透明 WebP、`character.json` 和逐段元数据。
+
+开发环境：`make bootstrap`，然后 `make dev`；测试用 `make test` 和 `npm --prefix desktop test`。详见[桌面版手册](docs/desktop.md)。
 
 ## 安装与使用
 
@@ -41,6 +53,8 @@ make wheel
 讲解重点：[逐帧输出通过，衣物为什么仍像平面](docs/topics/clothing-normals.md)，记录银饰少女精度对照、重绘与实际受光检查。
 
 ## 输入与产物
+
+角色动作的逐方向验收方法见[角色动作验收](docs/animation-quality.md)。
 
 `character.yaml` 接受角色 ID、四方向参考 PNG、各方向提示词或提示词文件、种子、H3 帧数与采样参数。母版可以是高分辨率 RGBA 图，ComfyUI 统一投影到 768×768。四方向独立生成，左右和背面都不镜像代替。示例格式见 [角色配置](examples/jade-traveler/character.template.yaml)。
 

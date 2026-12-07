@@ -1,0 +1,116 @@
+import type {Issue, Message, Preferences} from './i18n';
+
+export type Direction = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
+export type Motion = 'walk' | 'run' | 'idle-breathe' | 'idle-look' | 'idle-tail' | 'dance' | 'custom';
+export const directions: Direction[] = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+export const fields = ['role', 'style', 'silhouette', 'outfit', 'colors', 'notes'] as const;
+export type Template = {id: string; title: string} & Record<typeof fields[number], string>;
+export type Image = {id: string; path: string; label: string; sha256: string; size?: [number, number];
+  provenance: {provider: string; direction?: Direction; design?: string; job?: string; source?:string}};
+export type Frame = {path: string; duration: string; pts: string; source_index?: number; source_pts?: string};
+export type Version = {number: number; created: number};
+export type Source = {id: string; label: string; size: [number, number]; direction: Direction; frames: Frame[];
+  version: Version;
+  mode: 'rgba' | 'toonout'; provenance: {provider: string; sample?: boolean; action?: Motion;
+    action_id?: string; name?: string; loop?: boolean; sample_recipe?: string; master?: Pick<Image, 'sha256'>;
+    background?: string; branch?: string; derived_from?: string; tool?: {name: string; version?: string}}};
+export type Variant = {size: number; pivot: [number, number]; atlas: string; preview: string; frames: Frame[]};
+export type FinishingMode = 'nearest'|'box-only'|'green-repair'|'magenta-repair';
+export type DarkEdgeParameter = 'dark_max_exclusive'|'neural_support'|'seed_alpha'|'seed_distance'
+  |'minimum_alpha_bound'|'max_reconstruction_error';
+type NumberControl = {default:number; min:number; max:number; integer?:boolean};
+export type Render = {id: string; label: string; direction: Direction; source: string; variants: Variant[]; visual_approval: string;
+  version: Version; options: {loop?: boolean}; frame_count: number; finishing?: {mode:FinishingMode; repaired_pixels?:number}};
+export type JobState = 'queued'|'running'|'reconcile'|'cancelling'|'unknown'|'done'|'failed'|'cancelled'|'interrupted';
+export type Job = {id: string; label: string; state: JobState; kind: 'image' | 'h3' | 'pixels'; detail: string; created:number;
+  action?: Motion; direction?: Direction; action_id?: string; name?: string; version?:Version; source?: string;
+  progress?: Message; max_edge_fit_error?: number; edge_finish?:boolean};
+export type PixelEdgeFailure = {frame:number; x:number; y:number; fit_error:number; limit:number};
+export type MotionDraft = {action:Motion; direction:Direction; prompt:string; prompt_mode:'verbatim'|'studio'; seed:string; background:string;
+  view_id:string; identity_id:string; auto_pixels:boolean; anchor_end:boolean; allow_upscale:boolean;
+  width:number; height:number; frames:number; steps:number; fps:number; sampler:string; scheduler:string; denoise:number;
+  tile_size:number; overlap:number; temporal_size:number; temporal_overlap:number};
+export type MotionOptions = {defaults:MotionDraft; canvas:number[]; frames:number[]; samplers:string[]; schedulers:string[]};
+export const promptFields = ['subject_definitions','summary','retention_analysis','detailed_description',
+  'overall_soundscape','non_diegetic_music'] as const;
+export type PromptField = typeof promptFields[number]|'direction_detail';
+export type PromptLayer = Partial<Record<PromptField,string>>;
+export type PromptScope = 'global'|'action'|'direction';
+export type CompiledPrompt = {parts:Partial<Record<PromptField,{text:string;source:PromptScope|'default'}>>;
+  prompt?:string;background?:string;with_identity?:boolean;issue?:Issue};
+export type MotionCommon = Omit<MotionDraft, 'direction'|'view_id'|'prompt'|'prompt_mode'>;
+export type DirectionOverride = Partial<Pick<MotionDraft, 'seed'|'view_id'>>&{prompt_layer?:PromptLayer;legacy_prompt?:string;legacy_full_body?:boolean};
+export type ActionNode = {id:string; name:string; directions:Direction[]; common:MotionCommon; loop:boolean; use_identity:boolean;
+  overrides:Partial<Record<Direction,DirectionOverride>>; prompt_profile?:'whale-girl'|null;
+  view_id:string;prompt_layer:PromptLayer;legacy_prompt?:string;legacy_full_body?:boolean};
+export type PixelSettings = {
+  start?:string; stop?:string; crop?:string; pivot?:string; durations?:string; regions?:string;
+  loop?:boolean; finish?:boolean; edge?:string; repair?:Partial<Record<DarkEdgeParameter,string>>;
+};
+export type PixelDraft = Record<string,PixelSettings>;
+export type PixelRecipe = Omit<PixelSettings,'start'|'stop'|'crop'|'durations'>;
+export type ExportSize = 128|256;
+export type CanvasDraft = {recipes:Record<string,PixelRecipe>; inputs:Record<string,string>; export_ids:string[]; export_sizes:ExportSize[]};
+export type Workspace = {name:string; action_nodes:ActionNode[]; global_prompt:PromptLayer; pixel_draft:PixelDraft; canvas_draft:CanvasDraft};
+export type MotionSubmission = {id:string; directions?:Direction[]; process:boolean};
+export type Preset = {id:string; animated_preview?:boolean; name:Record<Preferences['locale'],string>};
+export type ActionTemplate = Preset & {direction:Direction;settings:Partial<MotionCommon>;prompt_layer:PromptLayer;loop:boolean};
+export type JobDetails = {prompt?:string; detail:string; direction_input?:Pick<Image,'path'|'sha256'>; spec:{
+  seed:string; background?:string; settings:Partial<MotionDraft>;
+  generation_reference?:Pick<Image,'path'|'sha256'>; identity_reference?:Pick<Image,'path'|'sha256'>;
+  reference_layout?:{width:number;height:number;figure_height:number;ground:number};
+}};
+export type EditableRecipe = {draft:MotionDraft; name:string; loop:boolean; omitted_guides:number;
+  prompt_layer:PromptLayer; direction_detail:string; legacy_prompt:string; legacy_full_body:boolean; prompt_profile:ActionNode['prompt_profile']};
+export type Project = {id: string; root: string; name: string; sample?: boolean; draft: Template; paused: boolean; selected: string | null;
+  identity: string|null; preset: string|null; action_nodes: ActionNode[]; global_prompt:PromptLayer; pixel_draft: PixelDraft; canvas_draft: Partial<CanvasDraft>;
+  masters: Partial<Record<Direction,string>>; references: string[]; images: Image[]; sources: Source[]; renders: Render[];
+  canvas_positions: Partial<Record<string,{x:number;y:number}>>; saved_templates: Template[]; jobs: Job[];
+  job_counts:Partial<Record<JobState,number>>};
+export type H3Readiness = {phase:'checking'|'starting'|'ready'} |
+  {phase:'blocked'|'failed'; issue:Issue};
+export type State = {project: Project | null; recent: string[]; presets: Preset[]; action_templates: ActionTemplate[]; directions: Record<Direction,string>;
+  actions: Record<Motion,string>; h3_options:MotionOptions; pixel_options: {max_edge_fit_error:NumberControl;
+    edge_finish_defaults:Record<Source['mode'],boolean>; dark_edge_repair:Record<DarkEdgeParameter,NumberControl>};
+  pack: {ready:boolean; platform:string; installable:boolean; local:boolean; path:string|null;
+    source:'installed'|'manual'|'automatic'|'override'|null};
+  models: {root:string; selected_root:string; ready:boolean; selectable:boolean; issue:Issue|null;
+    missing_bytes:number; free_bytes:number|null;
+    files: {id:string; status:'found'|'missing'|'unreadable'; path:string; size:number}[]};
+  sources: {models:string|null; runtime:string|null; default_models:string; default_runtime:string};
+  export_progress?: SetupProgress|null;
+  matting?: MattingStatus;
+  h3: H3Readiness | null; setup_progress: SetupProgress | null; native_active:boolean; legacy_shutdown_failed?:boolean};
+export type SetupProgress = Message & {bytes_done?:number; bytes_total?:number; rate?:number; step?:number; steps?:number};
+export type BundleReport = {path:string; name:string; release?:string; target_root:string; free_bytes:number|null;
+  copy_bytes:number; can_reference:boolean; ready:boolean;
+  runtime:{included:boolean; installed?:boolean; skipped?:boolean; size?:number; issue?:Issue|null};
+  models:{id:string; size:number; included:boolean; present:boolean; issue?:Issue|null}[]};
+export type Invoke = (method: string, params?: Record<string,unknown>) => Promise<unknown>;
+type Reply<T> = {ok:true; result:T} | {ok:false; issue:Issue};
+
+declare global {
+  interface Window {
+    studio: {
+      call: <T=State>(method: string, params?: Record<string,unknown>) => Promise<Reply<T>>;
+      choose: (kind: 'folder'|'png'|'frames'|'graph'|'runtime'|'bundle'|'matte') => Promise<string[]>;
+      reveal: (path: string) => Promise<boolean>;
+      matting: (project: string, source: string, label: string) =>
+        Promise<{ok: true; result: {status: 'imported'|'cancelled'|'busy'; source?: string}} | {ok: false; issue: Issue}>;
+      preferences: (change?: Partial<Preferences>) => Promise<Preferences>;
+      onClosing: (callback: () => void) => () => void;
+      confirmEdits: () => Promise<'save'|'discard'|'cancel'>;
+      pendingEdits: (draft:(Workspace & {project:string})|null) => void;
+      invalidRaw: (value:boolean) => void;
+      onSavedOnClose: (callback: () => void) => () => void;
+    };
+  }
+}
+
+export const asset = (project: string, path: string) => 'studio-asset://project/preview?' + new URLSearchParams({id: project, path});
+export const presetAsset = (id: string, role: 'design'|'preview'|Direction) => 'studio-asset://preset/preview?' + new URLSearchParams({id, role});
+export const seconds = (frac: string) => {const [n,d='1'] = frac.split('/');return Number(n)/Number(d);};
+
+export const isDirectionalMotion=(action?:Motion)=>action==='walk'||action==='run';
+export type MattingStatus = {version: string|null; origin: 'online'|'bundled'|'bundle'|null; url: string;
+  checked_at?: number; latest?: string; error?: string|null};

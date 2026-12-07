@@ -1,0 +1,636 @@
+{
+  "sample": "deepseek-whale-girl-v3",
+  "master_count": 8,
+  "checks": "actual offline Studio PNG, atlas, lossless WebP and exact rational manifest export",
+  "visual_review": "authoring phase notes; no human approval decision",
+  "clips": {
+    "walk-S": {
+      "frames": 22,
+      "period_ms": 917,
+      "webp_sha256": "039ccd0b1853727e0470223706cccf558b5b5412befbdde14736383910f3e7cb",
+      "source_take_unchanged": true,
+      "frame_geometry_edits": 0,
+      "effective_h3_reference_sha256": "c8659a92d212ba17b4a63626c61366bfc0c56fbf37b9ca95b11160b75a04a6a4",
+      "depth_timing": {
+        "minimum_shoe_center_gap_px": 12.0,
+        "untreated_floor_y_extent": [
+          120,
+          120
+        ],
+        "screen_wrist_difference_for_forward_arm": {
+          "left": [
+            1.77,
+            2.61
+          ],
+          "right": [
+            -4.34,
+            -3.05
+          ]
+        },
+        "body_rise_head_and_torso_px": {
+          "right": [
+            3,
+            2
+          ],
+          "left": [
+            3,
+            3
+          ]
+        },
+        "hand_evidence": "front wrist skin",
+        "mouth": {
+          "frames": 22,
+          "max_pigment_area_at_512": 88.0,
+          "max_band_height_at_512": 10.0
+        }
+      }
+    },
+    "walk-N": {
+      "frames": 22,
+      "period_ms": 917,
+      "webp_sha256": "28b4926506b8f9ec675608d72482cb293fd0f5a736b1cf5b570befb0509f4449",
+      "source_take_unchanged": true,
+      "frame_geometry_edits": 0,
+      "effective_h3_reference_sha256": "49da69ba488301547eaa4d66ca514b09d66674d9420c272636f181739282031d",
+      "depth_timing": {
+        "minimum_shoe_center_gap_px": 12.5,
+        "untreated_floor_y_extent": [
+          119,
+          120
+        ],
+        "screen_wrist_difference_for_forward_arm": {
+          "left": [
+            -5.53,
+            -5.48
+          ],
+          "right": [
+            5.5,
+            5.64
+          ]
+        },
+        "body_rise_head_and_torso_px": {
+          "right": [
+            1,
+            1
+          ],
+          "left": [
+            1,
+            1
+          ]
+        },
+        "hand_evidence": "rear cuff center"
+      }
+    },
+    "walk-NE": {
+      "frames": 27,
+      "period_ms": 1000,
+      "webp_sha256": "c7ff866644788a3f5a439398e124170f1ae55438bb899371eea640887867b84b",
+      "sole_y": 120,
+      "maximum_y_correction": 2,
+      "head_y_span": 6,
+      "floor_specks_removed": 0,
+      "reviewed_poses": [
+        {
+          "source_frame": 11,
+          "observation": "short double-support pose with two separate shoe shapes",
+          "native_support_x": [
+            52,
+            53,
+            54,
+            55,
+            56,
+            57,
+            58,
+            67,
+            68,
+            69,
+            70
+          ]
+        },
+        {
+          "source_frame": 17,
+          "observation": "rear screen-left shoe supports; leading shoe has visible clearance",
+          "native_support_x": [
+            51,
+            52,
+            53,
+            54
+          ]
+        },
+        {
+          "source_frame": 22,
+          "observation": "leading screen-right shoe has taken the weight",
+          "native_support_x": [
+            73,
+            74,
+            75,
+            76,
+            77
+          ]
+        },
+        {
+          "source_frame": 27,
+          "observation": "second shoe passes the planted one below the hem",
+          "native_support_x": [
+            64,
+            65,
+            66,
+            67,
+            68
+          ]
+        },
+        {
+          "source_frame": 35,
+          "observation": "following weight transfer with the opposite leg behind",
+          "native_support_x": [
+            66,
+            67,
+            68
+          ]
+        }
+      ]
+    },
+    "walk-E": {
+      "frames": 33,
+      "period_ms": 1000,
+      "webp_sha256": "d5b8f10d7373e54b4c99689ed106085518cf6d7de60648916a9f2dc12c684d83",
+      "sole_y": 120,
+      "maximum_y_correction": 1,
+      "head_y_span": 4,
+      "floor_specks_removed": 0,
+      "reviewed_poses": [
+        {
+          "source_frame": 11,
+          "observation": "trailing shoe supports while the front toes approach the ground",
+          "native_support_x": [
+            51,
+            52,
+            53,
+            54
+          ]
+        },
+        {
+          "source_frame": 14,
+          "observation": "front shoe reaches the floor before the trailing toe leaves",
+          "native_support_x": [
+            50,
+            51,
+            52,
+            53,
+            54,
+            77,
+            78,
+            79,
+            80
+          ]
+        },
+        {
+          "source_frame": 20,
+          "observation": "planted front foot is under the body as the far leg passes",
+          "native_support_x": [
+            56,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71
+          ]
+        },
+        {
+          "source_frame": 27,
+          "observation": "feet split again at the alternate stride",
+          "native_support_x": [
+            51,
+            52,
+            53,
+            54
+          ]
+        },
+        {
+          "source_frame": 31,
+          "observation": "second front contact overlaps with the trailing shoe",
+          "native_support_x": [
+            51,
+            52,
+            53,
+            54,
+            71,
+            72,
+            73,
+            74,
+            75,
+            76
+          ]
+        },
+        {
+          "source_frame": 39,
+          "observation": "body passes the opposite stance shoe",
+          "native_support_x": [
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71
+          ]
+        }
+      ]
+    },
+    "walk-SE": {
+      "frames": 22,
+      "period_ms": 1000,
+      "webp_sha256": "14b11b190cb881b695769cbd64d68ef2ad9c1057a3d64739d7606949e118b554",
+      "sole_y": 120,
+      "maximum_y_correction": 1,
+      "head_y_span": 5,
+      "floor_specks_removed": 2,
+      "reviewed_poses": [
+        {
+          "source_frame": 12,
+          "observation": "shoes pass under the skirt",
+          "native_support_x": [
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66
+          ]
+        },
+        {
+          "source_frame": 16,
+          "observation": "left and right shoes separate; rear shoe bears weight",
+          "native_support_x": [
+            53,
+            54,
+            55,
+            56,
+            57,
+            58,
+            59
+          ]
+        },
+        {
+          "source_frame": 21,
+          "observation": "front shoe makes new contact while old support starts lifting",
+          "native_support_x": [
+            69,
+            70,
+            71,
+            72,
+            73,
+            74,
+            75,
+            76
+          ]
+        },
+        {
+          "source_frame": 24,
+          "observation": "opposite leg crosses behind the supporting front shoe",
+          "native_support_x": [
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71,
+            72
+          ]
+        },
+        {
+          "source_frame": 32,
+          "observation": "opposite ankle flexes through the next pass",
+          "native_support_x": [
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71,
+            72
+          ]
+        }
+      ]
+    },
+    "walk-SW": {
+      "frames": 18,
+      "period_ms": 1000,
+      "webp_sha256": "db1e1e7faaec157f093709ea1f26832921177863b6b238c000d7d2a3225cd24a",
+      "sole_y": 120,
+      "maximum_y_correction": 2,
+      "head_y_span": 3,
+      "floor_specks_removed": 0,
+      "reviewed_poses": [
+        {
+          "source_frame": 17,
+          "observation": "trailing screen-right shoe holds while front heel is lifted",
+          "native_support_x": [
+            70,
+            71,
+            72,
+            73,
+            74,
+            75,
+            76
+          ]
+        },
+        {
+          "source_frame": 18,
+          "observation": "two soles contact during weight transfer",
+          "native_support_x": [
+            46,
+            47,
+            48,
+            49,
+            50,
+            77,
+            78,
+            79,
+            80
+          ]
+        },
+        {
+          "source_frame": 21,
+          "observation": "front screen-left shoe bears weight as the old heel rises",
+          "native_support_x": [
+            53,
+            54,
+            55,
+            56
+          ]
+        },
+        {
+          "source_frame": 26,
+          "observation": "legs pass in profile beneath the anchored waist",
+          "native_support_x": [
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63
+          ]
+        },
+        {
+          "source_frame": 32,
+          "observation": "second support rolls back and prepares the next reach",
+          "native_support_x": [
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68
+          ]
+        }
+      ]
+    },
+    "walk-W": {
+      "frames": 22,
+      "period_ms": 1000,
+      "webp_sha256": "617939573e4636c8b1176718669216b7acc6ac2319496010fc771f37478975ba",
+      "sole_y": 120,
+      "maximum_y_correction": 1,
+      "head_y_span": 3,
+      "floor_specks_removed": 0,
+      "reviewed_poses": [
+        {
+          "source_frame": 3,
+          "observation": "screen-right trailing shoe supports, leading heel about to touch",
+          "native_support_x": [
+            75,
+            76
+          ]
+        },
+        {
+          "source_frame": 6,
+          "observation": "front shoe down; rear heel lifts",
+          "native_support_x": [
+            50,
+            51,
+            52
+          ]
+        },
+        {
+          "source_frame": 12,
+          "observation": "feet cross in a brief double-support transition",
+          "native_support_x": [
+            59,
+            60,
+            61,
+            62,
+            67,
+            68,
+            69,
+            70
+          ]
+        },
+        {
+          "source_frame": 16,
+          "observation": "alternate front shoe takes the next contact",
+          "native_support_x": [
+            48,
+            49,
+            50
+          ]
+        },
+        {
+          "source_frame": 22,
+          "observation": "passing pose returns to the opposite support",
+          "native_support_x": [
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            67,
+            68,
+            69,
+            70,
+            71
+          ]
+        }
+      ]
+    },
+    "walk-NW": {
+      "frames": 18,
+      "period_ms": 1000,
+      "webp_sha256": "035ce6f7dc7e529ecf79689f41f0ebf19656b12328de0f1208632cae9b546911",
+      "sole_y": 120,
+      "maximum_y_correction": 1,
+      "head_y_span": 2,
+      "floor_specks_removed": 1,
+      "reviewed_poses": [
+        {
+          "source_frame": 14,
+          "observation": "near rear shoe supports; far leading shoe approaches the floor",
+          "native_support_x": [
+            77,
+            78,
+            79,
+            80,
+            81
+          ]
+        },
+        {
+          "source_frame": 16,
+          "observation": "two visible footprint contacts",
+          "native_support_x": [
+            54,
+            55,
+            56,
+            75,
+            76,
+            77,
+            78,
+            79
+          ]
+        },
+        {
+          "source_frame": 18,
+          "observation": "weight shifts onto the front screen-left shoe",
+          "native_support_x": [
+            54,
+            55,
+            56,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62
+          ]
+        },
+        {
+          "source_frame": 22,
+          "observation": "rear shoe swings close to the stance ankle",
+          "native_support_x": [
+            67,
+            68,
+            69,
+            70,
+            71
+          ]
+        },
+        {
+          "source_frame": 29,
+          "observation": "passing leg clears the support as the step repeats",
+          "native_support_x": [
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71,
+            72,
+            73,
+            74,
+            75,
+            76
+          ]
+        }
+      ]
+    },
+    "idle-tail-S": {
+      "frames": 19,
+      "period_ms": 2400,
+      "webp_sha256": "3755fda2edf951bfbd386f613b58ff4f8a3b84146febd9f1e3470035f060162d",
+      "frozen_body_pixels": 5330,
+      "tail_amplitude": 2,
+      "measured_source_range": 6.340000000000003,
+      "outside_tail_changed_pixels": 0
+    },
+    "idle-tail-N": {
+      "frames": 39,
+      "period_ms": 2400,
+      "webp_sha256": "894a002a30464c0a985f37abd0afaa20b5725d362bc052825b6bf40de6cb2f16",
+      "frozen_body_pixels": 4768,
+      "tail_amplitude": 3,
+      "measured_source_range": 5.0,
+      "outside_tail_changed_pixels": 0
+    },
+    "idle-tail-NE": {
+      "frames": 39,
+      "period_ms": 2400,
+      "webp_sha256": "85585fed7b47cdebfbdccdc8e968ea6a5907617a5b52649b0f0f25cfccd8a0e0",
+      "frozen_body_pixels": 3931,
+      "tail_amplitude": 3,
+      "measured_source_range": 18.0,
+      "outside_tail_changed_pixels": 0
+    },
+    "idle-tail-E": {
+      "frames": 39,
+      "period_ms": 2400,
+      "webp_sha256": "c9ac73356881ee27cf3adef0c669678a099ae1fe2e8d7cbd406d6d0f23d8f328",
+      "frozen_body_pixels": 3541,
+      "tail_amplitude": 3,
+      "measured_source_range": 7.0,
+      "outside_tail_changed_pixels": 0
+    },
+    "idle-tail-SE": {
+      "frames": 39,
+      "period_ms": 2400,
+      "webp_sha256": "e058c50bf53793c229e4202b768ceaf1a1b6051682c6313bcc883a61abb12bca",
+      "frozen_body_pixels": 4307,
+      "tail_amplitude": 3,
+      "measured_source_range": 7.0,
+      "outside_tail_changed_pixels": 0
+    },
+    "idle-tail-SW": {
+      "frames": 39,
+      "period_ms": 2400,
+      "webp_sha256": "039004d85868f464661a19cfeb5f4142d8eb751c5c3ca0bd0b1c1af20e3a96a8",
+      "frozen_body_pixels": 4772,
+      "tail_amplitude": 3,
+      "measured_source_range": 9.0,
+      "outside_tail_changed_pixels": 0
+    },
+    "idle-tail-W": {
+      "frames": 39,
+      "period_ms": 2400,
+      "webp_sha256": "32c45c37d500f04a9feae45ac2f28387271521949f779d3936ed96b4e9117ef1",
+      "frozen_body_pixels": 3477,
+      "tail_amplitude": 3,
+      "measured_source_range": 7.0,
+      "outside_tail_changed_pixels": 0
+    },
+    "idle-tail-NW": {
+      "frames": 39,
+      "period_ms": 2400,
+      "webp_sha256": "f903626424608658a64472b508511c0cb1e986e3d8cfea8073fdfd97b56675c8",
+      "frozen_body_pixels": 4031,
+      "tail_amplitude": 3,
+      "measured_source_range": 7.0,
+      "outside_tail_changed_pixels": 0
+    }
+  }
+}

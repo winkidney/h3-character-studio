@@ -27,10 +27,29 @@ def write_json(path, value):
     temp.replace(path)
 
 
-def digest(path):
+def replace_bytes(path, value):
+    """Publish a file without following a pre-existing symbolic link at its name."""
+    path = Path(path)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, suffix=".tmp") as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(value)
+        except Exception:
+            stream.close()
+            temporary.unlink(missing_ok=True)
+            raise
+    try:
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def digest(path, *, cancelled=lambda: False):
     h = hashlib.sha256()
     with Path(path).open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            if cancelled():
+                raise InterruptedError("File verification interrupted")
             h.update(chunk)
     return h.hexdigest()
 
@@ -297,7 +316,7 @@ def export_frames(frames, report, directory):
                         "source": report["sources"][i], "duration_ms": report["durations_ms"][i]})
     (directory / "atlas.png").write_bytes(canonical_png(atlas))
     frames[0].save(directory / "preview.webp", format="WEBP", save_all=True,
-                   append_images=frames[1:], duration=report["durations_ms"], loop=0,
+                   append_images=frames[1:], duration=report["durations_ms"], loop=0 if report["loop"] else 1,
                    lossless=True, exact=True)
     data = {"version": VERSION, "size": [w,h], "pivot": report["pivot"], "loop": report["loop"],
             "atlas": "atlas.png", "effective_source_size": report["effective_source_size"],
