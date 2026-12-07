@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('studio', Object.freeze({
   call: (method, params = {}) => ipcRenderer.invoke('studio:read', method, params),
   choose: kind => ipcRenderer.invoke('studio:choose', kind),
+  reveal: target => ipcRenderer.invoke('studio:reveal', target),
   preferences: change => ipcRenderer.invoke('studio:preferences', change),
   confirmEdits: () => ipcRenderer.invoke('studio:confirm-edits'),
   pendingEdits: draft => ipcRenderer.send('studio:pending-edits', draft),

@@ -658,5 +658,22 @@
   "guide.resetSampleHelp": "Rebuild the sample. The current copy is kept as a backup folder.",
   "guide.resetConfirm": "Rebuild the sample from the start? The current sample folder is kept as a backup.",
   "guide.recipeFirst": "Complete the finishing recipe first.",
-  "sample.resetBusy": "Wait for the running task to finish before resetting the sample."
+  "sample.resetBusy": "Wait for the running task to finish before resetting the sample.",
+  "export.allLatest": "Export all latest · {count}",
+  "export.formats": "Files to include",
+  "export.format.frames": "PNG sequence",
+  "export.format.atlas": "Atlas PNG",
+  "export.format.webp": "Animated WebP",
+  "export.formatHelp.frames": "One transparent PNG per frame.",
+  "export.formatHelp.atlas": "All frames on one sheet, for engines.",
+  "export.formatHelp.webp": "Lossless, transparent, exact frame timing. Good for previews and sharing.",
+  "export.metadata": "Metadata",
+  "export.metadataTag": "Metadata",
+  "export.metadataHelp": "metadata.json per clip: prompt, seed, steps, matting method and finishing settings, plus SHA256SUMS.txt.",
+  "export.zip": "Also make a ZIP",
+  "export.zipHelp": "One file next to the export folder, easy to send.",
+  "export.noFormat": "Choose at least one file type.",
+  "export.reveal": "Show in folder",
+  "progress.export": "Exporting {count}/{total}",
+  "progress.exportZip": "Packing ZIP"
 }

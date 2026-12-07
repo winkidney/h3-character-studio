@@ -658,5 +658,22 @@
   "guide.resetSampleHelp": "重新建立示例。当前示例目录会保留为备份。",
   "guide.resetConfirm": "从头重建示例？当前的示例目录会保留为备份。",
   "guide.recipeFirst": "请先完成加工配方。",
-  "sample.resetBusy": "请等当前任务完成后再重置示例。"
+  "sample.resetBusy": "请等当前任务完成后再重置示例。",
+  "export.allLatest": "全部导出（各组最新）· {count}",
+  "export.formats": "导出内容",
+  "export.format.frames": "PNG 序列",
+  "export.format.atlas": "图集 PNG",
+  "export.format.webp": "动态 WebP",
+  "export.formatHelp.frames": "每帧一张透明 PNG。",
+  "export.formatHelp.atlas": "所有帧拼在一张图上，方便引擎使用。",
+  "export.formatHelp.webp": "无损、透明、帧时长精确，适合预览和分享。",
+  "export.metadata": "元数据",
+  "export.metadataTag": "元数据",
+  "export.metadataHelp": "每段附 metadata.json：提示词、种子、步数、抠图方式和加工参数，并生成 SHA256SUMS.txt。",
+  "export.zip": "同时打包 ZIP",
+  "export.zipHelp": "在导出文件夹旁生成一个文件，方便发送。",
+  "export.noFormat": "请至少选择一种导出内容。",
+  "export.reveal": "在文件夹中显示",
+  "progress.export": "正在导出 {count}/{total}",
+  "progress.exportZip": "正在打包 ZIP"
 }

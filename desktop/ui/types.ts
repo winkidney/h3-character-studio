@@ -77,6 +77,7 @@ export type State = {project: Project | null; recent: string[]; presets: Preset[
     missing_bytes:number; free_bytes:number|null;
     files: {id:string; status:'found'|'missing'|'unreadable'; path:string; size:number}[]};
   sources: {models:string|null; runtime:string|null; default_models:string; default_runtime:string};
+  export_progress?: SetupProgress|null;
   h3: H3Readiness | null; setup_progress: SetupProgress | null; native_active:boolean; legacy_shutdown_failed?:boolean};
 export type SetupProgress = Message & {bytes_done?:number; bytes_total?:number; rate?:number; step?:number; steps?:number};
 export type BundleReport = {path:string; name:string; release?:string; target_root:string; free_bytes:number|null;
@@ -91,6 +92,7 @@ declare global {
     studio: {
       call: <T=State>(method: string, params?: Record<string,unknown>) => Promise<Reply<T>>;
       choose: (kind: 'folder'|'png'|'frames'|'graph'|'runtime'|'bundle') => Promise<string[]>;
+      reveal: (path: string) => Promise<boolean>;
       preferences: (change?: Partial<Preferences>) => Promise<Preferences>;
       onClosing: (callback: () => void) => () => void;
       confirmEdits: () => Promise<'save'|'discard'|'cancel'>;

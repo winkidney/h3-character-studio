@@ -9,6 +9,7 @@ import sqlite3
 import threading
 import time
 import uuid
+import zipfile
 
 from PIL import Image
 
@@ -17,6 +18,8 @@ from .install import read_json
 from .messages import Notice
 from .aw.chroma import DEFAULT_MAX_EDGE_FIT_ERROR
 from .pixels import freeze_options, read_png, relative
+
+EXPORT_FORMATS = ("frames", "atlas", "webp")
 
 TEMPLATES = read_json(workflow.DATA / "desktop-templates.json")
 TEMPLATES_ZH = read_json(workflow.DATA / "desktop-templates.zh-CN.json")
@@ -390,23 +393,44 @@ class Project:
             raise ValueError("Only project-owned preview images can be opened")
         return str(path)
 
-    def export(self, folder, ids, sizes=(128, 256)):
+    def export(self, folder, ids, sizes=(128, 256), formats=EXPORT_FORMATS, *, archive=False, metadata=None,
+               progress=lambda _: None, cancelled=lambda: False):
+        """Copy chosen renders into a new folder. ``metadata(render)`` returns each clip's provenance, or None."""
         if not isinstance(sizes, (list, tuple)) or not sizes or any(type(s) is not int or s not in (128, 256) for s in sizes):
             raise ValueError("Choose 128 px, 256 px or both export sizes")
+        if not isinstance(formats, (list, tuple)) or not formats or any(f not in EXPORT_FORMATS for f in formats):
+            raise ValueError("Choose PNG frames, the atlas, the animated WebP or several of them")
         folder = Path(folder).resolve(strict=True)
         if not ids or not folder.is_dir():
             raise ValueError("Select a finished animation and an export folder")
         name = re.sub(r"[^a-zA-Z0-9_-]+", "-", self.get("name")).strip("-")[:50] or "character"
-        target = folder / f"{name}-sprites-{uuid.uuid4().hex[:8]}"
+        target = folder / f"{name}-sprites-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4]}"
         stage = target.with_name("." + target.name + ".staging")
         stage.mkdir()
+        ids = list(dict.fromkeys(ids))
+        sums, names = {}, set()
+
+        def copy(entry, output, sha):
+            output.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(entry, output)
+            if core.digest(output) != sha:
+                raise ValueError("Export frame or atlas failed its digest check")
+            sums[relative(stage, output)] = sha
+
         try:
             clips = []
-            for id in dict.fromkeys(ids):
+            for done, id in enumerate(ids):
+                if cancelled():
+                    raise InterruptedError("Export cancelled")
+                progress({"key": "progress.export", "values": {"count": done, "total": len(ids)}})
                 assert_id(id)
                 render = self.artifact(id, "render")
                 clip = {k: render[k] for k in ("id", "label", "direction", "visual_approval")}
-                clip["variants"] = []
+                # Readable folder names; the render id breaks ties so two takes never share a folder.
+                base = re.sub(r"[^\w-]+", "-", f'{render["label"]}-{render["direction"]}', flags=re.UNICODE).strip("-")[:60] or id
+                folder_name = base if base not in names else f"{base}-{id[:6]}"
+                names.add(folder_name)
+                clip["folder"], clip["variants"] = folder_name, []
                 for variant in render["variants"]:
                     if type(variant["size"]) is not int or variant["size"] not in (128, 256):
                         raise ValueError("Unknown export size")
@@ -416,31 +440,56 @@ class Project:
                     if core.digest(path) != variant["sha256"]:
                         raise ValueError("Export manifest was modified")
                     manifest = read_json(path)
-                    destination = stage / id / str(variant["size"])
+                    destination = stage / folder_name / str(variant["size"])
                     destination.mkdir(parents=True)
-                    for row in [*manifest["frames"], {"path": manifest["atlas"], "sha256": manifest["atlas_sha256"]},
-                                {"path": "preview.webp", "sha256": manifest["preview_sha256"]}]:
-                        entry = core.contained(path.parent, row["path"])
-                        output = destination / row["path"]
-                        if not output.resolve().is_relative_to(destination):
-                            raise ValueError("Unsafe export path")
-                        output.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copyfile(entry, output)
-                        if core.digest(output) != row["sha256"]:
-                            raise ValueError("Export frame or atlas failed its digest check")
-                    shutil.copyfile(path, destination / "animation.json")
-                    if core.digest(destination / "animation.json") != variant["sha256"]:
-                        raise ValueError("Export manifest changed during copy")
-                    clip["variants"].append(dict(size=variant["size"], pivot=manifest["pivot"], loop=manifest["loop"],
-                        manifest=relative(stage, destination / "animation.json"), atlas=relative(stage, destination / manifest["atlas"]),
-                        frames=[{**frame, "path": relative(stage, destination / frame["path"])} for frame in manifest["frames"]]))
+                    row = dict(size=variant["size"], pivot=manifest["pivot"], loop=manifest["loop"],
+                               durations_ms=[frame.get("duration_ms") for frame in manifest["frames"]])
+                    if "frames" in formats:
+                        for frame in manifest["frames"]:
+                            copy(core.contained(path.parent, frame["path"]), destination / frame["path"], frame["sha256"])
+                        row["frames"] = [{**frame, "path": relative(stage, destination / frame["path"])} for frame in manifest["frames"]]
+                    if "atlas" in formats:
+                        copy(core.contained(path.parent, manifest["atlas"]), destination / manifest["atlas"], manifest["atlas_sha256"])
+                        row["atlas"] = relative(stage, destination / manifest["atlas"])
+                    if "webp" in formats:
+                        copy(core.contained(path.parent, "preview.webp"), destination / "preview.webp", manifest["preview_sha256"])
+                        row["preview"] = relative(stage, destination / "preview.webp")
+                    copy(path, destination / "animation.json", variant["sha256"])
+                    row["manifest"] = relative(stage, destination / "animation.json")
+                    clip["variants"].append(row)
                 if not clip["variants"]:
                     raise ValueError("This version does not contain the requested export size")
+                if metadata:
+                    info = metadata(render)
+                    if info:
+                        core.write_json(stage / folder_name / "metadata.json", info)
+                        clip["metadata"] = f"{folder_name}/metadata.json"
+                        sums[clip["metadata"]] = core.digest(stage / folder_name / "metadata.json")
                 clips.append(clip)
             core.write_json(stage / "character.json", dict(schema_version=1, format="h3-studio-character",
-                            name=self.get("name"), clips=clips))
+                            name=self.get("name"), exported_at=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                            formats=list(formats), sizes=sorted(sizes), clips=clips))
+            sums["character.json"] = core.digest(stage / "character.json")
+            (stage / "SHA256SUMS.txt").write_text("".join(f"{sha}  {path}\n" for path, sha in sorted(sums.items())),
+                                                 encoding="utf-8")
             os.replace(stage, target)
-        except Exception:
-            shutil.rmtree(stage)
+        except BaseException:
+            shutil.rmtree(stage, ignore_errors=True)
             raise
-        return str(target)
+        result = {"folder": str(target), "zip": None, "clips": len(ids)}
+        if archive:
+            progress({"key": "progress.exportZip", "values": {"count": len(ids), "total": len(ids)}})
+            zipped = target.with_suffix(".zip")
+            partial = zipped.with_name(zipped.name + ".part")
+            try:
+                # PNG and WebP are already compressed; storing keeps the archive fast and byte-identical.
+                with zipfile.ZipFile(partial, "x", zipfile.ZIP_STORED) as bundle:
+                    for file in sorted(target.rglob("*")):
+                        if file.is_file():
+                            bundle.write(file, (Path(target.name) / file.relative_to(target)).as_posix())
+                partial.replace(zipped)
+            except BaseException:
+                partial.unlink(missing_ok=True)
+                raise
+            result["zip"] = str(zipped)
+        return result

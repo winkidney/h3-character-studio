@@ -8,13 +8,14 @@ import {Label} from '@/components/ui/label';
 import {NativeSelect} from '@/components/ui/native-select';
 import {Textarea} from '@/components/ui/textarea';
 import {InlinePreview} from './clip-preview';
+import {ProgressLine} from './setup-guide';
 import {Field} from './field';
 import {EditorDialog} from './editor-dialog';
 import {renderTitle, sourceTitle, versionDate} from './history';
 import {pixelIssue, takeGroup} from './canvas-model';
 import {translate, useI18n} from './i18n';
 import {directions, type ActionNode, type CanvasDraft, type DarkEdgeParameter, type Direction, type ExportSize, type Invoke,
-  type PixelEdgeFailure, type PixelRecipe, type PixelSettings, type Project, type Source, type State} from './types';
+  type PixelEdgeFailure, type PixelRecipe, type PixelSettings, type Project, type SetupProgress, type Source, type State} from './types';
 
 function PixelFields({value,edit,state,mode,source}:{value:PixelSettings;edit:(change:Partial<PixelSettings>)=>void;
   state:State;mode:Source['mode'];source?:Source}) {
@@ -147,42 +148,85 @@ export function FinishingCard({project,state,branch,actions,sources,bound,recipe
   </div>;
 }
 
-export function ExportCard({project,actions,draft,edit,run,busy}:{
-  project:Project;actions:ActionNode[];draft:CanvasDraft;edit:(patch:Partial<CanvasDraft>)=>void;run:Invoke;busy:boolean;
+type ExportFormat='frames'|'atlas'|'webp';
+type ExportOptions={formats:ExportFormat[];zip:boolean;metadata:boolean};
+const exportFormats:ExportFormat[]=['frames','atlas','webp'];
+const optionsKey='h3.export.options';
+
+// Output formats are a personal habit, not project data, so they live with the app instead of the project file.
+function useExportOptions():[ExportOptions,(patch:Partial<ExportOptions>)=>void] {
+  const [value,setValue]=useState<ExportOptions>(()=>{
+    try {
+      const saved=JSON.parse(localStorage.getItem(optionsKey)??'null') as ExportOptions|null;
+      if(saved&&saved.formats.length&&saved.formats.every(f=>exportFormats.includes(f)))return saved;
+    } catch {/* fall back to defaults */}
+    return {formats:exportFormats,zip:false,metadata:true};
+  });
+  return [value,patch=>setValue(current=>{
+    const next={...current,...patch};
+    localStorage.setItem(optionsKey,JSON.stringify(next));
+    return next;
+  })];
+}
+
+export function ExportCard({project,actions,draft,edit,run,background,progress,busy}:{
+  project:Project;actions:ActionNode[];draft:CanvasDraft;edit:(patch:Partial<CanvasDraft>)=>void;run:Invoke;background:Invoke;
+  progress?:SetupProgress|null;busy:boolean;
 }) {
   const {t,locale}=useI18n();
+  const [options,setOptions]=useExportOptions();
   const selected=draft.export_ids, sizes=draft.export_sizes;
   const renders=project.renders.slice().sort((a,b)=>b.version.created-a.version.created||b.id.localeCompare(a.id));
-  const latest=()=>{
-    const keys=new Set<string>();
-    const sourceById=new Map(project.sources.map(s=>[s.id,s]));
-    edit({export_ids:renders.filter(r=>{
-      const source=sourceById.get(r.source);
-      const key=source?takeGroup(source,actions):r.source;
-      if(keys.has(key))return false;
-      keys.add(key);return true;
-    }).map(r=>r.id)});
+  const sourceById=new Map(project.sources.map(s=>[s.id,s]));
+  const keys=new Set<string>();
+  // Newest finished version of every take group: one per walk direction or independent card.
+  const latestIds=renders.filter(r=>{
+    const source=sourceById.get(r.source);
+    const key=source?takeGroup(source,actions):r.source;
+    if(keys.has(key))return false;
+    keys.add(key);return true;
+  }).map(r=>r.id);
+  const exporting=!!progress;
+  const save=async(ids:string[])=>{
+    const [folder]=await window.studio.choose('folder');
+    if(folder)await background('sprites.export',{project:project.id,folder,ids,sizes,...options});
   };
+  const ready=sizes.length>0&&options.formats.length>0;
   return <div className="export-editor">
     <div className="inline wrap">
       {sizes.map(n=><span key={n} className="editor-tag mono">{n} × {n}</span>)}
+      {options.formats.map(f=><span key={f} className="editor-tag">{t(`export.format.${f}`)}</span>)}
+      {options.zip&&<span className="editor-tag">ZIP</span>}
+      {options.metadata&&<span className="editor-tag">{t('export.metadataTag')}</span>}
       {!sizes.length&&<small className="muted">{t('editor.noSizes')}</small>}
     </div>
     {!renders.length?<div className="card-hint"><DownloadIcon size={16}/><small>{t('export.empty')}</small></div>:<>
-      <div className="inline wrap"><Button size="sm" variant="outline" onClick={latest}>{t('export.latest')}</Button>
+      <Button disabled={busy||exporting||!ready||!latestIds.length} onClick={()=>void save(latestIds)}>
+        <DownloadIcon/>{t('export.allLatest',{count:latestIds.length})}</Button>
+      <div className="inline wrap"><Button size="sm" variant="outline" onClick={()=>edit({export_ids:latestIds})}>{t('export.latest')}</Button>
         <Button size="sm" variant="ghost" onClick={()=>edit({export_ids:[]})}>{t('export.clear')}</Button></div>
     </>}
+    {progress&&<ProgressLine progress={progress}/>}
     <div className="inline wrap">
-      <Button size="sm" disabled={busy||!selected.length||!sizes.length} onClick={async()=>{
-        const [folder]=await window.studio.choose('folder');
-        if(folder)await run('sprites.export',{folder,ids:selected,sizes});
-      }}><DownloadIcon/>{t('export.selected')} · {selected.length}</Button>
+      <Button size="sm" variant="outline" disabled={busy||exporting||!selected.length||!ready} onClick={()=>void save(selected)}>
+        <DownloadIcon/>{t('export.selected')} · {selected.length}</Button>
       <Dialog>
         <DialogTrigger asChild><Button size="sm" variant="ghost"><SlidersHorizontalIcon/>{t('editor.parameters')}</Button></DialogTrigger>
         <EditorDialog title={t('board.projectExport')} description={t('editor.exportHelp')}>
           <div className="editor-settings">
             <div className="export-sizes">{([128,256] as ExportSize[]).map(n=><Label key={n} className="toggle"><Checkbox checked={sizes.includes(n)}
               onCheckedChange={value=>edit({export_sizes:value===true?[...sizes,n].sort((a,b)=>a-b):sizes.filter(s=>s!==n)})}/>{n} × {n}</Label>)}</div>
+            <fieldset className="export-formats"><legend>{t('export.formats')}</legend>
+              {exportFormats.map(f=><Label key={f} className="toggle"><Checkbox checked={options.formats.includes(f)}
+                onCheckedChange={value=>setOptions({formats:value===true?exportFormats.filter(x=>x===f||options.formats.includes(x))
+                  :options.formats.filter(x=>x!==f)})}/>
+                <span>{t(`export.format.${f}`)}<small>{t(`export.formatHelp.${f}`)}</small></span></Label>)}
+              <Label className="toggle"><Checkbox checked={options.metadata} onCheckedChange={value=>setOptions({metadata:value===true})}/>
+                <span>{t('export.metadata')}<small>{t('export.metadataHelp')}</small></span></Label>
+              <Label className="toggle"><Checkbox checked={options.zip} onCheckedChange={value=>setOptions({zip:value===true})}/>
+                <span>{t('export.zip')}<small>{t('export.zipHelp')}</small></span></Label>
+            </fieldset>
+            {!options.formats.length&&<small className="card-issue">{t('export.noFormat')}</small>}
             {renders.length>0&&<div className="export-list">{renders.map(r=><Label className="toggle export-row" key={r.id}>
               <Checkbox checked={selected.includes(r.id)} onCheckedChange={value=>edit({export_ids:value===true?[...selected,r.id]:selected.filter(id=>id!==r.id)})}/>
               <span>{renderTitle(t,project,r)} · {versionDate(locale,r.version)}</span>

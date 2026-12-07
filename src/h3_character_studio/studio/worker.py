@@ -41,6 +41,7 @@ class Studio:
         self.setup_lock = threading.Lock()
         self.setup_progress = None
         self.setup_cancel = threading.Event()
+        self.export_progress = None
         self.sources = install.Sources(self.home)
         self.job_progress = None
         self.stop = threading.Event()
@@ -462,7 +463,7 @@ class Studio:
                           "local": self.runtime.locations.allows_local, "path": str(location.path) if location else None,
                           "source": location.source if location else None},
                     models=models, h3=self.current_h3(location, models), setup_progress=self.setup_progress,
-                    sources=self.sources.get(),
+                    sources=self.sources.get(), export_progress=self.export_progress,
                     native_active=native_active,
                     legacy_shutdown_failed=self.runtime.legacy_shutdown_failed())
 
@@ -803,7 +804,15 @@ class Studio:
                 return None
             return pixels.edge_failure(p.owned("runs", job["id"]), job["spec"].get("options", {}))
         elif method == "sprites.export":
-            return p.export(args["folder"], args["ids"], args.get("sizes", (128, 256)))
+            def progress(message):
+                self.export_progress = message
+            try:
+                return p.export(args["folder"], args["ids"], args.get("sizes", (128, 256)),
+                                tuple(args.get("formats") or project.EXPORT_FORMATS), archive=args.get("zip") is True,
+                                metadata=(lambda render: self.clip_metadata(p, render)) if args.get("metadata", True) else None,
+                                progress=progress, cancelled=self.stop.is_set)
+            finally:
+                self.export_progress = None
         elif method == "queue.pause":
             p.set("paused", args["paused"] is True)
         elif method == "queue.history":
@@ -832,6 +841,56 @@ class Studio:
 
     def update_setup(self, message):
         self.setup_progress = message
+
+    def recorded_prompt(self, p, job):
+        """The exact prompt sent to H3, checked against the job receipt."""
+        attempt = p.owned("runs", job["id"])
+        receipt = attempt / "job.json"
+        if receipt.is_file():
+            receipt = install.read_json(receipt)
+            path = attempt / "prompt.txt"
+            if path.is_file() and core.digest(path) == receipt.get("prompt_sha256"):
+                return path.read_bytes().decode("utf-8")
+            return None
+        return job["spec"].get("final_prompt")
+
+    def clip_metadata(self, p, render):
+        """Everything needed to trace an exported clip back to its generation, matting and finishing."""
+        source = p.artifact(render["source"], "source") if render.get("source") else None
+        origin = (source or {}).get("provenance", {})
+        info = dict(schema="h3-studio-clip-metadata", schema_version=1, studio=install.RELEASE,
+                    clip=dict(id=render["id"], label=render["label"], direction=render["direction"],
+                              version=render.get("version"), frame_count=render.get("frame_count"),
+                              loop=render.get("options", {}).get("loop", True)),
+                    source=None, generation=None, matting=None,
+                    finishing=dict(options=render.get("options", {}), result=render.get("finishing")))
+        if not source:
+            return info
+        info["source"] = dict(id=source["id"], provider=origin.get("provider"), mode=source["mode"],
+                              size=source.get("size"), frames=len(source["frames"]),
+                              **{key: origin[key] for key in ("action", "name", "sample", "sample_recipe", "prompt_id",
+                                                              "background", "workflow", "derived_from", "tool")
+                                 if origin.get(key) is not None})
+        try:
+            job = p.job(source["id"])
+        except (KeyError, ValueError):
+            job = None
+        if job and job["kind"] == "h3":
+            spec = job["spec"]
+            settings = spec.get("settings", {})
+            info["generation"] = dict(model="MiniMax H3", seed=spec.get("seed"), prompt=self.recorded_prompt(p, job),
+                                      settings={key: settings[key] for key in ("frames", "steps", "fps", "width", "height",
+                                                "sampler", "scheduler", "denoise") if key in settings},
+                                      weights=[row["id"] for row in install.setup.models() if row["id"] != "toonout"])
+        if source["mode"] == "toonout":
+            info["matting"] = dict(method="toonout", label="ToonOut (built-in)",
+                                   max_edge_fit_error=render.get("options", {}).get("max_edge_fit_error"),
+                                   edge_finish=render.get("options", {}).get("edge_finish"))
+        elif origin.get("provider") == "external-matte":
+            info["matting"] = dict(method="external", tool=origin.get("tool"))
+        else:
+            info["matting"] = dict(method="already-transparent", provider=origin.get("provider"))
+        return info
 
     def prepare_online(self, cancelled):
         """Runtime first, then weights: the runtime is small and lets ToonOut-only work start sooner."""

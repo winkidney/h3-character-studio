@@ -50,7 +50,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
 }) {
   const {t,locale}=useI18n();
   const [state,setState]=useState<State>();
-  const [notice,setNotice]=useState<{error:boolean;issue:Issue}>();
+  const [notice,setNotice]=useState<{error:boolean;issue:Issue;reveal?:string}>();
   const [busy,setBusy]=useState(false);
   const [closing,setClosing]=useState(false);
   const [edits,setEdits]=useState<{key:string;value:Workspace}>();
@@ -127,6 +127,10 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       if(method==='bundle.install'||method==='h3.prepare'||method==='pack.install')
         report({error:false,issue:{key:'setup.done'}});
       const value=response.result;
+      if(method==='sprites.export'&&value&&typeof value==='object'){
+        const {folder,zip}=value as {folder:string;zip:string|null};
+        setNotice({error:false,issue:{key:'shell.saved',values:{path:zip??folder}},reveal:zip??folder});
+      }
       if(value&&typeof value==='object'&&'presets' in value)setState(value as State);
       else void refresh();
       return value??true;
@@ -206,6 +210,8 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       <AlertTitle>{translate(t,alert.issue)}</AlertTitle>
       {'detail' in alert.issue&&alert.issue.detail&&<AlertDescription><details className="diagnostics">
         <summary>{t('error.details')}</summary><p>{alert.issue.detail}</p></details></AlertDescription>}
+      {alert.reveal&&<Button size="sm" variant="outline" className="reveal" onClick={()=>void window.studio.reveal(alert.reveal!)}>
+        <FolderOpenIcon/>{t('export.reveal')}</Button>}
       <Button size="icon-sm" variant="ghost" aria-label={t('shell.dismiss')} onClick={()=>{setNotice(undefined);dismissPreferenceError();}}><XIcon/></Button>
     </Alert>}
     {!project||!workspace?<main className="welcome">
@@ -224,7 +230,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
         {recent}
       </section>}
     </main>:state&&<Workbench key={key} project={project} state={state} workspace={workspace} update={update} queue={queue}
-      run={run} busy={busy||closing} dark={dark} tasks={tasks} toggleTasks={toggleTasks} onPreset={()=>setProjectDialog('new')}
+      run={run} background={background} busy={busy||closing} dark={dark} tasks={tasks} toggleTasks={toggleTasks} onPreset={()=>setProjectDialog('new')}
       onH3Settings={openH3Settings}
       onResetSample={()=>{if(window.confirm(t('guide.resetConfirm')))void changeProject('project.sample',{reset:true});}}
       onGuides={count=>setNotice({error:false,issue:{key:'h3.guidesOmitted',values:{count}}})}/>}

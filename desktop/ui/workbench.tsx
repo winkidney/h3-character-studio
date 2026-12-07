@@ -44,9 +44,9 @@ function AddMotion({templates,disabled,offerWalk,add}:{
   </Dialog>;
 }
 
-export function Workbench({project,state,workspace,update,queue,run,busy,dark,tasks,toggleTasks,onPreset,onGuides,onH3Settings,onResetSample}:{
+export function Workbench({project,state,workspace,update,queue,run,background,busy,dark,tasks,toggleTasks,onPreset,onGuides,onH3Settings,onResetSample}:{
   project:Project;state:State;workspace:Workspace;update:(edit:(previous:Workspace)=>Workspace)=>void;
-  queue:(rows:MotionSubmission[])=>void;run:Invoke;busy:boolean;dark:boolean;tasks:boolean;toggleTasks:()=>void;
+  queue:(rows:MotionSubmission[])=>void;run:Invoke;background:Invoke;busy:boolean;dark:boolean;tasks:boolean;toggleTasks:()=>void;
   onPreset:()=>void;onGuides:(count:number)=>void;onH3Settings:()=>void;onResetSample:()=>void;
 }) {
   const {t,locale}=useI18n();
@@ -183,7 +183,8 @@ export function Workbench({project,state,workspace,update,queue,run,busy,dark,ta
   if(hasPixel||project.renders.length>0){
     const open=readyPixel||project.renders.length>0;
     card({id:exportId,kind:'output',title:t('board.projectExport'),position:{x:1146,y:0},state:open?'ready':'locked',
-      body:open?<ExportCard project={project} actions={actions} draft={canvas} edit={patch=>editCanvas(value=>({...value,...patch}))} run={run} busy={busy}/>:
+      body:open?<ExportCard project={project} actions={actions} draft={canvas} edit={patch=>editCanvas(value=>({...value,...patch}))} run={run}
+        background={background} progress={state.export_progress} busy={busy}/>:
         locked(t('board.needPixel'))});
     for(const id of finishLinks)links.push({from:pixelId(id),to:exportId,locked:!open});
   }

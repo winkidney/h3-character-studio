@@ -867,6 +867,29 @@ test('start cards lead into the sample, the guide follows its progress and reset
     const motion=card(page,(await state(page)).project.action_nodes[0].id);
     await expect(motion.getByRole('button',{name:'Generate',exact:true})).toHaveAttribute('title',/H3/);
 
+    const output=card(page,'export');
+    const exportAll=output.getByRole('button',{name:/^Export all latest · \d+$/});
+    await expect(exportAll).toHaveText(/· 9$/);
+    const folder=path.join(root,'exports');
+    await mkdir(folder);
+    await pickFolder(app,folder);
+    await app.evaluate(({shell})=>{globalThis.revealed=[];shell.showItemInFolder=item=>globalThis.revealed.push(item);});
+    await exportAll.click();
+    const saved=page.getByRole('status').filter({hasText:'Saved to'});
+    await expect(saved).toBeVisible();
+    const [bundle]=await readdir(folder);
+    const manifest=JSON.parse(await readFile(path.join(folder,bundle,'character.json'),'utf8'));
+    expect(manifest.clips).toHaveLength(9);
+    expect(manifest.formats).toEqual(['frames','atlas','webp']);
+    const meta=JSON.parse(await readFile(path.join(folder,bundle,manifest.clips[0].metadata),'utf8'));
+    expect(meta.schema).toBe('h3-studio-clip-metadata');
+    expect(meta.source.sample).toBe(true);
+    await readFile(path.join(folder,bundle,'SHA256SUMS.txt'),'utf8');
+    await page.getByRole('button',{name:'Show in folder'}).click();
+    await expect.poll(()=>app.evaluate(()=>globalThis.revealed)).toEqual([path.join(folder,bundle)]);
+    expect(await page.evaluate(()=>window.studio.reveal('/etc/passwd'))).toBe(false);
+    await page.getByRole('button',{name:'Dismiss notice'}).click();
+
     await expect.poll(async()=>(await state(page)).project.jobs.some(job=>['queued','running'].includes(job.state))).toBe(false);
     await page.evaluate(()=>{window.confirm=()=>true;});
     await guide.getByRole('button',{name:'Reset sample'}).click();

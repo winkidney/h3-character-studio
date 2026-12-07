@@ -17,6 +17,8 @@ const ops = new Set([
 protocol.registerSchemesAsPrivileged([{scheme: 'studio-asset', privileges: {standard: true, secure: true}}]);
 app.setName('H3 Character Studio');
 let win, worker, prefs, exitFlow;
+// Only paths this session's exports returned can be shown in the file manager.
+const revealable = new Set();
 let readyToQuit = false;
 let pendingEdits = null;
 let invalidRaw = false;
@@ -99,7 +101,8 @@ function call(method, params, controlTimeout = 0) {
   }
   const request = wireRequest(id, method, params);
   if (Buffer.byteLength(request) > maxRequest) return Promise.reject(new StudioError('error.requestTooLarge'));
-  const timeout = controlTimeout || (/^(models\.|pack\.|bundle\.install$|h3\.prepare$)/.test(method) ? 12 * 60 * 60 * 1000 : 1000 * 150);
+  const timeout = controlTimeout || (/^(models\.|pack\.|bundle\.install$|h3\.prepare$)/.test(method) ? 12 * 60 * 60 * 1000 :
+    method === 'sprites.export' ? 60 * 60 * 1000 : 1000 * 150);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
@@ -255,6 +258,9 @@ function startApp() {
         args = {path: picked.filePaths[0]};
       }
       const result = await call(method, args);
+      if (method === 'sprites.export' && result) {
+        for (const item of [result.folder, result.zip]) if (typeof item === 'string') revealable.add(item);
+      }
       if (method === 'native.open') {
         const url = new URL(result);
         const permitted = url.protocol === 'http:' && url.hostname === '127.0.0.1' && !!url.port;
@@ -266,6 +272,12 @@ function startApp() {
     } catch (error) {
       return {ok: false, issue: error.issue ?? {key: 'error.operation', detail: error.message}};
     }
+  });
+  ipcMain.handle('studio:reveal', (event, target) => {
+    checkSender(event);
+    if (typeof target !== 'string' || !revealable.has(target)) return false;
+    shell.showItemInFolder(target);
+    return true;
   });
   ipcMain.handle('studio:confirm-edits', async event => {
     checkSender(event);

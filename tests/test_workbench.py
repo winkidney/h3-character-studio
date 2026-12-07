@@ -359,8 +359,9 @@ class WorkbenchTest(unittest.TestCase):
         self.assertEqual(opened.job(image_job)["state"], "cancelled")
         self.assertEqual(opened.snapshot()["sources"][0]["version"]["number"], 1)
         self.assertEqual(opened.snapshot()["renders"][0]["version"]["number"], 1)
-        target = opened.export(self.temp, [render["id"]], [256])
+        target = opened.export(self.temp, [render["id"]], [256])["folder"]
         manifest = json.loads((Path(target) / "character.json").read_text(encoding="utf-8"))
         self.assertEqual([v["size"] for v in manifest["clips"][0]["variants"]], [256])
-        self.assertFalse((Path(target) / render["id"] / "128").exists())
+        self.assertTrue((Path(target) / manifest["clips"][0]["folder"] / "256").is_dir())
+        self.assertFalse((Path(target) / manifest["clips"][0]["folder"] / "128").exists())
         self.assertEqual(core.digest(opened.root / source["frames"][0]["path"]), source["frames"][0]["sha256"])
