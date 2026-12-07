@@ -269,7 +269,7 @@ test('three bundled presets, Mini rails, direction overrides and saved card layo
     await expect(page.getByLabel('Jump to card').locator('option').filter({hasText:/^(Eat white rice|Wear a steel basin)$/})).toHaveCount(2);
     // Windows runners clamp the window to their 1024 px screen; the rails must still resize there.
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1040,740));
-    await expect.poll(()=>page.evaluate(()=>innerWidth)).toBe(1040);
+    await expect.poll(()=>page.evaluate(()=>innerWidth)).toBeLessThanOrEqual(1040);
     const assets=page.getByRole('complementary',{name:'Assets',exact:true});
     await assets.getByRole('button',{name:'Assets',exact:true}).click();
     const grip=assets.getByRole('separator',{name:'Resize Assets panel'});
@@ -1026,6 +1026,12 @@ test('the embedded matting workshop gets the raw frames and its result becomes a
     const page=await app.firstWindow();
     await page.getByRole('button',{name:'Open offline sample',exact:true}).click();
     await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
+    // Slow CPU runners: let the sample's pixel batch finish so the import is not starved.
+    await expect.poll(async()=>(await state(page)).project.jobs.some(job=>['queued','running'].includes(job.state)),
+      {timeout:120_000}).toBe(false);
+    // Import errors open a dialog on the workshop window; record them instead of blocking.
+    await app.evaluate(({dialog})=>{globalThis.mattingErrors=[];
+      dialog.showMessageBox=async(_,options)=>{globalThis.mattingErrors.push(`${options.message} ${options.detail??''}`);return {response:0};};});
     const raw=(await state(page)).project.sources.find(s=>s.mode==='toonout');
     const id='pixel-'+raw.id;
     await jump(page,id);
@@ -1048,7 +1054,11 @@ test('the embedded matting workshop gets the raw frames and its result becomes a
     }
     frames['animation.json']=JSON.stringify({version:1,size:raw.size,loop:true,frames:rows});
     const result=storedZip(frames);
-    await Promise.all([workshop.waitForEvent('close'),workshop.evaluate(bytes=>window.sendBack(bytes),Array.from(result))]);
+    await workshop.evaluate(bytes=>window.sendBack(bytes),Array.from(result));
+    // Success closes the workshop; a failed import shows a dialog instead (recorded above).
+    await expect.poll(async()=>workshop.isClosed()||(await app.evaluate(()=>globalThis.mattingErrors.length))>0,
+      {timeout:120_000}).toBe(true);
+    expect(await app.evaluate(()=>globalThis.mattingErrors)).toEqual([]);
     await expect.poll(async()=>(await state(page)).project.sources.some(s=>s.provenance.derived_from===raw.id)).toBe(true);
     const derived=(await state(page)).project.sources.find(s=>s.provenance.derived_from===raw.id);
     // Tool identity comes from the verified manifest, not from what the page claims.
