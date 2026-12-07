@@ -180,7 +180,8 @@ class H3StartupTest(unittest.TestCase):
             sources=dict(comfyui=str(layout.comfy.relative_to(folder)), birefnet=str(layout.birefnet.relative_to(folder)))))
         studio = self.launch(runtime_available=False)
         self.assertEqual(self.wait_for_phase(studio, "ready")["pack"]["source"], "automatic")
-        self.assertEqual(studio.runtime.layout().python, python)
+        # Discovery canonicalizes the folder (Windows temp may be an 8.3 short name) but keeps the venv symlink.
+        self.assertEqual(studio.runtime.layout().python, folder.resolve() / python.relative_to(folder))
         self.assertNotEqual(python, python.resolve())
 
     def test_manual_runtime_is_persisted_and_invalid_choice_does_not_replace_it(self):
@@ -395,7 +396,8 @@ class H3StartupTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "current task"):
                     studio.dispatch("runtime.select", {"path": str(self.checkout / ".runtime")})
                 self.assertFalse(studio.runtime.locations.preference.exists())
-                self.assertEqual(studio.models.stored()["root"], str(self.model_root.resolve()))
+                # Same folder in any spelling (Windows temp may be an 8.3 short name).
+                self.assertEqual(Path(studio.models.stored()["root"]).resolve(), self.model_root.resolve())
             finally:
                 finish.set()
             self.wait_for_job(opened, job, "done")
