@@ -13,6 +13,7 @@ import {translate, useI18n} from './i18n';
 import {directionImage, ReferenceCard} from './inputs';
 import {MotionEditor} from './motion-editor';
 import {TaskCenter} from './queue';
+import {NextStep} from './onboarding';
 import {Rail} from './rail';
 import {asset, directions, type ActionNode, type ActionTemplate, type CanvasDraft, type Direction, type EditableRecipe, type Invoke, type Job,
   type JobDetails, type Motion, type MotionSubmission, type PixelSettings, type Project, type Source, type State, type Workspace} from './types';
@@ -43,10 +44,10 @@ function AddMotion({templates,disabled,offerWalk,add}:{
   </Dialog>;
 }
 
-export function Workbench({project,state,workspace,update,queue,run,busy,dark,tasks,toggleTasks,onPreset,onGuides,onH3Settings}:{
+export function Workbench({project,state,workspace,update,queue,run,busy,dark,tasks,toggleTasks,onPreset,onGuides,onH3Settings,onResetSample}:{
   project:Project;state:State;workspace:Workspace;update:(edit:(previous:Workspace)=>Workspace)=>void;
   queue:(rows:MotionSubmission[])=>void;run:Invoke;busy:boolean;dark:boolean;tasks:boolean;toggleTasks:()=>void;
-  onPreset:()=>void;onGuides:(count:number)=>void;onH3Settings:()=>void;
+  onPreset:()=>void;onGuides:(count:number)=>void;onH3Settings:()=>void;onResetSample:()=>void;
 }) {
   const {t,locale}=useI18n();
   const [assets,setAssets]=useState(false);
@@ -212,7 +213,11 @@ export function Workbench({project,state,workspace,update,queue,run,busy,dark,ta
         </div>
       </Rail>
       <Canvas cards={cards} links={links} focus={focus} move={(id,position)=>void run('project.position',{id,...position,canvas:true})}
-        dark={dark} add={<AddMotion templates={state.action_templates} disabled={!canAdd} offerWalk={needsWalk} add={addAction}/>} onImport={()=>setImporting(true)}/>
+        dark={dark} add={<AddMotion templates={state.action_templates} disabled={!canAdd} offerWalk={needsWalk} add={addAction}/>} onImport={()=>setImporting(true)}
+        guide={<NextStep key={project.id} project={project} state={state} references={readyDirections.length} onJump={jump}
+          onH3Settings={onH3Settings} onImport={()=>setImporting(true)} onResetSample={onResetSample}
+          targets={{references:designId,raw:actions[0]?.id??firstActionId,
+            pixels:pixelId([...branches.entries()].find(([,rows])=>rows.length)?.[0]??actions[0]?.id??''),export:exportId}}/>}/>
       <Rail side="right" title={t('queue.title')} Icon={ListChecksIcon} open={tasks} toggle={toggleTasks}>
         <TaskCenter project={project} state={state} run={run} busy={busy} locate={locate} actionIds={new Set(actionById.keys())} canRecipe={canAdd}
           recipe={job=>void useRecipe({job:job.id})}

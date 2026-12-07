@@ -229,9 +229,10 @@ function startApp() {
   protocol.handle('studio-asset', async request => {
     try {
       const url = new URL(request.url);
-      if (request.method !== 'GET' || url.pathname !== '/preview' || !['project','preset'].includes(url.host)) return new Response(null, {status: 403});
+      if (request.method !== 'GET' || url.pathname !== '/preview' || !['project','preset','sample'].includes(url.host)) return new Response(null, {status: 403});
       const id = url.searchParams.get('id');
       const file = url.host === 'project' ? await call('asset.path', {project:id, path:url.searchParams.get('path')}) :
+        url.host === 'sample' ? await call('sample.asset', {name:url.searchParams.get('name')}) :
         await call('preset.asset', {id, role:url.searchParams.get('role')});
       return await net.fetch(pathToFileURL(file).href);
     } catch {

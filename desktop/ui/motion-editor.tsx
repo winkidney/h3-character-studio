@@ -37,6 +37,8 @@ export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project
   const usable=state.h3?.phase==='ready'&&!state.native_active;
   const setupIssue=state.h3&&'issue' in state.h3?state.h3.issue:undefined;
   const launch=(process:boolean)=>onQueue({id:node.id,directions:launchDirections,process});
+  // Disabled buttons explain themselves on hover, not only in the line below.
+  const blocked=issue?translate(t,issue):!usable?(state.native_active?t('queue.nativeNotice'):translate(t,setupIssue??h3StatusMessage(state.h3))):undefined;
   const directionOption=(d:Direction)=><option key={d} value={d}>{d} · {t(`direction.${d}`)}
     {!project.masters[d]?' · '+t('inputs.missing'):''}</option>;
   const selectView=(d:Direction)=>onChange(current=>({...current,directions:[d],view_id:''}));
@@ -58,8 +60,9 @@ export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project
       {oneView.map(directionOption)}
     </NativeSelect></Field>}
     <div className="inline motion-launch">
-      <Button size="sm" disabled={busy||!usable||!!issue} onClick={()=>launch(false)}>{t('board.generateOnly')}</Button>
-      <Button size="sm" variant="outline" disabled={busy||!usable||!!issue||!recipeReady} onClick={()=>launch(true)}>{t('board.generateProcess')}</Button>
+      <Button size="sm" disabled={busy||!usable||!!issue} title={blocked} onClick={()=>launch(false)}>{t('board.generateOnly')}</Button>
+      <Button size="sm" variant="outline" disabled={busy||!usable||!!issue||!recipeReady}
+        title={blocked??(!recipeReady?t('guide.recipeFirst'):undefined)} onClick={()=>launch(true)}>{t('board.generateProcess')}</Button>
     </div>
     {issue?<small className="card-issue">{translate(t,issue)}</small>:!usable&&
       <div className="motion-backend-hint">

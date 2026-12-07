@@ -48,9 +48,9 @@ function asEdges(links:CardLink[]):Edge[] {
 }
 
 type CanvasProps={cards:CardSpec[];links:CardLink[];focus?:CardFocus;move:(id:string,position:XYPosition)=>void;
-  dark:boolean;add:ReactNode;onImport:()=>void};
+  dark:boolean;add:ReactNode;onImport:()=>void;guide?:ReactNode};
 
-function Flow({cards,links,focus,move,dark,add,onImport}:CanvasProps) {
+function Flow({cards,links,focus,move,dark,add,onImport,guide}:CanvasProps) {
   const {t}=useI18n();
   const container=useRef<HTMLDivElement>(null);
   const {getNode,setViewport}=useReactFlow<CardNode,Edge>();
@@ -93,6 +93,7 @@ function Flow({cards,links,focus,move,dark,add,onImport}:CanvasProps) {
         </NativeSelect></div>
       </div>
     </div>
+    {guide}
     <div className="flow-pane" ref={container}>
       <ReactFlow nodes={nodes} edges={asEdges(links)} nodeTypes={nodeTypes} onNodesChange={changes=>{
         onNodesChange(changes);

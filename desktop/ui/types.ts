@@ -61,7 +61,7 @@ export type JobDetails = {prompt?:string; detail:string; direction_input?:Pick<I
 }};
 export type EditableRecipe = {draft:MotionDraft; name:string; loop:boolean; omitted_guides:number;
   prompt_layer:PromptLayer; direction_detail:string; legacy_prompt:string; legacy_full_body:boolean; prompt_profile:ActionNode['prompt_profile']};
-export type Project = {id: string; root: string; name: string; draft: Template; paused: boolean; selected: string | null;
+export type Project = {id: string; root: string; name: string; sample?: boolean; draft: Template; paused: boolean; selected: string | null;
   identity: string|null; preset: string|null; action_nodes: ActionNode[]; global_prompt:PromptLayer; pixel_draft: PixelDraft; canvas_draft: Partial<CanvasDraft>;
   masters: Partial<Record<Direction,string>>; references: string[]; images: Image[]; sources: Source[]; renders: Render[];
   canvas_positions: Partial<Record<string,{x:number;y:number}>>; saved_templates: Template[]; jobs: Job[];

@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import hashlib
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -21,7 +22,7 @@ from .messages import Notice, Progress
 from .process_tree import OwnedTree
 
 
-BACKGROUND_READS = {"state", "asset.path", "preset.asset", "project.position", "pixels.edge_failure", "h3.details",
+BACKGROUND_READS = {"state", "asset.path", "preset.asset", "sample.asset", "project.position", "pixels.edge_failure", "h3.details",
                     "h3.previewPrompt", "queue.history"}
 
 
@@ -294,7 +295,39 @@ class Studio:
         self.wake.set()
         return self.current()
 
-    def open_sample(self, locale="en"):
+    def sample_target(self):
+        try:
+            return self.home / "examples" / install.read_json(self.sample / "sample.json")["id"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def sample_preview(self, name):
+        # Only the catalogued sample previews can be served to the home page.
+        if not isinstance(name, str) or not re.fullmatch(r"(walk|idle-tail)-(N|NE|E|SE|S|SW|W|NW)", name):
+            raise ValueError("Unknown sample preview")
+        return str(core.contained(self.sample, f"previews/{name}.webp"))
+
+    def reset_sample(self):
+        """Start the sample again. The old copy is renamed, never deleted, so finished work stays recoverable."""
+        target = self.sample_target()
+        with self.lock:
+            if not target or not (target / "studio.sqlite").exists():
+                return
+            if self.running_job:
+                raise Notice("sample.resetBusy", "Wait for the running task to finish before resetting the sample")
+            store = self.opened.pop(str(target.resolve()), None)
+            if store:
+                if self.active is store:
+                    self.active = None
+                store.close()
+            backup = target.with_name(f"{target.name}-backup-{time.strftime('%Y%m%d-%H%M%S')}")
+            target.rename(backup)
+            self.recent = [path for path in self.recent if path != str(target.resolve())]
+            core.write_json(self.recent_file, self.recent)
+
+    def open_sample(self, locale="en", reset=False):
+        if reset:
+            self.reset_sample()
         meta = install.read_json(self.sample / "sample.json")
         target = self.home / "examples" / meta["id"]
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -400,6 +433,9 @@ class Studio:
 
     def current(self):
         snapshot = self.active.snapshot() if self.active else None
+        if snapshot:
+            target = self.sample_target()
+            snapshot["sample"] = bool(target) and Path(snapshot["root"]) == target.resolve()
         progress = self.job_progress
         if snapshot and progress:
             job = next((row for row in snapshot["jobs"] if row["id"] == progress[0] and row["state"] == "running"), None)
@@ -490,7 +526,7 @@ class Studio:
             if method == "project.new" and args.get("template") not in (None, "basic"):
                 raise ValueError("Unknown project motion template")
             if method == "project.sample":
-                self.open_sample(args.get("locale", "en"))
+                self.open_sample(args.get("locale", "en"), reset=args.get("reset") is True)
             elif method == "project.new" and (args.get("preset") or args.get("template") == "basic"):
                 self.new_preset(args["path"], args.get("preset"), args.get("locale", "en"),
                                 basic=args.get("template") == "basic")
@@ -499,6 +535,8 @@ class Studio:
                 self.open(args["path"], create=method == "project.new", locale=locale,
                           name=args.get("name", "未命名角色" if locale == "zh-CN" else "Untitled character"))
             return self.current()
+        if method == "sample.asset":
+            return self.sample_preview(args.get("name"))
         if method == "preset.asset":
             return str(self.presets.asset(args["id"], args["role"])[0])
         if method == "asset.path":

@@ -11,6 +11,7 @@ import {Language, translate, useI18n, type Issue, type Preferences} from './i18n
 import {TaskCounter} from './queue';
 import {H3Status, Settings} from './settings';
 import {Workbench} from './workbench';
+import {StartCards} from './onboarding';
 import {presetAsset, type Invoke, type MotionSubmission, type State, type Workspace} from './types';
 import './studio.css';
 
@@ -176,7 +177,8 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
         {preset.animated_preview && <source media="(prefers-reduced-motion: no-preference)" srcSet={presetAsset(preset.id,'preview')}/>}
         <img src={presetAsset(preset.id,'S')} alt=""/>
       </picture>
-      <span className="preset-footer"><span><strong>{preset.name[locale]}</strong><small>{t('welcome.presetSummary')}</small></span><ArrowRightIcon/></span>
+      <span className="preset-footer"><span><strong>{preset.name[locale]}</strong><small>{t('welcome.presetSummary')}</small>
+        {state?.h3?.phase!=='ready'&&<small className="needs-h3">{t('start.needsH3')}</small>}</span><ArrowRightIcon/></span>
     </button>)}
   </div></>;
   const recent=state?.recent.map(path=><Button variant="ghost" key={path} title={path} onClick={()=>void changeProject('project.open',{path})}>
@@ -208,12 +210,15 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
     </Alert>}
     {!project||!workspace?<main className="welcome">
       <header className="welcome-heading"><div className="eyebrow">{t('welcome.eyebrow')}</div>
-        <h1>{t('welcome.heading')}</h1><p>{t('welcome.simpleDescription')}</p></header>
-      {presets}
+        <h1>{t('welcome.heading')}</h1><p>{t('start.description')}</p></header>
+      <StartCards state={state} busy={busy} ownLabel={t(basicTemplate?'welcome.ownReferences':'welcome.blank')} onSample={()=>void changeProject('project.sample')} onSetup={openH3Settings}
+        onOwn={()=>void pickProject('new')}/>
+      <section className="welcome-presets" aria-label={t('welcome.presets')}>
+        <h2>{t('start.presetsTitle')}</h2><p className="muted">{t('start.presetsBody')}</p>
+        {presets}
+      </section>
       <div className="welcome-actions">
-        <Button onClick={()=>void pickProject('new')}><PlusIcon/>{t(basicTemplate?'welcome.ownReferences':'welcome.blank')}</Button>
         <Button variant="outline" onClick={()=>void pickProject('open')}><FolderOpenIcon/>{t('shell.open')}</Button>
-        <Button variant="ghost" onClick={()=>void changeProject('project.sample')}>{t('welcome.sample')}</Button>
       </div>
       {!!state?.recent.length&&<section className="recent"><h2>{t('welcome.recent')}</h2>
         {recent}
@@ -221,6 +226,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
     </main>:state&&<Workbench key={key} project={project} state={state} workspace={workspace} update={update} queue={queue}
       run={run} busy={busy||closing} dark={dark} tasks={tasks} toggleTasks={toggleTasks} onPreset={()=>setProjectDialog('new')}
       onH3Settings={openH3Settings}
+      onResetSample={()=>{if(window.confirm(t('guide.resetConfirm')))void changeProject('project.sample',{reset:true});}}
       onGuides={count=>setNotice({error:false,issue:{key:'h3.guidesOmitted',values:{count}}})}/>}
     <Dialog open={!!projectDialog} onOpenChange={on=>{if(!on)setProjectDialog(undefined);}}>
       {projectDialog&&<DialogContent className={projectDialog==='new'?'preset-dialog':'recent-dialog'}>

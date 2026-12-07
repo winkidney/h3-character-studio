@@ -846,3 +846,36 @@ test('offline bundle is reviewed before import and foreign weights are refused',
     await rm(root,{recursive:true,force:true,maxRetries:3});
   }
 });
+
+test('start cards lead into the sample, the guide follows its progress and reset keeps a backup', async () => {
+  const root=await mkdtemp(path.join(tmpdir(),'h3-onboarding-'));
+  const profile=path.join(root,'profile');
+  let app;
+  try {
+    await preset(profile);
+    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    const page=await app.firstWindow();
+    await expect(page.getByRole('button',{name:'Get H3 ready',exact:true})).toBeVisible();
+    await expect(page.getByText('Generating needs H3',{exact:true})).toHaveCount(3);
+    await page.getByRole('button',{name:'Open offline sample',exact:true}).click();
+    const guide=page.getByRole('complementary',{name:'Next step'});
+    await expect(guide).toBeVisible();
+    await expect(guide.getByRole('button',{name:'Reset sample'})).toBeVisible();
+    await expect(guide.getByText('Pixel versions are ready. Export them all from the export card.')).toBeVisible({timeout:90_000});
+    await guide.getByRole('button',{name:'Show',exact:true}).click();
+    await expect(card(page,'export')).toHaveAttribute('data-selected','true');
+    const motion=card(page,(await state(page)).project.action_nodes[0].id);
+    await expect(motion.getByRole('button',{name:'Generate',exact:true})).toHaveAttribute('title',/H3/);
+
+    await expect.poll(async()=>(await state(page)).project.jobs.some(job=>['queued','running'].includes(job.state))).toBe(false);
+    await page.evaluate(()=>{window.confirm=()=>true;});
+    await guide.getByRole('button',{name:'Reset sample'}).click();
+    await expect.poll(async()=>(await readdir(path.join(profile,'workshop','examples'))).filter(name=>name.includes('-backup-')).length).toBe(1);
+    await expect(page.getByRole('complementary',{name:'Next step'})).toBeVisible();
+    await page.getByRole('complementary',{name:'Next step'}).getByRole('button',{name:'Hide guide'}).click();
+    await expect(page.getByRole('complementary',{name:'Next step'})).toHaveCount(0);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
