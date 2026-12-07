@@ -1,5 +1,7 @@
 PYTHON ?= python3.12
-.PHONY: install test wheel dev
+.PHONY: bootstrap install test wheel dev
+bootstrap: install
+	npm --prefix desktop ci
 install:
 	$(PYTHON) -m venv .venv
 	.venv/bin/python -m pip install .

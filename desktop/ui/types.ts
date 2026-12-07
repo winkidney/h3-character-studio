@@ -79,6 +79,7 @@ export type State = {project: Project | null; recent: string[]; presets: Preset[
     files: {id:string; status:'found'|'missing'|'unreadable'; path:string; size:number}[]};
   sources: {models:string|null; runtime:string|null; default_models:string; default_runtime:string};
   export_progress?: SetupProgress|null;
+  matting?: MattingStatus;
   h3: H3Readiness | null; setup_progress: SetupProgress | null; native_active:boolean; legacy_shutdown_failed?:boolean};
 export type SetupProgress = Message & {bytes_done?:number; bytes_total?:number; rate?:number; step?:number; steps?:number};
 export type BundleReport = {path:string; name:string; release?:string; target_root:string; free_bytes:number|null;
@@ -94,6 +95,8 @@ declare global {
       call: <T=State>(method: string, params?: Record<string,unknown>) => Promise<Reply<T>>;
       choose: (kind: 'folder'|'png'|'frames'|'graph'|'runtime'|'bundle'|'matte') => Promise<string[]>;
       reveal: (path: string) => Promise<boolean>;
+      matting: (project: string, source: string, label: string) =>
+        Promise<{ok: true; result: {status: 'imported'|'cancelled'|'busy'; source?: string}} | {ok: false; issue: Issue}>;
       preferences: (change?: Partial<Preferences>) => Promise<Preferences>;
       onClosing: (callback: () => void) => () => void;
       confirmEdits: () => Promise<'save'|'discard'|'cancel'>;
@@ -109,3 +112,5 @@ export const presetAsset = (id: string, role: 'design'|'preview'|Direction) => '
 export const seconds = (frac: string) => {const [n,d='1'] = frac.split('/');return Number(n)/Number(d);};
 
 export const isDirectionalMotion=(action?:Motion)=>action==='walk'||action==='run';
+export type MattingStatus = {version: string|null; origin: 'online'|'bundled'|'bundle'|null; url: string;
+  checked_at?: number; latest?: string; error?: string|null};

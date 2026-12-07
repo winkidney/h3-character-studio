@@ -491,3 +491,5 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .matte-choice > button:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .matte-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .matte-compare > div { display: grid; gap: 4px; min-width: 0; }
+.matte-files > summary { font-size: 12px; cursor: pointer; color: var(--muted-ink); }
+.matte-files[open] { display: grid; gap: 6px; }

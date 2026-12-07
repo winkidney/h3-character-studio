@@ -117,6 +117,21 @@ def make_desktop(args, stage, scratch, seed):
         shutil.copyfile(REPO / file, stage / "licenses" / file)
     if args.runtime_manifest:
         (stage / "runtime-pin.txt").write_text(sha256(args.runtime_manifest) + "\n", encoding="utf-8")
+    if args.matting_tool:
+        copy_matting_tool(args.matting_tool, stage / "matting")
+
+
+def copy_matting_tool(folder, target):
+    """Copy a verified studio-manifest.json and its ZIP: the first-run copy of the matting workshop."""
+    manifest = json.loads((folder / "studio-manifest.json").read_text(encoding="utf-8"))
+    zip_path = folder / Path(manifest["zip"]).name
+    if zip_path.stat().st_size != manifest["size"] or sha256(zip_path) != manifest["sha256"]:
+        raise SystemExit("The matting workshop ZIP does not match studio-manifest.json")
+    target.mkdir(parents=True)
+    shutil.copyfile(folder / "studio-manifest.json", target / "studio-manifest.json")
+    shutil.copyfile(zip_path, target / zip_path.name)
+    return [("matting/studio-manifest.json", sha256(target / "studio-manifest.json")),
+            ("matting/" + zip_path.name, manifest["sha256"])]
 
 
 def make_runtime(args, stage, scratch, seed):
@@ -193,6 +208,8 @@ def make_bundle(args):
             place(source, out / relative)
             info["models"].append(dict(id=row["id"], path=relative, size=row["size"], sha256=row["sha256"]))
             sums[relative] = row["sha256"]
+    if args.matting_tool:
+        sums.update(copy_matting_tool(args.matting_tool, out / "matting"))
     name = f"h3-offline-{VERSION}-{platform}.json"
     (out / name).write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
     sums[name] = sha256(out / name)
@@ -214,6 +231,8 @@ def main():
     parser.add_argument("--birefnet", type=Path)
     parser.add_argument("--site-cache", type=Path)
     parser.add_argument("--runtime-manifest", type=lambda p: Path(p).resolve(strict=True))
+    parser.add_argument("--matting-tool", type=lambda p: Path(p).resolve(strict=True),
+                        help="Folder from chroma-key-workbench-web `pnpm build:studio` (output/studio)")
     args = parser.parse_args()
     if args.kind == "offline-bundle":
         return make_bundle(args)

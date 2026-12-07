@@ -22,7 +22,7 @@ Windows x64 下载 NSIS 的 `.exe`。Linux x64 下载 AppImage，赋予执行权
 2. **行走**可生成当前方向或所有选中方向。需要跑步时，选择**添加动作 → 跑步**。跑步卡会选中已有参考图的方向，直接点**生成并加工**即可使用通用跑姿。**添加动作**可新增单参考朝向的待机、舞蹈、特色动作或自定义动作。要多一套行走，在行走卡的**参数**里复制。参数里也可更改参考图、种子、帧数、采样步数（默认 40）、分块和底色。**生成**只出原片，**生成并加工**会冻结当前加工配方。手动色键与人物颜色冲突时，加工组合提交会在入队前提示。
 3. 同一角色所有已配置的透明方向图共同约束站姿高度和脚底线。单向复跑沿用同样的版式规则，保存实际送入 H3 的参考画布。默认只缩小或留边，不在生成后缩放、扶正任何一帧。
 4. 在**加工**卡先配默认配方，不必等原片。原片就绪后，点**使用这版**再单独选段、裁切或微调；推荐的最新版不会自动替换手选。卡内可点播，从放大预览可逐帧、切尺寸或比较同原片的加工版本。ToonOut 的边缘拟合、描边恢复、BOX、支点与时序设置在高级区，透明 RGBA 默认最近邻。加工失败保留质检诊断，重加工不重跑 H3。
-   不透明原片在加工卡里有 **抠图方式** 选择。**内置 ToonOut** 全自动，需要 H3 运行环境和 NVIDIA GPU，会修复深色边缘。**抠图工坊或其他工具** 不需要 GPU，适合纯色底：点 **导出原帧（ZIP）**，在工具中抠好，再用 **导入结果 ZIP** 或 **导入结果文件夹** 带回。导出的 ZIP 是抠图工坊的 PNG 序列格式（`frames/*.png` + `animation.json`，时长按毫秒），另附 `h3studio.json` 标明来源原片。导入时帧数、尺寸必须和原片一致，且确实含透明像素；结果成为同一原片的新版本（派生原片），沿用方向、时序、循环和动作，可一键和原帧对比。导出的 `metadata.json` 会写明抠图方式和工具。离线示例带一段未抠图的 H3 原片，可以直接试这两种方式。
+   不透明原片在加工卡里有 **抠图方式** 选择。**内置 ToonOut** 全自动，需要 H3 运行环境和 NVIDIA GPU，会修复深色边缘。**抠图工坊或其他工具** 不需要 GPU，适合纯色底：点 **打开抠图工坊**，Studio 把原帧送进工坊窗口，在那里取色或选预设，点 **回传 Studio** 即可。工坊独立发版：打开前若 slassgear.com 有新版本，Studio 先校验并更新，离线时用最近一份副本（设置里可看版本、手动检查更新）。用别的工具时，展开 **用其他工具**，点 **导出原帧（ZIP）**，处理后再用 **导入结果 ZIP** 或 **导入结果文件夹** 带回。导出的 ZIP 是抠图工坊的 PNG 序列格式（`frames/*.png` + `animation.json`，时长按毫秒），另附 `h3studio.json` 标明来源原片。导入时帧数、尺寸必须和原片一致，且确实含透明像素；结果成为同一原片的新版本（派生原片），沿用方向、时序、循环和动作，可一键和原帧对比。导出的 `metadata.json` 会写明抠图方式和工具。离线示例带一段未抠图的 H3 原片，可以直接试这两种方式。
 5. 在**项目导出**卡点 **全部导出（各组最新）**，选择文件夹即可。行走和跑步卡的每个方向、每张独立动作卡和每条外部原片支线，各导出最新的一个成品。也可以先 **选各组最新成品** 或在 **参数** 中手选，再点 **导出所选版本**。**参数** 中可以选择 `128×128`、`256×256` 或两种尺寸，以及要导出的内容：PNG 序列、图集 PNG、无损透明动态 WebP。另有 **元数据**（默认开启）和 **同时打包 ZIP** 两个选项，选择会记在本机。导出目录按 `<动作>-<方向>/<尺寸>/` 组织，每个尺寸都有精确时序的 `animation.json`。顶层的 `character.json` 列出全部片段、支点和帧时长，`SHA256SUMS.txt` 记录每个文件的哈希。开启元数据时，每段另附 `metadata.json`，记录来源、提示词、种子、步数、抠图方式和加工参数。导出在后台进行并显示进度，完成后可点 **在文件夹中显示**。原生 ComfyUI 仍从设置或动作高级参数打开。
 
 画布可拖动卡片、缩放、适应全部内容和定位卡片。左右边栏默认是 Mini，可展开和拖宽。顶部的任务计数一直可见，点开右栏能筛项目历史、查看失败原因，定位原片或成品，必要时把冻结配方复制成新动作。
@@ -53,13 +53,13 @@ Windows x64 下载 NSIS 的 `.exe`。Linux x64 下载 AppImage，赋予执行权
 
 ## 构建与验收
 
-开发需要 Python 3.12、Node 24、uv 0.9.28。首次在项目目录运行 `make install` 和 `npm --prefix desktop ci` 准备依赖。之后运行 `make dev`，构建前端并从源码启动桌面客户端。Python 验证用 `make test`，桌面验证用 `npm --prefix desktop test`，Linux 无显示环境可加 `xvfb-run -a`。
+开发需要 Python 3.12、Node 24、uv 0.9.28。首次在项目目录运行 `make bootstrap`（即 `make install` 加 `npm --prefix desktop ci`）准备依赖。之后运行 `make dev`，构建前端并从源码启动桌面客户端。Python 验证用 `make test`，桌面验证用 `npm --prefix desktop test`。Linux 上它自动在 Xvfb 中运行并强制 Electron 用 X11，Wayland 会话下也不会弹出窗口（需要 `xvfb-run`）。
 
 开发版优先使用在设置中选择的位置。没手动选择时，会检查启动参数 `H3_STUDIO_DEV_RUNTIME`、当前 Studio 用户数据 `workshop/runtimes/` 中的兼容运行包、`workshop/dev-runtime.json`，以及项目根目录下的 `.runtime/`。只访问这些固定位置，不搜索整块磁盘，也不会自动下载。设置会显示找到的位置和来源。
 
 没有找到时，在 **设置 → H3 运行环境** 选择已解包的运行包目录（含 `python/` 和 `sources/`）、由 `prepare-runtime` 准备的环境目录，或本地运行配置 JSON。自定义 JSON 的 `python`、`comfy`、`birefnet` 分别指向带 GPU 依赖的解释器、ComfyUI 源目录和 BiRefNet 源目录，可用绝对路径或相对该配置的路径。Studio 自己的开发 `.venv` 不等于 H3 运行环境。选择后无需重启，点「改用自动发现」可清除手动位置。
 
-在目标平台先执行 `python desktop/package.py runtime --output desktop/release --cache BUILD_CACHE`，再执行 `python desktop/package.py desktop --output desktop/resources --cache BUILD_CACHE --runtime-manifest MANIFEST` 和 `npm --prefix desktop run pack`。`MANIFEST` 指前一步生成的平台 JSON，安装包内固定其 SHA-256。运行包构建复用检查过的依赖锁和固定 ComfyUI/BiRefNet 源码。Windows CI 的运行包验证使用 CPU 启动并检查真实节点，不是 CUDA 推理。
+在目标平台先执行 `python desktop/package.py runtime --output desktop/release --cache BUILD_CACHE`，再执行 `python desktop/package.py desktop --output desktop/resources --cache BUILD_CACHE --runtime-manifest MANIFEST` 和 `npm --prefix desktop run pack`。`MANIFEST` 指前一步生成的平台 JSON，安装包内固定其 SHA-256。加 `--matting-tool DIR`（抠图工坊 `pnpm build:studio` 的 `output/studio`）会内置一份抠图工坊，首次离线也能打开；`offline-bundle` 同样接受这个参数，把工坊放进离线包的 `matting/`。开发时可用 `H3_STUDIO_MATTING_TOOL=DIR npm --prefix desktop start` 试用本地构建的工坊。运行包构建复用检查过的依赖锁和固定 ComfyUI/BiRefNet 源码。Windows CI 的运行包验证使用 CPU 启动并检查真实节点，不是 CUDA 推理。
 
 发布前核对 [ADR 的验证门槛](adr/0001-desktop-studio.md)、各平台 Release `SHA256SUMS` 及真实样品。大肥鱼的 [制作与质检记录](../examples/authoring/whale-girl/README.md) 说明了母版来源、动作选择和逐帧验证。输出报告不代表视觉批准，不覆盖其他工程的正式美术资源。
 

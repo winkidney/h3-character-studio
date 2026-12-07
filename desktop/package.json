@@ -12,7 +12,7 @@
     "build": "tsc --noEmit && vite build",
     "start": "electron .",
     "pack": "electron-builder --publish never",
-    "test": "playwright test"
+    "test": "node tests/headless.mjs"
   },
   "dependencies": {
     "@xyflow/react": "13.0.3",
@@ -42,7 +42,7 @@
     "productName": "H3 Character Studio",
     "artifactName": "H3-Character-Studio-${version}-${os}-${arch}.${ext}",
     "directories": {"output": "release"},
-    "files": ["dist/**", "main.cjs", "preload.cjs", "preferences.cjs", "locales/*.json", "branding/icons/256x256.png", "package.json", "!node_modules/**"],
+    "files": ["dist/**", "main.cjs", "preload.cjs", "preferences.cjs", "matting-window.cjs", "matting-preload.cjs", "locales/*.json", "branding/icons/256x256.png", "package.json", "!node_modules/**"],
     "extraResources": [{"from": "resources", "to": "studio"}],
     "win": {"icon": "branding/icon.ico", "target": [{"target": "nsis", "arch": ["x64"]}]},
     "nsis": {"installerIcon": "branding/icon.ico", "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true},

@@ -16,19 +16,20 @@ import traceback
 import urllib.error
 
 from .. import core, generation, workflow
-from . import bundle, canvas, edge_worker, install, matte_exchange, motion, pixels, presets, project, runtime
+from . import bundle, canvas, edge_worker, install, matte_exchange, matting_tool, motion, pixels, presets, project, runtime
 from .aw import chroma, dark_edges
 from .messages import Notice, Progress
 from .process_tree import OwnedTree
 
 
-BACKGROUND_READS = {"state", "asset.path", "preset.asset", "sample.asset", "project.position", "pixels.edge_failure", "h3.details",
+BACKGROUND_READS = {"state", "asset.path", "preset.asset", "sample.asset", "matting.path", "project.position", "pixels.edge_failure", "h3.details",
                     "h3.previewPrompt", "queue.history"}
 
 
 class Studio:
     def __init__(self, home, sample, manifest_sha256=None, preset_folder=None,
-                 *, prepare_h3=False, checkout=None, dev_runtime=None):
+                 *, prepare_h3=False, checkout=None, dev_runtime=None, matting=None,
+                 matting_url=matting_tool.MANIFEST_URL):
         self.home, self.sample = Path(home).resolve(), Path(sample).resolve()
         self.home.mkdir(parents=True, exist_ok=True)
         self.models = install.Models(self.home)
@@ -43,6 +44,7 @@ class Studio:
         self.setup_cancel = threading.Event()
         self.export_progress = None
         self.sources = install.Sources(self.home)
+        self.matting = matting_tool.MattingTool(self.home, matting, url=matting_url)
         self.job_progress = None
         self.stop = threading.Event()
         self.wake = threading.Event()
@@ -466,7 +468,7 @@ class Studio:
                           "local": self.runtime.locations.allows_local, "path": str(location.path) if location else None,
                           "source": location.source if location else None},
                     models=models, h3=self.current_h3(location, models), setup_progress=self.setup_progress,
-                    sources=self.sources.get(), export_progress=self.export_progress,
+                    sources=self.sources.get(), export_progress=self.export_progress, matting=self.matting.status(),
                     native_active=native_active,
                     legacy_shutdown_failed=self.runtime.legacy_shutdown_failed())
 
@@ -560,6 +562,20 @@ class Studio:
                 raise Notice("error.setupBusy", "A setup operation is already running")
             self.sources.set(args.get("models"), args.get("runtime"))
             return self.current()
+        if method == "matting.path":
+            tool = self.matting.current()
+            if not tool:
+                raise Notice("matting.missing", "The matting workshop is not installed yet")
+            return {key: tool[key] for key in ("path", "version", "name")}
+        if method == "matting.update":
+            max_age = args.get("max_age")
+            try:
+                self.matting.update(max_age=max_age if type(max_age) is int and max_age >= 0 else None)
+            except Notice:
+                # A quiet check before opening may fail offline; the cached workshop still opens.
+                if not args.get("quiet"):
+                    raise
+            return self.current()
         if method == "bundle.inspect":
             return bundle.Bundle(args["path"]).inspect(self.models, self.pack)
         if method in ("models.select", "models.download", "pack.install", "runtime.select", "runtime.auto",
@@ -588,6 +604,9 @@ class Studio:
                 elif method == "bundle.install":
                     result = bundle.Bundle(args["path"]).install(self.models, self.pack, self.update_setup,
                                                                  mode=args.get("mode", "copy"), cancelled=cancelled)
+                    tool = Path(args["path"]).resolve().parent / "matting"
+                    if (tool / "studio-manifest.json").is_file():
+                        self.matting.install_from(tool, origin="bundle")
                 elif method == "h3.prepare":
                     result = self.prepare_online(cancelled)
                 else:
@@ -1136,6 +1155,8 @@ def main():
     parser.add_argument("--dev-root", type=Path)
     parser.add_argument("--dev-runtime", type=Path)
     parser.add_argument("--owned-process-tree", action="store_true")
+    parser.add_argument("--matting-tool", type=Path, help="Folder with the bundled studio-manifest.json and ZIP")
+    parser.add_argument("--matting-url", default=matting_tool.MANIFEST_URL)
     args = parser.parse_args()
     tree = OwnedTree() if args.owned_process_tree else None
     pin = args.runtime_pin.read_text(encoding="utf-8").strip() if args.runtime_pin and args.runtime_pin.is_file() else None
@@ -1145,7 +1166,8 @@ def main():
         if checkout is None and args.dev_runtime:
             checkout = Path(__file__).resolve().parents[3]
     app = Studio(args.home, args.sample, manifest_sha256=pin, preset_folder=args.presets,
-                 prepare_h3=True, checkout=checkout, dev_runtime=args.dev_runtime)
+                 prepare_h3=True, checkout=checkout, dev_runtime=args.dev_runtime, matting=args.matting_tool,
+                 matting_url=args.matting_url)
     writing = threading.Lock()
 
     def reply(message, **body):

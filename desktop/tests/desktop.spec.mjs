@@ -1,11 +1,20 @@
 import { test, expect, _electron as electron } from '@playwright/test';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { crc32 } from 'node:zlib';
+
+// Stay inside Xvfb on Linux: under a Wayland session Electron would otherwise open real windows.
+const headless=process.platform==='linux'?['--ozone-platform=x11']:[];
+function withoutWayland(env) {
+  const copy={...env};
+  delete copy.WAYLAND_DISPLAY;
+  return copy;
+}
 
 async function launch(data,env=process.env) {
   const workshop=path.join(data,'workshop');
@@ -14,8 +23,8 @@ async function launch(data,env=process.env) {
   await writeFile(path.join(workshop,'models.json'),JSON.stringify({root:path.join(workshop,'test-models')}),{flag:'wx'})
     .catch(error=>{if(error.code!=='EEXIST')throw error;});
   const executablePath = process.env.H3_TEST_EXECUTABLE;
-  const app=await electron.launch({args:[...(executablePath?[]:['.']),`--user-data-dir=${data}`],
-    ...(executablePath?{executablePath}:{}),env,timeout:45_000});
+  const app=await electron.launch({args:[...(executablePath?[]:['.']),`--user-data-dir=${data}`,...headless],
+    ...(executablePath?{executablePath}:{}),env:withoutWayland(env),timeout:45_000});
   await expect.poll(()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0]?.isVisible())).toBe(true);
   app.context().setDefaultTimeout(25_000);
   return app;
@@ -921,6 +930,7 @@ test('opaque sample clip explains both matting paths and round-trips through an 
     const choice=panel.getByRole('radiogroup',{name:'Matting'});
     await expect(choice.getByRole('radio',{name:/Built-in ToonOut/})).toBeVisible();
     await choice.getByRole('radio',{name:/Matting workshop or another tool/}).click();
+    await panel.getByText('Use another tool (file round trip)').click();
 
     const exports=path.join(root,'for matting');
     await mkdir(exports);
@@ -953,6 +963,91 @@ test('opaque sample clip explains both matting paths and round-trips through an 
     await expect(panel.locator('.matte-compare .clip-strip')).toHaveCount(2);
     await panel.getByRole('button',{name:'Render pixel version'}).click();
     await expect.poll(async()=>(await state(page)).project.renders.some(r=>r.source===derived.id),{timeout:60_000}).toBe(true);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+// Minimal STORED zip writer for test fixtures.
+function storedZip(files) {
+  const locals=[], central=[];
+  let offset=0;
+  for(const [name,content] of Object.entries(files)){
+    const data=Buffer.from(content), file=Buffer.from(name), crc=crc32(data);
+    const head=Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50,0);head.writeUInt16LE(20,4);head.writeUInt32LE(crc,14);
+    head.writeUInt32LE(data.length,18);head.writeUInt32LE(data.length,22);head.writeUInt16LE(file.length,26);
+    const entry=Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50,0);entry.writeUInt16LE(20,4);entry.writeUInt16LE(20,6);entry.writeUInt32LE(crc,16);
+    entry.writeUInt32LE(data.length,20);entry.writeUInt32LE(data.length,24);entry.writeUInt16LE(file.length,28);entry.writeUInt32LE(offset,42);
+    locals.push(head,file,data);central.push(entry,file);
+    offset+=head.length+file.length+data.length;
+  }
+  const size=central.reduce((n,b)=>n+b.length,0), end=Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(central.length/2,8);end.writeUInt16LE(central.length/2,10);
+  end.writeUInt32LE(size,12);end.writeUInt32LE(offset,16);
+  return Buffer.concat([...locals,...central,end]);
+}
+
+// Stands in for chroma-key-workbench-web: speaks h3studio.matting/1 through window.h3studioHost.
+const fakeWorkshop=`<!doctype html><meta charset="utf-8"><title>Fake workshop</title><p id="state">waiting</p><script>
+const P='h3studio.matting/1';
+window.h3studioHost.onMessage(m=>{if(m.type==='load'){window.job=m;document.getElementById('state').textContent='loaded '+m.label+' '+m.zip.byteLength;}});
+window.sendBack=bytes=>window.h3studioHost.send({protocol:P,type:'result',job_id:window.job.job_id,zip:new Uint8Array(bytes).buffer,recipe:{},tool:{name:'spoofed',version:'0'}});
+window.h3studioHost.send({protocol:P,type:'hello',tool:{name:'fake',version:'9.9.9'}});
+</script>`;
+
+test('the embedded matting workshop gets the raw frames and its result becomes a new version', async () => {
+  const root=await mkdtemp(path.join(tmpdir(),'h3-workshop-'));
+  const profile=path.join(root,'profile');
+  const tool=path.join(root,'tool');
+  let app;
+  try {
+    await preset(profile);
+    await mkdir(tool);
+    const zip=storedZip({'index.html':fakeWorkshop});
+    await writeFile(path.join(tool,'matting-web-9.9.9.zip'),zip);
+    await writeFile(path.join(tool,'studio-manifest.json'),JSON.stringify({schema:'h3studio.matting-tool',schema_version:1,
+      name:'fake-workshop',version:'9.9.9',protocol:'h3studio.matting/1',entry:'index.html',zip:'matting-web-9.9.9.zip',
+      size:zip.length,sha256:createHash('sha256').update(zip).digest('hex')}));
+    // The update check must stay local: a refused port, then the bundled copy opens.
+    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:'',H3_STUDIO_MATTING_TOOL:tool,
+      H3_STUDIO_MATTING_URL:'https://127.0.0.1:9/studio-manifest.json'});
+    const page=await app.firstWindow();
+    await page.getByRole('button',{name:'Open offline sample',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
+    const raw=(await state(page)).project.sources.find(s=>s.mode==='toonout');
+    const id='pixel-'+raw.id;
+    await jump(page,id);
+    const panel=card(page,id);
+    await panel.getByRole('radiogroup',{name:'Matting'}).getByRole('radio',{name:/Matting workshop/}).click();
+    await expect(panel.getByText('Workshop v9.9.9',{exact:false})).toBeVisible();
+    const opened=app.waitForEvent('window');
+    await panel.getByRole('button',{name:'Open the matting workshop'}).click();
+    const workshop=await opened;
+    await expect(workshop.locator('#state')).toHaveText(/^loaded Raw H3 · Walk · S .* \d+$/);
+    expect(await workshop.evaluate(()=>typeof window.studio)).toBe('undefined');
+    await expect(panel.getByRole('button',{name:'Matting workshop is open…'})).toBeDisabled();
+
+    const frames={};
+    const rows=[];
+    for(let i=0;i<raw.frames.length;i++){
+      const name='frames/'+String(i).padStart(5,'0')+'.png';
+      frames[name]=await readFile(fileURLToPath(new URL('../../examples/desktop/foreground/walk-S/'+String(i).padStart(3,'0')+'.png',import.meta.url)));
+      rows.push({path:name,duration_ms:42});
+    }
+    frames['animation.json']=JSON.stringify({version:1,size:raw.size,loop:true,frames:rows});
+    const result=storedZip(frames);
+    await Promise.all([workshop.waitForEvent('close'),workshop.evaluate(bytes=>window.sendBack(bytes),Array.from(result))]);
+    await expect.poll(async()=>(await state(page)).project.sources.some(s=>s.provenance.derived_from===raw.id)).toBe(true);
+    const derived=(await state(page)).project.sources.find(s=>s.provenance.derived_from===raw.id);
+    // Tool identity comes from the verified manifest, not from what the page claims.
+    expect(derived.provenance.tool).toEqual({name:'fake-workshop',version:'9.9.9'});
+    await expect(panel.getByRole('button',{name:'In use',exact:true})).toBeVisible();
+    await expect(panel.getByText('Matted outside Studio with fake-workshop 9.9.9')).toBeVisible();
+    expect(await readdir(path.join(profile,'workshop','tools','matting'))).toEqual(['9.9.9']);
+    expect((await state(page)).matting).toMatchObject({url:'https://127.0.0.1:9/studio-manifest.json',error:'matting.offline',version:'9.9.9'});
   } finally {
     await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});

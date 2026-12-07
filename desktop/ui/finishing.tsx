@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {CheckIcon, DownloadIcon, FilmIcon, FolderOpenIcon, ImagesIcon, PackageOpenIcon, SlidersHorizontalIcon} from 'lucide-react';
+import {CheckIcon, DownloadIcon, FilmIcon, FolderOpenIcon, ImagesIcon, PackageOpenIcon, PaletteIcon, SlidersHorizontalIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Checkbox} from '@/components/ui/checkbox';
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger} from '@/components/ui/dialog';
@@ -13,7 +13,7 @@ import {Field} from './field';
 import {EditorDialog} from './editor-dialog';
 import {renderTitle, sourceTitle, versionDate} from './history';
 import {pixelIssue, takeGroup} from './canvas-model';
-import {translate, useI18n} from './i18n';
+import {translate, useI18n, type Issue} from './i18n';
 import {directions, type ActionNode, type CanvasDraft, type DarkEdgeParameter, type Direction, type ExportSize, type Invoke,
   type PixelEdgeFailure, type PixelRecipe, type PixelSettings, type Project, type SetupProgress, type Source, type State} from './types';
 
@@ -68,9 +68,22 @@ function MattePanel({project,state,source,branch,run,onImported}:{project:Projec
   const h3Ready=state.pack.ready&&state.models.ready;
   const [method,setMethod]=useState<MatteMethod>(h3Ready?'toonout':'external');
   const [compare,setCompare]=useState(false);
+  const [workshop,setWorkshop]=useState<'idle'|'open'>('idle');
+  const [issue,setIssue]=useState<Issue>();
   const original=source.provenance.derived_from?project.sources.find(s=>s.id===source.provenance.derived_from):undefined;
   const named=source.provenance.tool;
   const tool=named&&named.name!=='external'?[named.name,named.version].filter(Boolean).join(' '):'';
+  const openWorkshop=async()=>{
+    setIssue(undefined);setWorkshop('open');
+    try {
+      const reply=await window.studio.matting(project.id,source.id,sourceTitle(t,source));
+      if(!reply.ok){setIssue(reply.issue);return;}
+      if(reply.result.status==='imported'&&reply.result.source){
+        await run('state');
+        onImported(reply.result.source);
+      }
+    } finally {setWorkshop('idle');}
+  };
   const exportRaw=async()=>{
     const [folder]=await window.studio.choose('folder');
     if(folder)await run('source.matte_export',{source:source.id,folder});
@@ -101,12 +114,18 @@ function MattePanel({project,state,source,branch,run,onImported}:{project:Projec
       </button>)}
     </div>
     {method==='external'&&<>
-      <small className="muted">{t('matte.steps')}</small>
-      <div className="inline wrap">
-        <Button size="sm" variant="outline" onClick={()=>void exportRaw()}><PackageOpenIcon/>{t('matte.exportRaw')}</Button>
-        <Button size="sm" variant="outline" onClick={()=>void importResult('matte')}><ImagesIcon/>{t('matte.importZip')}</Button>
-        <Button size="sm" variant="ghost" onClick={()=>void importResult('folder')}><FolderOpenIcon/>{t('matte.importFolder')}</Button>
-      </div>
+      <Button size="sm" disabled={workshop==='open'} onClick={()=>void openWorkshop()}><PaletteIcon/>
+        {t(workshop==='open'?'matte.workshopOpen':'matte.openWorkshop')}</Button>
+      <small className="muted">{state.matting?.version?t('matte.workshopVersion',{version:state.matting.version}):t('matte.workshopDownload')}</small>
+      {issue&&<small className="card-issue">{translate(t,issue)}</small>}
+      <details className="matte-files"><summary>{t('matte.otherTool')}</summary>
+        <small className="muted">{t('matte.steps')}</small>
+        <div className="inline wrap">
+          <Button size="sm" variant="outline" onClick={()=>void exportRaw()}><PackageOpenIcon/>{t('matte.exportRaw')}</Button>
+          <Button size="sm" variant="outline" onClick={()=>void importResult('matte')}><ImagesIcon/>{t('matte.importZip')}</Button>
+          <Button size="sm" variant="ghost" onClick={()=>void importResult('folder')}><FolderOpenIcon/>{t('matte.importFolder')}</Button>
+        </div>
+      </details>
     </>}
   </fieldset>;
 }

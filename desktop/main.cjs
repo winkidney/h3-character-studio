@@ -1,10 +1,11 @@
 const { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, shell } = require('electron');
 const { spawn } = require('node:child_process');
-const { createWriteStream, mkdirSync } = require('node:fs');
+const { createWriteStream, existsSync, mkdirSync } = require('node:fs');
 const path = require('node:path');
 const readline = require('node:readline');
 const { pathToFileURL } = require('node:url');
 const { preferences } = require('./preferences.cjs');
+const { mattingTool } = require('./matting-window.cjs');
 
 const ops = new Set([
   'state', 'project.open', 'project.new', 'project.sample', 'project.save', 'project.position',
@@ -12,11 +13,14 @@ const ops = new Set([
   'pixels.enqueue', 'pixels.edge_failure', 'sprites.export', 'queue.pause', 'queue.cancel', 'queue.retry', 'queue.history',
   'native.open', 'native.resume', 'models.select', 'models.download', 'pack.install', 'runtime.select', 'runtime.auto',
   'bundle.inspect', 'bundle.install', 'h3.prepare', 'setup.cancel', 'setup.sources', 'source.matte_export', 'source.matte_import',
+  'matting.update',
 ]);
 
-protocol.registerSchemesAsPrivileged([{scheme: 'studio-asset', privileges: {standard: true, secure: true}}]);
+protocol.registerSchemesAsPrivileged([{scheme: 'studio-asset', privileges: {standard: true, secure: true}},
+  // The matting workshop needs fetch, module workers and WASM from its own origin.
+  {scheme: 'h3tool', privileges: {standard: true, secure: true, supportFetchAPI: true, stream: true}}]);
 app.setName('H3 Character Studio');
-let win, worker, prefs, exitFlow;
+let win, worker, prefs, exitFlow, matting;
 // Only paths this session's exports returned can be shown in the file manager.
 const revealable = new Set();
 let readyToQuit = false;
@@ -46,10 +50,14 @@ function launchWorker() {
   const args = ['-s', '-B', '-u', '-m', 'h3_character_studio.studio.worker', '--owned-process-tree', '--home', home,
     '--sample', app.isPackaged ? path.join(bundle, 'sample') : path.join(repo, 'examples', 'desktop'),
     '--presets', app.isPackaged ? path.join(bundle, 'presets') : path.join(repo, 'examples', 'presets')];
+  const tool = app.isPackaged ? path.join(bundle, 'matting') : process.env.H3_STUDIO_MATTING_TOOL;
+  if (tool && existsSync(path.join(tool, 'studio-manifest.json'))) args.push('--matting-tool', tool);
   if (app.isPackaged) args.push('--runtime-pin', path.join(bundle, 'runtime-pin.txt'));
   else {
     args.push('--dev-root', repo);
     if (process.env.H3_STUDIO_DEV_RUNTIME) args.push('--dev-runtime', process.env.H3_STUDIO_DEV_RUNTIME);
+    // Tests point the workshop update check at a local address instead of slassgear.com.
+    if (process.env.H3_STUDIO_MATTING_URL) args.push('--matting-url', process.env.H3_STUDIO_MATTING_URL);
   }
   const env = {...process.env, PYTHONPATH: app.isPackaged ? path.join(bundle, 'source') : path.join(repo, 'src'),
     PYTHONUTF8: '1', PYTHONNOUSERSITE: '1', PYTHONIOENCODING: 'utf-8'};
@@ -136,6 +144,7 @@ function waitForWorker(milliseconds) {
 }
 
 async function stopWorker(unresponsive, confirmed) {
+  matting?.close();
   if (win && !win.isDestroyed()) win.webContents.send('studio:closing');
   if (alive()) {
     if (unresponsive) {
@@ -270,6 +279,17 @@ function startApp() {
         return {ok: true, result: !exitFlow};
       }
       return {ok: true, result};
+    } catch (error) {
+      return {ok: false, issue: error.issue ?? {key: 'error.operation', detail: error.message}};
+    }
+  });
+  matting = mattingTool({call, text: key => prefs.text(key), preload: path.join(__dirname, 'matting-preload.cjs')});
+  ipcMain.handle('studio:matting', async (event, args) => {
+    checkSender(event);
+    if (exitFlow) return {ok: false, issue: {key: 'exit.wait'}};
+    if (!args || typeof args.project !== 'string' || typeof args.source !== 'string') throw new Error('Invalid matting request');
+    try {
+      return {ok: true, result: await matting.open({project: args.project, source: args.source, label: args.label})};
     } catch (error) {
       return {ok: false, issue: error.issue ?? {key: 'error.operation', detail: error.message}};
     }

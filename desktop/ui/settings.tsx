@@ -1,4 +1,4 @@
-import {type ReactElement} from 'react';
+import {useState, type ReactElement} from 'react';
 import {XIcon} from 'lucide-react';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
@@ -123,5 +123,25 @@ function Backends({state,run,background}:{state:State;run:Invoke;background:Invo
 </div>
       {!state.models.selectable&&<p>{t('h3Setup.configurationBusy')}</p>}
     </section>
+    <MattingSection state={state} background={background}/>
   </>;
+}
+
+function MattingSection({state,background}:{state:State;background:Invoke}) {
+  const {t,locale}=useI18n();
+  const [checking,setChecking]=useState(false);
+  const tool=state.matting;
+  if(!tool)return null;
+  const checked=tool.checked_at?new Date(tool.checked_at*1000).toLocaleString(locale):null;
+  return <section><div className="eyebrow">{t('matte.title')}</div>
+    <h3>{t('matting.windowTitle')} <Badge variant="secondary">{tool.version?`v${tool.version}`:t('settings.notInstalled')}</Badge></h3>
+    <p>{t('matting.description')}</p>
+    {tool.origin&&<p>{t(`matting.origin.${tool.origin}`)}</p>}
+    {checked&&!tool.error&&<p role="status">{t('matting.checked',{time:checked,version:tool.latest??tool.version??'—'})}</p>}
+    {tool.error&&<p className="notice">{translate(t,{key:tool.error})}</p>}
+    <div className="inline wrap"><Button variant="outline" disabled={checking} onClick={async()=>{
+      setChecking(true);
+      try {await background('matting.update');} finally {setChecking(false);}
+    }}>{t(checking?'matting.checking':'matting.check')}</Button></div>
+  </section>;
 }
