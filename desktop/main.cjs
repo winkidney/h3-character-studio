@@ -50,14 +50,15 @@ function launchWorker() {
   const args = ['-s', '-B', '-u', '-m', 'h3_character_studio.studio.worker', '--owned-process-tree', '--home', home,
     '--sample', app.isPackaged ? path.join(bundle, 'sample') : path.join(repo, 'examples', 'desktop'),
     '--presets', app.isPackaged ? path.join(bundle, 'presets') : path.join(repo, 'examples', 'presets')];
-  const tool = app.isPackaged ? path.join(bundle, 'matting') : process.env.H3_STUDIO_MATTING_TOOL;
+  // Tests (also of the installed binary) supply their own workshop copy and keep the update check local.
+  // Either way the workshop is only used after its SHA-256 matches its manifest.
+  const tool = process.env.H3_STUDIO_MATTING_TOOL || (app.isPackaged ? path.join(bundle, 'matting') : '');
   if (tool && existsSync(path.join(tool, 'studio-manifest.json'))) args.push('--matting-tool', tool);
+  if (process.env.H3_STUDIO_MATTING_URL) args.push('--matting-url', process.env.H3_STUDIO_MATTING_URL);
   if (app.isPackaged) args.push('--runtime-pin', path.join(bundle, 'runtime-pin.txt'));
   else {
     args.push('--dev-root', repo);
     if (process.env.H3_STUDIO_DEV_RUNTIME) args.push('--dev-runtime', process.env.H3_STUDIO_DEV_RUNTIME);
-    // Tests point the workshop update check at a local address instead of slassgear.com.
-    if (process.env.H3_STUDIO_MATTING_URL) args.push('--matting-url', process.env.H3_STUDIO_MATTING_URL);
   }
   const env = {...process.env, PYTHONPATH: app.isPackaged ? path.join(bundle, 'source') : path.join(repo, 'src'),
     PYTHONUTF8: '1', PYTHONNOUSERSITE: '1', PYTHONIOENCODING: 'utf-8'};

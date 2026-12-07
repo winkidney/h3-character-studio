@@ -267,9 +267,15 @@ test('three bundled presets, Mini rails, direction overrides and saved card layo
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.locator('.canvas-rail[data-expanded=false]')).toHaveCount(2);
     await expect(page.getByLabel('Jump to card').locator('option').filter({hasText:/^(Eat white rice|Wear a steel basin)$/})).toHaveCount(2);
+    // Windows runners clamp the window to their 1024 px screen; the rails must still resize there.
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1040,740));
+    await expect.poll(()=>page.evaluate(()=>innerWidth)).toBe(1040);
     const assets=page.getByRole('complementary',{name:'Assets',exact:true});
     await assets.getByRole('button',{name:'Assets',exact:true}).click();
     const grip=assets.getByRole('separator',{name:'Resize Assets panel'});
+    await expect(assets).toHaveAttribute('data-expanded','true');
+    // Expanded rails keep their own width; content in the canvas must not squeeze them below the minimum.
+    await expect.poll(async()=>(await assets.boundingBox()).width).toBeGreaterThanOrEqual(192);
     const width=(await assets.boundingBox()).width;
     await grip.focus();
     await grip.press('ArrowRight');
@@ -841,7 +847,9 @@ test('offline bundle is reviewed before import and foreign weights are refused',
     await picks(app,[runtimeOnly]);
     await guide.getByRole('button',{name:'Choose offline bundle…'}).click();
     await expect(guide.getByRole('heading',{name:'h3-offline-runtime.json'})).toBeVisible();
-    await expect(guide.getByText('Skipped in a source checkout',{exact:true})).toBeVisible();
+    // A source checkout skips the runtime; the installed app checks it against its pinned release.
+    await expect(guide.getByText(process.env.H3_TEST_EXECUTABLE?'The runtime in this bundle belongs to another Studio version.':
+      'Skipped in a source checkout',{exact:true})).toBeVisible();
     await expect(guide.getByText('Not in bundle',{exact:true})).toHaveCount(4);
     await guide.getByRole('button',{name:'Cancel',exact:true}).click();
     await expect(guide.getByText('Import an offline bundle',{exact:true})).toBeVisible();
@@ -895,7 +903,8 @@ test('start cards lead into the sample, the guide follows its progress and reset
     expect(meta.source.sample).toBe(true);
     await readFile(path.join(folder,bundle,'SHA256SUMS.txt'),'utf8');
     await page.getByRole('button',{name:'Show in folder'}).click();
-    await expect.poll(()=>app.evaluate(()=>globalThis.revealed)).toEqual([path.join(folder,bundle)]);
+    // Exports report the canonical path (Windows temp may be an 8.3 short name).
+    await expect.poll(()=>app.evaluate(()=>globalThis.revealed)).toEqual([path.join(await realpath(folder),bundle)]);
     expect(await page.evaluate(()=>window.studio.reveal('/etc/passwd'))).toBe(false);
     await page.getByRole('button',{name:'Dismiss notice'}).click();
 
