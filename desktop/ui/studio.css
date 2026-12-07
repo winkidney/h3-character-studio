@@ -392,6 +392,37 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .settings-body ul {padding:0; margin:6px 0}
 .settings-body li {display:flex; justify-content:space-between; gap:8px; border-top:1px solid var(--border); padding:5px 0; font:.76rem var(--font-mono)}
 .settings-body li span {overflow-wrap:anywhere}
+.settings-dialog:has(.setup-guide) {width:min(760px,92vw)}
+.setup-checklist {list-style:none; padding:0; margin:6px 0 10px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px}
+.settings-body .setup-checklist li {display:flex; justify-content:flex-start; gap:7px; align-items:flex-start; border:1px solid var(--border);
+  border-radius:6px; padding:7px 8px; font:inherit; font-size:.82rem}
+.setup-checklist li svg {flex:none; width:16px; height:16px; margin-top:1px; color:var(--muted-ink)}
+.setup-checklist li[data-done=true] svg {color:var(--accent-ink)}
+.setup-checklist li[data-failed=true] svg {color:var(--error-ink)}
+.setup-checklist strong, .bundle-mode strong {display:block; font-weight:620}
+.setup-checklist small, .bundle-mode small {display:block; color:var(--muted-ink); font-size:.75rem; line-height:1.35}
+.setup-paths {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px}
+.setup-paths article {display:flex; flex-direction:column; gap:2px; border:1px solid var(--border); border-radius:7px; padding:9px 10px}
+.setup-paths article > svg {width:18px; height:18px; color:var(--accent-ink)}
+.setup-paths h4, .bundle-review h4 {margin:4px 0 0; font-size:.93rem; font-weight:650; overflow-wrap:anywhere}
+.setup-paths article p {margin:2px 0 6px; font-size:.82rem}
+.setup-paths article button {margin-top:auto; align-self:flex-start}
+.model-layout {margin:2px 0 0; padding:6px 8px; border-radius:5px; background:var(--quiet); font:.74rem/1.45 var(--font-mono)}
+.setup-progress {display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:3px 10px; margin:4px 0 10px}
+.setup-progress small {grid-column:1/-1; color:var(--muted-ink); font-size:.75rem}
+.setup-progress progress {grid-column:1; width:100%; height:8px; accent-color:var(--accent-ink)}
+.setup-progress button {grid-column:2; grid-row:span 2}
+.setup-progress span {grid-column:1; font-size:.8rem; color:var(--muted-ink); overflow-wrap:anywhere}
+.bundle-review {border:1px solid var(--border); border-radius:7px; padding:9px 10px}
+.settings-body .bundle-review li b[data-issue=true] {color:var(--error-ink)}
+.bundle-mode {display:grid; gap:6px; margin:8px 0}
+.bundle-mode label {display:flex; align-items:flex-start; gap:8px; cursor:pointer}
+.bundle-mode label[data-disabled=true] {opacity:.6; cursor:default}
+.bundle-mode code {display:block; margin-top:2px}
+.download-sources {margin-top:10px}
+.download-sources summary {cursor:pointer; color:var(--muted-ink); font-size:.85rem}
+.download-sources label {display:grid; gap:3px; margin:6px 0; font-size:.82rem}
+@media (max-width:760px) {.setup-paths, .setup-checklist {grid-template-columns:minmax(0,1fr)}}
 .preference-row {display:grid; grid-template-columns:6rem minmax(0,1fr); align-items:baseline; gap:7px; margin:8px 0}
 .preference-row>span {font-size:.89rem; font-weight:610}
 .preference-options {display:flex; flex-wrap:wrap; gap:7px 16px}

@@ -12,9 +12,10 @@ import tempfile
 import threading
 import time
 import traceback
+import urllib.error
 
 from .. import core, generation, workflow
-from . import canvas, edge_worker, install, motion, pixels, presets, project, runtime
+from . import bundle, canvas, edge_worker, install, motion, pixels, presets, project, runtime
 from .aw import chroma, dark_edges
 from .messages import Notice, Progress
 from .process_tree import OwnedTree
@@ -38,6 +39,8 @@ class Studio:
         self.gpu = threading.RLock()
         self.setup_lock = threading.Lock()
         self.setup_progress = None
+        self.setup_cancel = threading.Event()
+        self.sources = install.Sources(self.home)
         self.job_progress = None
         self.stop = threading.Event()
         self.wake = threading.Event()
@@ -423,6 +426,7 @@ class Studio:
                           "local": self.runtime.locations.allows_local, "path": str(location.path) if location else None,
                           "source": location.source if location else None},
                     models=models, h3=self.current_h3(location, models), setup_progress=self.setup_progress,
+                    sources=self.sources.get(),
                     native_active=native_active,
                     legacy_shutdown_failed=self.runtime.legacy_shutdown_failed())
 
@@ -505,30 +509,59 @@ class Studio:
             if not p:
                 raise ValueError("Project preview is not open")
             return p.asset_path(args["path"])
-        if method in ("models.select", "models.download", "pack.install", "runtime.select", "runtime.auto"):
+        if method == "setup.cancel":
+            if self.setup_lock.locked():
+                self.setup_cancel.set()
+            return self.current()
+        if method == "setup.sources":
+            if self.setup_lock.locked():
+                raise Notice("error.setupBusy", "A setup operation is already running")
+            self.sources.set(args.get("models"), args.get("runtime"))
+            return self.current()
+        if method == "bundle.inspect":
+            return bundle.Bundle(args["path"]).inspect(self.models, self.pack)
+        if method in ("models.select", "models.download", "pack.install", "runtime.select", "runtime.auto",
+                      "bundle.install", "h3.prepare"):
             if not self.setup_lock.acquire(blocking=False):
                 raise Notice("error.setupBusy", "A setup operation is already running")
+            self.setup_cancel.clear()
+            cancelled = lambda: self.stop.is_set() or self.setup_cancel.is_set()
             locked_gpu = False
             try:
-                if method in ("models.select", "runtime.select", "runtime.auto"):
+                # Choosing or importing weights in place changes what a running H3 would load.
+                if method in ("models.select", "runtime.select", "runtime.auto") or (
+                        method == "bundle.install" and args.get("mode") == "reference"):
                     locked_gpu = self.gpu.acquire(blocking=False)
                     if not locked_gpu or self.runtime.native_active():
                         raise Notice("h3Setup.configurationBusy",
                                      "Wait for the current task or return from ComfyUI to change H3 setup")
-                else:
+                if method not in ("models.select", "runtime.select", "runtime.auto"):
                     self.setup_progress = {"key": "progress.prepareDownload"}
                 if method == "models.select":
                     result = self.models.select(args["path"])
                 elif method in ("runtime.select", "runtime.auto"):
                     result = self.runtime.locations.select(args["path"] if method == "runtime.select" else None)
                 elif method == "models.download":
-                    result = self.models.obtain(self.update_setup, cancelled=self.stop.is_set)
+                    result = self.models.obtain(self.update_setup, cancelled=cancelled, endpoint=self.sources.models())
+                elif method == "bundle.install":
+                    result = bundle.Bundle(args["path"]).install(self.models, self.pack, self.update_setup,
+                                                                 mode=args.get("mode", "copy"), cancelled=cancelled)
+                elif method == "h3.prepare":
+                    result = self.prepare_online(cancelled)
                 else:
-                    result = self.pack.install(args.get("path"), self.update_setup, cancelled=self.stop.is_set)
+                    result = self.pack.install(args.get("path"), self.update_setup, cancelled=cancelled,
+                                               base=self.sources.runtime())
                 self.request_h3_preparation()
                 return result
+            except InterruptedError as error:
+                if self.stop.is_set():
+                    raise
+                raise Notice("setup.cancelled", "Setup stopped. Downloaded parts are kept for resuming.") from error
+            except urllib.error.URLError as error:
+                raise Notice("setup.network", f"Download failed: {getattr(error, 'reason', error)}") from error
             finally:
                 self.setup_progress = None
+                self.setup_cancel.clear()
                 if locked_gpu:
                     self.gpu.release()
                 self.setup_lock.release()
@@ -761,6 +794,20 @@ class Studio:
 
     def update_setup(self, message):
         self.setup_progress = message
+
+    def prepare_online(self, cancelled):
+        """Runtime first, then weights: the runtime is small and lets ToonOut-only work start sooner."""
+        location = self.runtime.locations.locate()
+        need_runtime = not (location and location.layout) and bool(self.pack.manifest_sha256)
+        need_models = not self.models.inspect()["ready"]
+        steps, step = int(need_runtime) + int(need_models), 0
+        if need_runtime:
+            step += 1
+            self.pack.install(None, self.update_setup, cancelled=cancelled, base=self.sources.runtime(), step=step, steps=steps)
+        if need_models:
+            step += 1
+            self.models.obtain(self.update_setup, cancelled=cancelled, endpoint=self.sources.models(), step=step, steps=steps)
+        return {"runtime": self.pack.ready(), "models": self.models.inspect()["ready"]}
 
     def matte(self, p, attempt, source, cancelled, progress, *, max_edge_fit_error, needs_masks=False):
         origin = source["provenance"]
@@ -1005,7 +1052,8 @@ def main():
         except BrokenPipeError:
             pass  # Electron is already gone. Stdin EOF owns cleanup.
         except Notice as error:
-            reply(message, error=str(error)[:650], notice={"key": error.key})
+            notice = {"key": error.key, **({"values": error.values} if error.values else {})}
+            reply(message, error=str(error)[:650], notice=notice)
         except Exception as error:
             reply(message, error=str(error)[:650])
         finally:

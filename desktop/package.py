@@ -141,11 +141,73 @@ def make_runtime(args, stage, scratch, seed):
     (args.output / (prefix + ".json")).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 
+def place(source, target):
+    """Hard links keep a local bundle build from doubling ~52 GB of weights on the same disk."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.link(source, target)
+    except OSError as error:
+        # Btrfs subvolumes and other disks refuse hard links (EXDEV); say so before a long full copy.
+        print(f"Copying {source.name} ({source.stat().st_size / 1e9:.1f} GB): cannot hard-link ({error.strerror})", flush=True)
+        shutil.copyfile(source, target)
+
+
+def make_bundle(args):
+    """Offline bundle: one JSON beside runtime parts and unpacked weights (docs/adr/0006-offline-bundle.md)."""
+    from h3_character_studio import setup
+    out = args.output
+    if out.exists() and any(out.iterdir()):
+        raise SystemExit("Choose an empty output folder for the offline bundle")
+    if not args.runtime_manifest and not args.models_root:
+        raise SystemExit("Give --runtime-manifest, --models-root or both")
+    out.mkdir(parents=True, exist_ok=True)
+    platform = OS + "-x64-cu130"
+    info = dict(schema="h3-offline-bundle", schema_version=1, release=VERSION, platform=platform, runtime=None, models=[])
+    sums = {}
+    if args.runtime_manifest:
+        manifest = json.loads(args.runtime_manifest.read_text(encoding="utf-8"))
+        if manifest.get("release") != VERSION:
+            raise SystemExit("Runtime manifest belongs to another release")
+        platform = info["platform"] = manifest["platform"]
+        for row in manifest["parts"]:
+            part = args.runtime_manifest.parent / row["name"]
+            if part.stat().st_size != row["size"] or sha256(part) != row["sha256"]:
+                raise SystemExit(f"Runtime part does not match its manifest: {part.name}")
+            place(part, out / row["name"])
+            sums[row["name"]] = row["sha256"]
+        place(args.runtime_manifest, out / args.runtime_manifest.name)
+        sums[args.runtime_manifest.name] = sha256(args.runtime_manifest)
+        info["runtime"] = {"manifest": args.runtime_manifest.name}
+    if args.models_root:
+        for row in setup.models():
+            source = setup.model_path(args.models_root, row)
+            if not source.is_file():
+                if args.allow_partial:
+                    print("Skipping missing weight", row["id"], flush=True)
+                    continue
+                raise SystemExit(f"Missing weight {row['id']}: {source}")
+            print("Verifying", row["id"], flush=True)
+            if source.stat().st_size != row["size"] or sha256(source) != row["sha256"]:
+                raise SystemExit(f"Weight does not match the model lock: {row['id']}")
+            relative = "models/" + setup.model_path(Path(""), row).as_posix()
+            place(source, out / relative)
+            info["models"].append(dict(id=row["id"], path=relative, size=row["size"], sha256=row["sha256"]))
+            sums[relative] = row["sha256"]
+    name = f"h3-offline-{VERSION}-{platform}.json"
+    (out / name).write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
+    sums[name] = sha256(out / name)
+    (out / "SHA256SUMS.txt").write_text("".join(f"{digest}  {path}\n" for path, digest in sorted(sums.items())),
+                                         encoding="utf-8")
+    print(out / name)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=("desktop", "runtime"))
+    parser.add_argument("kind", choices=("desktop", "runtime", "offline-bundle"))
     parser.add_argument("--output", required=True, type=lambda p: Path(p).resolve())
-    parser.add_argument("--cache", required=True, type=lambda p: Path(p).resolve())
+    parser.add_argument("--cache", type=lambda p: Path(p).resolve())
+    parser.add_argument("--models-root", type=lambda p: Path(p).expanduser().resolve(strict=True))
+    parser.add_argument("--allow-partial", action="store_true")
     parser.add_argument("--seed", type=lambda p: Path(p).resolve(strict=True))
     parser.add_argument("--uv", default="uv")
     parser.add_argument("--comfy", type=Path)
@@ -153,6 +215,10 @@ def main():
     parser.add_argument("--site-cache", type=Path)
     parser.add_argument("--runtime-manifest", type=lambda p: Path(p).resolve(strict=True))
     args = parser.parse_args()
+    if args.kind == "offline-bundle":
+        return make_bundle(args)
+    if not args.cache:
+        parser.error("--cache is required to build desktop resources or runtime packs")
     args.cache.mkdir(parents=True, exist_ok=True)
     seed = args.seed or managed_seed(args.uv, args.cache)
     if args.kind == "desktop" and args.output.exists():

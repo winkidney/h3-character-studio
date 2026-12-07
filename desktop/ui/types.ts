@@ -74,8 +74,15 @@ export type State = {project: Project | null; recent: string[]; presets: Preset[
   pack: {ready:boolean; platform:string; installable:boolean; local:boolean; path:string|null;
     source:'installed'|'manual'|'automatic'|'override'|null};
   models: {root:string; selected_root:string; ready:boolean; selectable:boolean; issue:Issue|null;
-    files: {id:string; status:'found'|'missing'|'unreadable'; path:string}[]};
-  h3: H3Readiness | null; setup_progress: Message | null; native_active:boolean; legacy_shutdown_failed?:boolean};
+    missing_bytes:number; free_bytes:number|null;
+    files: {id:string; status:'found'|'missing'|'unreadable'; path:string; size:number}[]};
+  sources: {models:string|null; runtime:string|null; default_models:string; default_runtime:string};
+  h3: H3Readiness | null; setup_progress: SetupProgress | null; native_active:boolean; legacy_shutdown_failed?:boolean};
+export type SetupProgress = Message & {bytes_done?:number; bytes_total?:number; rate?:number; step?:number; steps?:number};
+export type BundleReport = {path:string; name:string; release?:string; target_root:string; free_bytes:number|null;
+  copy_bytes:number; can_reference:boolean; ready:boolean;
+  runtime:{included:boolean; installed?:boolean; skipped?:boolean; size?:number; issue?:Issue|null};
+  models:{id:string; size:number; included:boolean; present:boolean; issue?:Issue|null}[]};
 export type Invoke = (method: string, params?: Record<string,unknown>) => Promise<unknown>;
 type Reply<T> = {ok:true; result:T} | {ok:false; issue:Issue};
 
@@ -83,7 +90,7 @@ declare global {
   interface Window {
     studio: {
       call: <T=State>(method: string, params?: Record<string,unknown>) => Promise<Reply<T>>;
-      choose: (kind: 'folder'|'png'|'frames'|'graph'|'runtime') => Promise<string[]>;
+      choose: (kind: 'folder'|'png'|'frames'|'graph'|'runtime'|'bundle') => Promise<string[]>;
       preferences: (change?: Partial<Preferences>) => Promise<Preferences>;
       onClosing: (callback: () => void) => () => void;
       confirmEdits: () => Promise<'save'|'discard'|'cancel'>;

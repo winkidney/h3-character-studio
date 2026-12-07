@@ -5,8 +5,9 @@ import {Button} from '@/components/ui/button';
 import {Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger} from '@/components/ui/dialog';
 import {Label} from '@/components/ui/label';
 import {RadioGroup, RadioGroupItem} from '@/components/ui/radio-group';
-import {translate, useI18n, type Locale, type Message, type Preferences, type Theme} from './i18n';
+import {translate, useI18n, type Issue, type Locale, type Message, type Preferences, type Theme} from './i18n';
 import type {H3Readiness, Invoke, State} from './types';
+import {SetupGuide} from './setup-guide';
 
 const themes: Theme[] = ['system','light','dark'];
 const languages: {value: Locale; name: string}[] = [{value:'en',name:'English'},{value:'zh-CN',name:'简体中文'}];
@@ -29,11 +30,12 @@ export function H3Status({state,onOpen}:{state?:State;onOpen:()=>void}) {
   </div>;
 }
 
-export function Settings({trigger,preferences,setPreferences,state,run,section,onOpenChange}: {trigger:ReactElement; preferences:Preferences;
-  setPreferences:(change:Partial<Preferences>)=>void; state?:State; run:Invoke; section?:'appearance'|'h3';
+export function Settings({trigger,preferences,setPreferences,state,run,background,setupNotice,section,onOpenChange}: {trigger:ReactElement; preferences:Preferences;
+  setPreferences:(change:Partial<Preferences>)=>void; state?:State; run:Invoke; background:Invoke; section?:'appearance'|'h3';
+  setupNotice?:{error:boolean;issue:Issue};
   onOpenChange:(open:boolean)=>void}) {
   const {t} = useI18n();
-  const backends=state&&<Backends state={state} run={run}/>;
+  const backends=state&&<><SetupGuide state={state} background={background} notice={setupNotice}/><Backends state={state} run={run} background={background}/></>;
   return <Dialog open={!!section} onOpenChange={onOpenChange}>
     <DialogTrigger asChild>{trigger}</DialogTrigger>
     <DialogContent className="settings-dialog" showCloseButton={false}>
@@ -66,7 +68,7 @@ export function Settings({trigger,preferences,setPreferences,state,run,section,o
   </Dialog>;
 }
 
-function Backends({state,run}:{state:State;run:Invoke}) {
+function Backends({state,run,background}:{state:State;run:Invoke;background:Invoke}) {
   const {t} = useI18n();
   const status=state.h3;
   const modelIssue=state.models.issue;
@@ -95,9 +97,8 @@ function Backends({state,run}:{state:State;run:Invoke}) {
           onClick={()=>void run('runtime.auto')}>{t('settings.useAutomaticRuntime')}</Button>}
       </div>}
       {state.pack.installable&&!state.pack.ready&&<div className="inline wrap">
-        <Button variant="outline" disabled={setupBusy} onClick={()=>void run('pack.install')}>{t('settings.downloadRuntime')}</Button>
         <Button variant="outline" disabled={setupBusy} onClick={async()=>{
-          const [path]=await window.studio.choose('runtime');if(path)await run('pack.install',{path});
+          const [path]=await window.studio.choose('runtime');if(path)await background('pack.install',{path});
         }}>{t('settings.importManifest')}</Button>
       </div>}
       {runtimeIssue&&(local||state.pack.ready)&&<Button size="sm" variant="outline" disabled={configBusy}
@@ -119,11 +120,8 @@ function Backends({state,run}:{state:State;run:Invoke}) {
       }}>{t('settings.chooseFolder')}</Button>
       {modelIssue&&<Button variant="outline" disabled={configBusy}
         onClick={()=>void run('h3.check')}>{t('h3Setup.retry')}</Button>}
-      {state.models.files.some(file=>file.status==='missing')&&<Button variant="outline"
-        disabled={changing||state.models.files.some(file=>file.status==='unreadable')}
-        onClick={()=>void run('models.download')}>{t('settings.downloadMissing')}</Button>}</div>
+</div>
       {!state.models.selectable&&<p>{t('h3Setup.configurationBusy')}</p>}
     </section>
-    {state.setup_progress&&<output className="notice" role="status">{translate(t,state.setup_progress)}</output>}
   </>;
 }

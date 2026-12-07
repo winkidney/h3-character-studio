@@ -803,3 +803,46 @@ test('source settings can choose a runtime and return to automatic discovery wit
     await rm(root,{recursive:true,force:true,maxRetries:3});
   }
 });
+
+test('offline bundle is reviewed before import and foreign weights are refused', async () => {
+  const root=await mkdtemp(path.join(tmpdir(),'h3-offline-bundle-'));
+  const profile=path.join(root,'profile');
+  const folder=path.join(root,'bundle');
+  await mkdir(path.join(folder,'models','vae'),{recursive:true});
+  const lock=JSON.parse(await readFile(new URL('../../src/h3_character_studio/data/models.lock.json',import.meta.url),'utf8'));
+  const vae=lock.models.find(row=>row.subdir==='vae');
+  const relative=`models/vae/${vae.filename??path.posix.basename(vae.file)}`;
+  const runtimeOnly=path.join(folder,'h3-offline-runtime.json');
+  await writeFile(runtimeOnly,JSON.stringify({schema:'h3-offline-bundle',schema_version:1,
+    runtime:{manifest:'h3-runtime-v0-test.json'},models:[]}));
+  const foreign=path.join(folder,'h3-offline-foreign.json');
+  await writeFile(foreign,JSON.stringify({schema:'h3-offline-bundle',schema_version:1,
+    models:[{id:vae.id,path:relative,size:vae.size,sha256:'0'.repeat(64)}]}));
+  let app;
+  try {
+    await preset(profile);
+    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    const page=await app.firstWindow();
+    await page.getByRole('button',{name:'H3 · Needs setup',exact:true}).click();
+    const settings=page.getByRole('dialog',{name:'Settings'});
+    const guide=settings.getByRole('region',{name:'Get H3 generation ready'});
+    await expect(guide.getByText('Download everything',{exact:true})).toBeVisible();
+    await expect(guide.getByText('4 missing',{exact:false})).toBeVisible();
+
+    await picks(app,[runtimeOnly]);
+    await guide.getByRole('button',{name:'Choose offline bundle…'}).click();
+    await expect(guide.getByRole('heading',{name:'h3-offline-runtime.json'})).toBeVisible();
+    await expect(guide.getByText('Skipped in a source checkout',{exact:true})).toBeVisible();
+    await expect(guide.getByText('Not in bundle',{exact:true})).toHaveCount(4);
+    await guide.getByRole('button',{name:'Cancel',exact:true}).click();
+    await expect(guide.getByText('Import an offline bundle',{exact:true})).toBeVisible();
+
+    await picks(app,[foreign]);
+    await guide.getByRole('button',{name:'Choose offline bundle…'}).click();
+    await expect(guide.getByRole('alert').getByText('A weight in this bundle does not match this Studio version.')).toBeVisible();
+    await expect(guide.getByRole('button',{name:'Import',exact:true})).toHaveCount(0);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});

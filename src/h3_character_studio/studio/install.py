@@ -1,4 +1,6 @@
 """Local model references and atomic, verified runtime pack installation."""
+import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -8,6 +10,8 @@ import shutil
 import stat
 import tarfile
 import tempfile
+import time
+import urllib.parse
 import urllib.request
 
 from .. import core, setup
@@ -16,7 +20,9 @@ from .messages import Notice
 
 RELEASE = "v0.2.0-rc.1"
 RELEASE_ASSETS = f"https://github.com/winkidney/h3-character-studio/releases/download/{RELEASE}/"
+MODEL_ENDPOINT = "https://huggingface.co"
 CHUNK_CAP = 1536 * 1024**2
+BLOCK = 4 * 1024**2
 
 
 def read_json(path):
@@ -47,11 +53,129 @@ def check_stop(cancelled):
         raise InterruptedError("Installation stopped")
 
 
-def download(url, path, size, sha, progress=lambda _: None, *, cancelled=lambda: False):
+class Meter:
+    """Byte progress for one setup step, throttled so the UI poll sees rate and ETA."""
+
+    def __init__(self, emit, key, total, *, step=1, steps=1, values=None, done=0):
+        self.emit, self.key, self.total = emit, key, max(int(total), 0)
+        self.step, self.steps, self.values = step, steps, dict(values or {})
+        self.done, self.rate = min(int(done), self.total), 0.0
+        self.mark, self.mark_done, self.last = time.monotonic(), self.done, 0.0
+        self.send(force=True)
+
+    def stage(self, key, **values):
+        self.key, self.values = key, {**self.values, **values}
+        self.send(force=True)
+
+    def add(self, count):
+        self.done = min(self.done + count, self.total) if self.total else self.done + count
+        self.send(force=bool(self.total) and self.done >= self.total)
+
+    def send(self, force=False):
+        now = time.monotonic()
+        if not force and now - self.last < 0.25:
+            return
+        if now - self.mark >= 1:
+            sample = (self.done - self.mark_done) / (now - self.mark)
+            # Smooth across seconds so a stalled block does not zero the ETA.
+            self.rate = sample if not self.rate else self.rate * 0.6 + sample * 0.4
+            self.mark, self.mark_done = now, self.done
+        self.last = now
+        percent = self.done * 100 // self.total if self.total else 0
+        self.emit({"key": self.key, "values": {**self.values, "percent": percent},
+                   "bytes_done": self.done, "bytes_total": self.total, "rate": round(self.rate),
+                   "step": self.step, "steps": self.steps})
+
+
+def free_space(path):
+    path = Path(path).absolute()
+    while not path.exists() and path.parent != path:
+        path = path.parent
+    return shutil.disk_usage(path).free
+
+
+def mirror_url(value, *, slash=False):
+    """Mirrors only change where pinned bytes come from, so any HTTPS origin is allowed."""
+    if value is None or value == "":
+        return None
+    parsed = urllib.parse.urlsplit(str(value).strip())
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise ValueError("Use an https:// address without credentials, query or fragment")
+    text = urllib.parse.urlunsplit(parsed)
+    return text if not slash or text.endswith("/") else text + "/"
+
+
+class Sources:
+    def __init__(self, home):
+        self.path = Path(home) / "download-sources.json"
+
+    def get(self):
+        stored = read_json(self.path) if self.path.exists() else {}
+        return {"models": stored.get("models") or None, "runtime": stored.get("runtime") or None,
+                "default_models": MODEL_ENDPOINT, "default_runtime": RELEASE_ASSETS}
+
+    def set(self, models=None, runtime=None):
+        value = {"models": mirror_url(models), "runtime": mirror_url(runtime, slash=True)}
+        if any(value.values()):
+            core.write_json(self.path, value)
+        else:
+            self.path.unlink(missing_ok=True)
+        return self.get()
+
+    def models(self):
+        return (self.get()["models"] or MODEL_ENDPOINT).rstrip("/")
+
+    def runtime(self):
+        return self.get()["runtime"] or RELEASE_ASSETS
+
+
+def copy_verified(source, target, size, sha, meter, *, cancelled=lambda: False):
+    """Copy through a private .part and keep it only when every byte matches the lock."""
+    check_stop(cancelled)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.with_name(target.name + ".part")
+    if part.is_symlink():
+        raise ValueError("Choose a destination without symlinked partial files")
+    hasher, copied = hashlib.sha256(), 0
+    try:
+        with Path(source).open("rb") as stream, part.open("wb") as out:
+            while block := stream.read(BLOCK):
+                check_stop(cancelled)
+                copied += len(block)
+                if copied > size:
+                    raise ValueError(f"Bundle file is larger than its pinned size: {Path(source).name}")
+                hasher.update(block)
+                out.write(block)
+                meter.add(len(block))
+        if copied != size or hasher.hexdigest() != sha:
+            raise ValueError(f"Bundle file failed its SHA-256 check: {Path(source).name}")
+        if target.exists():
+            raise FileExistsError(f"Destination appeared during import: {target.name}")
+        part.replace(target)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+
+
+def hash_verified(path, size, sha, meter, *, cancelled=lambda: False):
+    hasher, read = hashlib.sha256(), 0
+    with Path(path).open("rb") as stream:
+        while block := stream.read(BLOCK):
+            check_stop(cancelled)
+            read += len(block)
+            hasher.update(block)
+            meter.add(len(block))
+    if read != size or hasher.hexdigest() != sha:
+        raise ValueError(f"Bundle file failed its SHA-256 check: {Path(path).name}")
+
+
+def download(url, path, size, sha, progress=lambda _: None, *, cancelled=lambda: False, meter=None):
     """Resume only the caller's .part file. A bad download cannot replace a good file."""
     check_stop(cancelled)
     if path.exists():
         if path.stat().st_size == size and core.digest(path, cancelled=cancelled) == sha:
+            if meter:
+                meter.add(size)
             return
         raise ValueError(f"Existing file does not match the pinned manifest: {path.name}")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -61,6 +185,9 @@ def download(url, path, size, sha, progress=lambda _: None, *, cancelled=lambda:
     offset = part.stat().st_size if part.exists() else 0
     if offset > size:
         raise ValueError(f"Partial file exceeds the expected size: {part.name}")
+    if meter:
+        meter.stage("progress.download", file=path.name)
+        meter.add(offset)
     if offset < size:
         needed = size - offset
         if shutil.disk_usage(path.parent).free < needed + 32 * 1024**2:
@@ -77,7 +204,12 @@ def download(url, path, size, sha, progress=lambda _: None, *, cancelled=lambda:
                         raise ValueError("Download exceeded its declared size")
                     stream.write(block)
                     offset += len(block)
-                    progress({"key": "progress.download", "values": {"file": path.name, "percent": offset * 100 // size}})
+                    if meter:
+                        meter.add(len(block))
+                    else:
+                        progress({"key": "progress.download", "values": {"file": path.name, "percent": offset * 100 // size}})
+    if meter:
+        meter.stage("progress.verifyDownload", file=path.name)
     if part.stat().st_size != size or core.digest(part, cancelled=cancelled) != sha:
         raise ValueError(f"Download failed its SHA-256 check. Partial kept: {part.name}")
     if path.exists():
@@ -114,8 +246,13 @@ class Models:
                 pass
             except (OSError, RuntimeError):
                 status = "unreadable"
-            rows.append(dict(id=model["id"], path=str(path), status=status))
-        return dict(root=str(root), selected_root=str(selected), files=rows,
+            rows.append(dict(id=model["id"], path=str(path), status=status, size=model["size"]))
+        missing = sum(row["size"] for row in rows if row["status"] == "missing")
+        try:
+            free = free_space(root)
+        except OSError:
+            free = None
+        return dict(root=str(root), selected_root=str(selected), files=rows, missing_bytes=missing, free_bytes=free,
                     ready=all(row["status"] == "found" for row in rows))
 
     def select(self, root):
@@ -126,17 +263,21 @@ class Models:
         core.write_json(self.path, dict(root=str(folder), selected_root=str(selected)))
         return self.inspect()
 
-    def obtain(self, progress, *, cancelled=lambda: False):
+    def obtain(self, progress, *, cancelled=lambda: False, endpoint=MODEL_ENDPOINT, step=1, steps=1):
         check_stop(cancelled)
         by_id = {m["id"]: m for m in setup.models()}
-        files = self.inspect()["files"]
+        summary = self.inspect()
+        files = summary["files"]
         if any(item["status"] == "unreadable" for item in files):
             raise ValueError("Fix unreadable model paths before downloading missing weights")
+        if summary["free_bytes"] is not None and summary["free_bytes"] < summary["missing_bytes"]:
+            raise Notice("setup.noSpace", "Not enough free space in the model folder for the missing weights")
+        meter = Meter(progress, "progress.prepareDownload", summary["missing_bytes"], step=step, steps=steps)
         for row in files:
             if row["status"] == "missing":
                 item = by_id[row["id"]]
-                url = f'https://huggingface.co/{item["repo"]}/resolve/{item["revision"]}/{item["file"]}'
-                download(url, Path(row["path"]), item["size"], item["sha256"], progress, cancelled=cancelled)
+                url = f'{endpoint.rstrip("/")}/{item["repo"]}/resolve/{item["revision"]}/{item["file"]}'
+                download(url, Path(row["path"]), item["size"], item["sha256"], progress, cancelled=cancelled, meter=meter)
         return self.inspect()
 
     def paths(self):
@@ -189,7 +330,25 @@ class RuntimePack:
             return False
         return False
 
-    def install(self, manifest_path=None, progress=lambda _: None, *, cancelled=lambda: False):
+    def manifest(self, manifest_path=None, base=RELEASE_ASSETS):
+        """Return the pinned manifest and its parts from the release (or a mirror) or an offline folder."""
+        if not self.manifest_sha256:
+            raise ValueError("This build does not pin an official runtime release manifest")
+        if manifest_path is None:
+            with urllib.request.urlopen(base + runtime_name() + ".json", timeout=30) as response:
+                content = response.read(128 * 1024 + 1)
+        else:
+            manifest_path = Path(manifest_path).resolve(strict=True)
+            if manifest_path.stat().st_size > 128 * 1024:
+                raise ValueError("Runtime manifest is too large")
+            content = manifest_path.read_bytes()
+        if len(content) > 128 * 1024 or hashlib.sha256(content).hexdigest() != self.manifest_sha256:
+            raise ValueError("Runtime manifest does not match this Studio build's pinned Release SHA-256")
+        manifest = json.loads(content)
+        return manifest, parse_pack(manifest)
+
+    def install(self, manifest_path=None, progress=lambda _: None, *, cancelled=lambda: False,
+                base=RELEASE_ASSETS, step=1, steps=1):
         check_stop(cancelled)
         if not self.manifest_sha256:
             raise ValueError("This build does not pin an official runtime release manifest")
@@ -197,58 +356,115 @@ class RuntimePack:
             return {"ready": True}
         if self.root.exists():
             raise ValueError("Incomplete runtime directory exists. Move it aside before importing again.")
-        if manifest_path is None:
-            cache = self.home / "downloads" / runtime_name()
-            url = RELEASE_ASSETS + runtime_name() + ".json"
-            with urllib.request.urlopen(url, timeout=30) as response:
-                content = response.read(128 * 1024 + 1)
+        manifest, parts = self.manifest(manifest_path, base)
+        total = sum(row["size"] for row in parts)
+        downloaded = manifest_path is None
+        cache = self.home / "downloads" / runtime_name() if downloaded else Path(manifest_path).resolve().parent
+        if downloaded:
+            meter = Meter(progress, "progress.prepareDownload", total, step=step, steps=steps)
+            for row in parts:
+                download(base + row["name"], cache / row["name"], row["size"], row["sha256"], progress,
+                         cancelled=cancelled, meter=meter)
         else:
-            manifest_path = Path(manifest_path).resolve(strict=True)
-            if manifest_path.stat().st_size > 128 * 1024:
-                raise ValueError("Runtime manifest is too large")
-            content, cache = manifest_path.read_bytes(), manifest_path.parent
-        import hashlib
-        if len(content) > 128 * 1024 or hashlib.sha256(content).hexdigest() != self.manifest_sha256:
-            raise ValueError("Runtime manifest does not match this Studio build's pinned Release SHA-256")
-        manifest = json.loads(content)
-        parts = parse_pack(manifest)
+            for row in parts:
+                part = cache / row["name"]
+                if not part.is_file() or part.stat().st_size != row["size"]:
+                    raise ValueError(f"Invalid or incomplete runtime part: {row['name']}")
         self.root.parent.mkdir(parents=True, exist_ok=True)
+        if free_space(self.root.parent) < 2 * total + 256 * 1024**2:
+            raise Notice("setup.noSpace", "Not enough free space to extract the runtime pack")
         with tempfile.TemporaryDirectory(prefix=".h3-runtime-", dir=self.root.parent) as working:
-            staging = Path(working)
-            target = staging / "install"
+            target = Path(working) / "install"
             target.mkdir()
-            # Concatenating into a private file decouples extraction from download retries.
-            archive = staging / "pack.tar.gz"
-            with archive.open("wb") as assembled:
-                for row in parts:
-                    part = cache / row["name"]
-                    if manifest_path is None:
-                        download(RELEASE_ASSETS + row["name"], part, row["size"], row["sha256"], progress, cancelled=cancelled)
-                    with part.open("rb") as stream:
-                        hasher = hashlib.sha256()
-                        size = 0
-                        while block := stream.read(4 * 1024**2):
-                            check_stop(cancelled)
-                            size += len(block)
-                            if size > row["size"]:
-                                raise ValueError("Runtime part exceeded the expected size")
-                            hasher.update(block)
-                            assembled.write(block)
-                        if size != row["size"] or hasher.hexdigest() != row["sha256"]:
-                            raise ValueError(f"Invalid or incomplete runtime part: {part.name}")
-            progress({"key": "progress.extract"})
-            with tarfile.open(archive, "r:gz") as tar:
-                total, count = 0, 0
-                for member in tar:
-                    check_stop(cancelled)
-                    total, count = total + member.size, count + 1
-                    if total > 24 * 1024**3 or count > 200_000:
-                        raise ValueError("Runtime archive exceeds the extraction limit")
-                    tar.extract(member, path=target, filter="data")
+            meter = Meter(progress, "progress.extract", total, step=step, steps=steps)
+            # Parts stream straight into the extractor, so no assembled copy of the pack hits the disk.
+            stream = PartStream(cache, parts, meter, cancelled)
+            try:
+                with tarfile.open(fileobj=stream, mode="r|gz") as tar:
+                    size, count = 0, 0
+                    for member in tar:
+                        check_stop(cancelled)
+                        size, count = size + member.size, count + 1
+                        if size > 24 * 1024**3 or count > 200_000:
+                            raise ValueError("Runtime archive exceeds the extraction limit")
+                        tar.extract(member, path=target, filter="data")
+                stream.finish()
+            except InterruptedError:
+                raise
+            except Exception as error:
+                # A damaged part usually surfaces as a gzip or tar error first; report the part instead.
+                bad = stream.damaged()
+                if bad:
+                    raise ValueError(f"Invalid or incomplete runtime part: {bad}") from error
+                raise
             if not (interpreter(target).is_file() and (target / "sources/comfy/main.py").is_file()
                     and (target / "sources/birefnet/birefnet/models/birefnet.py").is_file()):
                 raise ValueError("Runtime pack is incomplete")
             core.write_json(target / "installed.json", {"manifest_sha256": self.manifest_sha256, "manifest": manifest})
             check_stop(cancelled)
             target.replace(self.root)
+        if downloaded:
+            # Only Studio's own download cache is removed; offline folders belong to the user.
+            shutil.rmtree(cache, ignore_errors=True)
         return {"ready": self.ready()}
+
+
+class PartStream(io.RawIOBase):
+    """Read runtime parts as one stream and check each part's SHA-256 as it ends."""
+
+    def __init__(self, folder, parts, meter, cancelled):
+        self.folder, self.parts, self.meter, self.cancelled = Path(folder), parts, meter, cancelled
+        self.index, self.file, self.hasher, self.read_bytes = 0, None, None, 0
+
+    def readable(self):
+        return True
+
+    def open_next(self):
+        if self.index >= len(self.parts):
+            return False
+        self.file = (self.folder / self.parts[self.index]["name"]).open("rb")
+        self.hasher, self.read_bytes = hashlib.sha256(), 0
+        return True
+
+    def close_current(self):
+        row = self.parts[self.index]
+        self.file.close()
+        self.file = None
+        if self.read_bytes != row["size"] or self.hasher.hexdigest() != row["sha256"]:
+            raise ValueError(f"Invalid or incomplete runtime part: {row['name']}")
+        self.index += 1
+
+    def readinto(self, buffer):
+        check_stop(self.cancelled)
+        while True:
+            if self.file is None and not self.open_next():
+                return 0
+            count = self.file.readinto(buffer)
+            if count:
+                self.read_bytes += count
+                if self.read_bytes > self.parts[self.index]["size"]:
+                    raise ValueError(f"Invalid or incomplete runtime part: {self.parts[self.index]['name']}")
+                self.hasher.update(memoryview(buffer)[:count])
+                self.meter.add(count)
+                return count
+            self.close_current()
+
+    def finish(self):
+        """Hash any bytes the extractor did not need, such as tar padding after the last member."""
+        while self.readinto(bytearray(BLOCK)):
+            pass
+
+    def damaged(self):
+        try:
+            self.finish()
+        except ValueError as error:
+            return str(error).rsplit(": ", 1)[-1]
+        except OSError:
+            return self.parts[self.index]["name"] if self.index < len(self.parts) else None
+        return None
+
+    def close(self):
+        if self.file:
+            self.file.close()
+            self.file = None
+        super().close()

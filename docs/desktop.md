@@ -33,8 +33,13 @@ Windows x64 下载 NSIS 的 `.exe`。Linux x64 下载 AppImage，赋予执行权
 
 打开 Studio 后，顶部显示 H3 的准备状态。H3 运行环境包含 Python 及 CUDA 版 PyTorch、ComfyUI 与 BiRefNet。权重单独引用，即使缺少运行环境，设置也会标出已有和缺失的文件。运行环境与权重齐备后会在后台启动 H3 服务，服务就绪即启用动作卡的生成按钮。实际生成任务按需加载模型。检测到缺项或启动失败时，点顶部 H3 状态或动作卡的入口进入同一个设置。画布和已有动画在准备期间仍可使用。
 
-- **Settings → Download runtime** 下载相应平台的运行包。离线安装将同一 Release 的 `h3-runtime-…json` 和全部 `.partNN` 放在同一目录，选 **Import offline manifest**。仅从项目 Release 取运行包，校验和与平台匹配后才启用。NVIDIA 驱动由系统提供，不需要 CUDA Toolkit。
-- 优先使用已选模型目录，首次使用 `~/Models/shared`。通过 **选择模型文件夹** 选择其他位置后，Studio 只检查预期文件是否存在，不读取权重内容。设置主行显示所选路径，链接的实际位置可展开查看。清单路径是 `diffusion_models/`、`text_encoders/`、`vae/` 和 `toonout/toonout.pth`。下载缺失文件由用户在设置中发起，四份完整权重约 51.8 GB。Studio 仍核对自己下载的文件，不覆盖已有权重。
+点 H3 状态后，**准备 H3 生成**会列出运行环境、模型权重和本地服务三项，并提供三种方式：
+
+- **联网一键准备**：依次下载运行包和缺少的权重，每个文件都按固定的 SHA-256 校验。界面显示步骤、已下载大小、速度和剩余时间，可以随时取消，再次开始时续传。下载慢时可在 **下载源（可选镜像）** 填写兼容 Hugging Face 的权重地址或运行包目录。换源不改变校验。NVIDIA 驱动由系统提供，不需要 CUDA Toolkit。
+- **导入离线包**：选择 `h3-offline-<版本>-<平台>.json`。同目录应有运行包的 `h3-runtime-…json` 与 `.partNN`，以及与模型目录同结构的 `models/`，任何部分都可省略。Studio 先列出包含的内容、已有的文件和所需空间，再选 **复制到模型目录**（已有文件不覆盖）或 **原地使用**（校验后直接引用离线包的 `models/`，之后不要移动离线包）。格式见 [ADR 0006](adr/0006-offline-bundle.md)。只带运行包的旧式离线清单仍可在下方 **导入离线清单**。
+- **使用已有文件**：优先使用已选模型目录，首次使用 `~/Models/shared`。通过 **选择模型文件夹** 选择其他位置后，Studio 只检查预期文件是否存在，不读取权重内容。设置主行显示所选路径，链接的实际位置可展开查看。目录结构是 `diffusion_models/`、`text_encoders/`、`vae/` 和 `toonout/toonout.pth`，四份完整权重约 51.8 GB。
+
+制作离线包：在有完整权重和运行包的机器上执行 `python desktop/package.py offline-bundle --runtime-manifest <运行包清单> --models-root <模型目录> --output <空目录>`。同一磁盘上用硬链接，不重复占用空间，并会生成 `SHA256SUMS.txt`。离线包超过 GitHub Release 的单文件上限，用网盘或移动硬盘分发。
 - 任务和失败记录保存在工程。暂停派发不终止当前任务。已知原生任务可查询，未确认的提交不会自动再跑。取消或失败可重试为新版本。CUDA 内存不足时减少 H3 画布、帧数或步数，并在 GPU 空闲时重试。
 
 ## 关闭 Studio

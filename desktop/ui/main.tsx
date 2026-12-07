@@ -57,6 +57,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   const [basicTemplate,setBasicTemplate]=useState(true);
   const [projectDialog,setProjectDialog]=useState<'new'|'open'>();
   const [settingsSection,setSettingsSection]=useState<'appearance'|'h3'>();
+  const [setupNotice,setSetupNotice]=useState<{error:boolean;issue:Issue}>();
   const currentCommand=useRef(false);
   const epoch=useRef(0);
   useEffect(()=>window.studio.onClosing(()=>setClosing(true)),[]);
@@ -107,6 +108,28 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       return value;
     } catch(error){if(!silent)showError({key:'error.operation',detail:String(error)});}
     finally{if(!silent){currentCommand.current=false;setBusy(false);}}
+  };
+
+  // Setup can run for hours. It must not hold the command lock, or state polling (progress) and Cancel stop working.
+  const background:Invoke=async(method,params={})=>{
+    if(closing)return;
+    setNotice(undefined);
+    setSetupNotice(undefined);
+    // Shown both in the banner (if Settings was closed meanwhile) and inside the modal Settings dialog.
+    const report=(value:{error:boolean;issue:Issue})=>{setSetupNotice(value);setNotice(value);};
+    try {
+      const response=await window.studio.call<unknown>(method,{locale,...params});
+      if(!response.ok){
+        if(response.issue.key!=='exit.wait')report({error:response.issue.key!=='setup.cancelled',issue:response.issue});
+        return;
+      }
+      if(method==='bundle.install'||method==='h3.prepare'||method==='pack.install')
+        report({error:false,issue:{key:'setup.done'}});
+      const value=response.result;
+      if(value&&typeof value==='object'&&'presets' in value)setState(value as State);
+      else void refresh();
+      return value??true;
+    } catch(error){report({error:true,issue:{key:'error.operation',detail:String(error)}});}
   };
 
   const save=async()=>{
@@ -172,7 +195,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
         {project&&<Button variant="outline" size="sm" disabled={!draft||busy} onClick={()=>void save()} title="Ctrl+S"><SaveIcon/>{t('edit.save')}</Button>}
         {project&&<TaskCounter project={project} open={tasks} toggle={toggleTasks}/>}
         <H3Status state={state} onOpen={openH3Settings}/>
-        <Settings preferences={preferences} setPreferences={updatePreferences} state={state} run={run}
+        <Settings preferences={preferences} setPreferences={updatePreferences} state={state} run={run} background={background} setupNotice={setupNotice}
           section={settingsSection} onOpenChange={open=>setSettingsSection(open?'appearance':undefined)}
           trigger={<Button variant="outline" size="sm"><Settings2Icon/>{t('shell.settings')}</Button>}/>
       </nav>
