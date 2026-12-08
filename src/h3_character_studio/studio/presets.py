@@ -7,38 +7,25 @@ from .install import read_json
 from .pixels import read_png
 
 
-def basic_motion_workspace(store, locale):
+def basic_motion_workspace(store, locale, *, global_prompt=None, recipe=None):
+    """Walk and run use the built-in generic text; only the idle has its own words."""
     nodes = []
     for kind, en, zh, directions in (
         ("walk", "Walk", "行走", list(runtime.DIRECTIONS)),
+        ("run", "Run", "跑步", list(runtime.DIRECTIONS)),
         ("idle-breathe", "Breathing idle", "呼吸待机", ["S"]),
     ):
         layer = {}
-        overrides = {}
-        if kind == "walk":
-            layer = {
-                "summary": "角色在原地放松地走平缓的小步。",
-                "detailed_description": (
-                    "头顶和腰线沿参考站姿的高度平稳移动，双肩水平放松。每一步仅把重心从一只脚平顺交给另一只脚。"
-                    "前脚脚跟轻触地面，脚掌顺势放平，后脚脚跟轻轻提起，脚尖刚离地便从支撑脚旁经过。"
-                    "两脚以短小均匀的步幅交替。右脚前迈时左手向前，下一步左右交换，手腕沿髋旁轻摆。"
-                ),
-            }
-            overrides["N"] = {"prompt_layer": {"direction_detail": (
-                "正背面，左脚向远处迈出时，右手随肩向远处摆，左肘向后，左手在左髋旁靠近镜头，"
-                "手部轮廓从身体侧缘露出。右脚下一步向远处迈出时，两手交换前后位置。"
-                "双肩放松，两手在腰线下沿前后方向摆动。"
-            )}}
-        else:
+        if kind == "idle-breathe":
             layer = {
                 "summary": "保持参考站姿，胸肩缓缓起落一次",
                 "detailed_description": "双脚稳稳站在原处，双手放松垂在身侧。上衣胸前的布料缓缓向外舒展一点，双肩随即轻轻落回起始高度。头部朝向和面部表情全程保持首帧的样子。",
             }
         nodes.append(motion.node(store, dict(id=project.uid(), name=zh if locale == "zh-CN" else en,
-                                             common=dict(action=kind, seed="41", steps=40, frames=56, fps=24),
-                                             directions=directions, overrides=overrides, prompt_layer=layer, loop=True), editing=True))
-    recipes = {node["id"]: {"edge": "0.08"} for node in nodes}
-    return dict(action_nodes=nodes, global_prompt={},
+                                             common=dict(action=kind, seed="" if kind in ("walk", "run") else "41", steps=40, frames=56, fps=24),
+                                             directions=directions, overrides={}, prompt_layer=layer, loop=True), editing=True))
+    recipes = {node["id"]: recipe or {"edge": "0.08"} for node in nodes}
+    return dict(action_nodes=nodes, global_prompt=motion.prompt_layer(global_prompt or {}),
                 canvas_draft=canvas.workspace(store, {"recipes": recipes}, nodes))
 
 
@@ -103,7 +90,7 @@ class Catalog:
                     raise ValueError("A preset direction must be a large PNG with transparency")
         return assets
 
-    def populate(self, store, key, locale, *, basic=False):
+    def populate(self, store, key, locale, *, basic=False, images_only=False):
         entry = self.entry(key)
         assets = self.verify(key)
         name = entry["name"].get(locale, entry["name"]["en"])
@@ -117,8 +104,12 @@ class Catalog:
         store.select_design(refs["design"]["id"])
         for role in runtime.DIRECTIONS:
             store.accept_master(refs[role]["id"], role)
+        if images_only:
+            store.save_workspace({"preset": key, "identity": refs["design"]["id"]})
+            return
         if basic:
-            store.save_workspace({**basic_motion_workspace(store, locale), "preset": key,
+            store.save_workspace({**basic_motion_workspace(store, locale, global_prompt=entry.get("global_prompt"),
+                                                           recipe=entry.get("pixel_recipe")), "preset": key,
                                   "identity": refs["design"]["id"]})
             return
         nodes = []
@@ -128,8 +119,7 @@ class Catalog:
             nodes.append(motion.node(store, dict(id=project.uid(), name=title, directions=authored["directions"],
                                                 common=common, overrides=authored.get("overrides", {}),
                                                 prompt_layer=authored.get("prompt_layer", {}),
-                                                loop=authored.get("loop", True),
-                                                prompt_profile=entry.get("prompt_profile"))))
+                                                loop=authored.get("loop", True))))
         workspace = {"action_nodes": nodes, "identity": refs["design"]["id"], "preset": key,
                      "global_prompt": motion.prompt_layer(entry.get("global_prompt", {}))}
         if recipe := entry.get("pixel_recipe"):

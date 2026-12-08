@@ -71,7 +71,7 @@ export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project
       </div>}
     <div className="inline wrap card-edit-actions">
       <PromptDialog trigger={<Button size="sm" variant="ghost"><FileTextIcon/>{t('prompt.edit')}</Button>} project={project}
-        node={node} direction={focused} actions={[]} global={global} onNode={onChange}/>
+        node={node} direction={focused} global={global} onNode={onChange}/>
       <Dialog>
         <DialogTrigger asChild><Button size="sm" variant="ghost"><SlidersHorizontalIcon/>{t('editor.parameters')}</Button></DialogTrigger>
         <EditorDialog title={node.name||t('action.newName')} description={t('motionCard.settingsHelp')}>
@@ -170,9 +170,8 @@ function MotionSettings({node,focused,chosen,selectDirection,onChange,onDuplicat
         <Field label={t('action.duration')}><div className="duration-readout mono">{(common.frames/common.fps).toFixed(2)} s</div></Field>
         {range('width','h3.width',state.h3_options.canvas)}{range('height','h3.height',state.h3_options.canvas)}
         {numeric('steps','h3.steps',1,100)}{numeric('fps','h3.outputFps',1,60,'any')}
-        <Field label={t('h3.seed')}><Input inputMode="numeric" value={common.seed} onChange={e=>set('seed',e.target.value)}/></Field>
-        {directional&&<Field label={t('action.overrideSeed')+' · '+focused}><Input inputMode="numeric" value={override.seed??''}
-          placeholder={common.seed} onChange={e=>putOverride({seed:e.target.value||undefined})}/></Field>}
+        <Field label={t('h3.seed')}><Input inputMode="numeric" value={common.seed}
+          placeholder={isDirectionalMotion(common.action)?t('h3.seedRecommended'):''} onChange={e=>set('seed',e.target.value)}/></Field>
       </div>
       <Field label={t('h3.background')}><Input value={common.background} onChange={e=>set('background',e.target.value)}/></Field>
       <div className="motion-colors">

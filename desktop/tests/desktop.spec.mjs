@@ -41,6 +41,13 @@ async function picks(app, files) {
   },files);
 }
 const pickFolder=(app,folder)=>picks(app,[folder]);
+// The ToonOut foreground of the sample's opaque walk-S take, as unpacked on first open.
+async function sampleForeground(data,id='deepseek-v1',clip='walk-S') {
+  const base=path.join(data,'workshop','sample-cache',id);
+  const [digest]=await readdir(base);
+  const folder=path.join(base,digest,'frames',clip);
+  return (await readdir(folder)).sort().map(name=>path.join(folder,name));
+}
 const state=page=>page.evaluate(async()=>(await window.studio.call('state')).result);
 const card=(page,id)=>page.locator('[data-card="'+id+'"]');
 async function parameters(page,node) {
@@ -100,20 +107,20 @@ test('installed canvas keeps a chosen raw version, previews a finish, and export
     let page=await app.firstWindow();
     const errors=[];
     page.on('pageerror', error=>errors.push(String(error)));
-    await page.getByRole('button',{name:'Open offline sample',exact:true}).click();
+    await page.getByRole('button',{name:'Open the DeepSeek Whale Girl sample',exact:true}).click();
     await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
-    const before=await test.step('Finish all 16 bundled clips', async()=>{
+    const before=await test.step('Finish all 19 bundled clips', async()=>{
       let sample;
       // This is a full CPU batch on a cold Windows runner.
       await expect.poll(async()=>{
         sample=(await state(page)).project;
         return {renders:sample.renders.length,
           unfinished:sample.jobs.filter(j=>j.state!=='done').map(({label,state,detail})=>({label,state,detail}))};
-      },{timeout:60_000}).toEqual({renders:16,unfinished:[]});
+      },{timeout:240_000}).toEqual({renders:19,unfinished:[]});
       return sample;
     });
     const walk=before.action_nodes.find(a=>a.common.action==='walk');
-    for(const action of ['walk','idle-tail'])expect(before.sources.filter(s=>s.provenance.action===action)).toHaveLength(8);
+    for(const action of ['walk','run'])expect(before.sources.filter(s=>s.provenance.action===action)).toHaveLength(8);
     const south=before.sources.find(s=>s.provenance.action==='walk'&&s.direction==='S');
     const north=before.sources.find(s=>s.provenance.action==='walk'&&s.direction==='N');
     const finishId='pixel-'+walk.id;
@@ -136,7 +143,7 @@ test('installed canvas keeps a chosen raw version, previews a finish, and export
     await editor.getByLabel('End frame (exclusive)').fill('8');
     await closeEditor(editor);
     await panel.getByRole('button',{name:'Render pixel version'}).click();
-    await expect.poll(async()=>(await state(page)).project.renders.length).toBe(17);
+    await expect.poll(async()=>(await state(page)).project.renders.length).toBe(before.renders.length+1);
     const result=(await state(page)).project.renders.find(r=>r.source===south.id&&r.version.number===2);
     expect(result).toBeTruthy();
     await panel.getByLabel('Finished version',{exact:true}).selectOption(result.id);
@@ -159,10 +166,9 @@ test('installed canvas keeps a chosen raw version, previews a finish, and export
     await jump(page,'export');
     await output.getByRole('button',{name:'Select latest versions'}).click();
     editor=await parameters(page,output);
-    // Offline footage keeps all eight old idle directions, but the new
-    // independent card recommends just one finished version across them.
-    await expect(editor.locator('.export-list').getByRole('checkbox')).toHaveCount(17);
-    await expect(editor.locator('.export-list').getByRole('checkbox',{checked:true})).toHaveCount(9);
+    // Every finished version is listed; only the newest of each clip is preselected.
+    await expect(editor.locator('.export-list').getByRole('checkbox')).toHaveCount(before.renders.length+1);
+    await expect(editor.locator('.export-list').getByRole('checkbox',{checked:true})).toHaveCount(before.renders.length);
     await editor.getByRole('checkbox',{name:'128 × 128'}).uncheck();
     await closeEditor(editor);
     await output.getByRole('button',{name:'Clear',exact:true}).click();
@@ -199,7 +205,7 @@ test('installed canvas keeps a chosen raw version, previews a finish, and export
     page=await app.firstWindow();
     await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
     const saved=(await state(page)).project;
-    expect(saved.renders).toHaveLength(17);
+    expect(saved.renders).toHaveLength(before.renders.length+1);
     expect(saved.pixel_draft[south.id]).toMatchObject({start:'2',stop:'8'});
     expect(saved.canvas_draft.inputs[walk.id]).toBe(south.id);
     expect(saved.canvas_draft.export_ids).toEqual([result.id]);
@@ -247,13 +253,15 @@ test('three bundled presets, Mini rails, direction overrides and saved card layo
       const snapshot=(await state(page)).project;
       expect(Object.keys(snapshot.masters)).toHaveLength(8);
       expect(snapshot.identity).toBeTruthy();
-      expect(snapshot.action_nodes[0].directions).toHaveLength(8);
-      expect(snapshot.action_nodes[1].directions).toEqual([id==='moon'?'SW':'S']);
+      // Cards use the recommended seed of each direction; Moon's run NE is the one catalogued exception.
+      expect(snapshot.action_nodes.slice(0,2).map(n=>[n.common.action,n.directions.length,n.common.seed,n.overrides]))
+        .toEqual([['walk',8,'',{}],['run',8,'',id==='moon'?{NE:{seed:'44'}}:{}]]);
+      expect(snapshot.action_nodes[2].directions).toEqual([id==='moon'?'SW':'S']);
     }
     await page.locator('.flow-tools').getByRole('button',{name:'Add motion',exact:true}).click();
     await page.getByRole('dialog').getByRole('button',{name:'Run',exact:true}).click();
     await page.keyboard.press('Control+s');
-    const runningNode=async()=>(await state(page)).project.action_nodes.find(node=>node.common.action==='run');
+    const runningNode=async()=>(await state(page)).project.action_nodes.filter(node=>node.common.action==='run').at(-1);
     await expect.poll(runningNode).toMatchObject({name:'Run',common:{steps:40,frames:56,seed:'41'},prompt_layer:{},overrides:{}});
     const running=await runningNode();
     expect(running.directions).toHaveLength(8);
@@ -300,14 +308,16 @@ test('three bundled presets, Mini rails, direction overrides and saved card layo
     await expect(copy.getByLabel('Sampling steps',{exact:true})).toHaveCount(0);
     const settings=await parameters(page,copy);
     await settings.getByLabel('Motion name').fill('步态测试');
-    await settings.getByLabel('Direction-specific seed · N').fill('20261202');
+    await expect(settings.getByLabel(/seed · N/)).toHaveCount(0);
     await expect(settings.getByLabel('Sampling steps',{exact:true})).toHaveValue('40');
     await settings.getByLabel('Sampling steps',{exact:true}).fill('41');
     await closeEditor(settings);
     await copy.getByRole('button',{name:'Prompt',exact:true}).click();
     const prompt=page.getByRole('dialog');
-    await prompt.getByRole('button',{name:'Direction override'}).click();
-    await prompt.getByLabel('Direction detail',{exact:true}).fill('背对镜头，自然迈步。');
+    await expect(prompt.getByRole('button',{name:/^N(?: |$)/})).toHaveAttribute('aria-pressed','true');
+    await prompt.locator('section').filter({hasText:'Direction note · North'}).getByRole('button',{name:'Rewrite'}).click();
+    await prompt.getByLabel('Direction note · North',{exact:true}).fill('背对镜头，自然迈步。');
+    await prompt.getByLabel('Seed for N',{exact:true}).fill('20261202');
     await closeEditor(prompt);
     await page.keyboard.press('Control+s');
     await expect.poll(async()=>(await state(page)).project.action_nodes.find(n=>n.id===position)?.overrides.N.seed).toBe('20261202');
@@ -350,16 +360,11 @@ test('prompt layers stay synchronized without moving the canvas or leaking into 
     await page.emulateMedia({reducedMotion:'reduce'});
     await pickFolder(app,target);
     await page.getByRole('button',{name:/A-Cheng .*8 views/}).click();
-    await card(page,'design').getByText('Character traits (optional)',{exact:true}).click();
-    await card(page,'design').getByLabel('Traits shared by motions').fill('保留蓝色外套。');
-    const globalTrigger=card(page,'design').getByRole('button',{name:'Global prompt',exact:true});
-    await globalTrigger.click();
-    let dialog=page.getByRole('dialog');
-    await dialog.getByRole('button',{name:/^What stays the same/}).click();
-    await expect(dialog.getByLabel('What stays the same',{exact:true})).toHaveValue('保留蓝色外套。');
-    await dialog.getByLabel('What stays the same',{exact:true}).fill('始终保留靛蓝外套的描边。');
-    await closeEditor(dialog);
-    await expect(globalTrigger).toBeFocused();
+    const design=card(page,'design');
+    // The character layer has one entry point: the traits on the reference card.
+    await expect(design.getByRole('button',{name:'Global prompt',exact:true})).toHaveCount(0);
+    await design.getByText('Character traits (shared by all motions)',{exact:true}).click();
+    await design.getByLabel('Character traits',{exact:true}).fill('始终保留靛蓝外套的描边。');
     const snapshot=(await state(page)).project;
     const walk=snapshot.action_nodes.find(row=>row.common.action==='walk');
     const idle=snapshot.action_nodes.find(row=>row.common.action==='idle-breathe');
@@ -368,20 +373,55 @@ test('prompt layers stay synchronized without moving the canvas or leaking into 
     const view=await viewport();
     const trigger=card(page,walk.id).getByRole('button',{name:'Prompt',exact:true});
     await trigger.click();
-    dialog=page.getByRole('dialog');
+    let dialog=page.getByRole('dialog');
     expect((await dialog.boundingBox()).width).toBeGreaterThan(650);
+    await expect(dialog.locator('.prompt-traits .prompt-effective')).toHaveText('始终保留靛蓝外套的描边。');
     const actionBody='前脚落地换重，再交换支撑脚。';
     const northDetail='背面仅在髋侧露出后摆的手。';
-    await dialog.getByLabel('Action description',{exact:true}).fill(actionBody);
-    await dialog.getByRole('button',{name:'RAW',exact:true}).click();
+    const motionPart=dialog.locator('section').filter({hasText:'Shared by all directions'});
+    const body=dialog.getByLabel('Motion description',{exact:true});
+    // Built-in text is visible before anything is rewritten.
+    await expect(body).toHaveText(/两脚以很小的步幅交替/);
+    await expect(motionPart.locator('.editor-tag')).toHaveText('Built-in');
+    await motionPart.getByRole('button',{name:'Rewrite'}).click();
+    await expect(body).toHaveValue(/两脚以很小的步幅交替/);
+    await body.fill(actionBody);
+    await expect(motionPart.locator('.editor-tag')).toHaveText('Rewritten');
+    const chip=d=>dialog.getByRole('group',{name:'Directions'}).getByRole('button',{name:new RegExp(`^${d}(?: |$)`)});
+    await chip('N').click();
+    const notePart=dialog.locator('section').filter({hasText:'Direction note · North'});
+    const note=dialog.getByLabel('Direction note · North',{exact:true});
+    await expect(note).toHaveText(/^正背面，/);
+    await notePart.getByRole('button',{name:'Rewrite'}).click();
+    await note.fill(northDetail);
+    // An empty card seed shows the direction's recommended seed until one is typed.
+    await expect(dialog.getByLabel('Seed for N',{exact:true})).toHaveAttribute('placeholder',/^\d+ · recommended$/);
+    await dialog.getByLabel('Seed for N',{exact:true}).fill('77');
+    await expect(chip('N')).toHaveAccessibleName(/Changed for this direction/);
+    await dialog.locator('summary').filter({hasText:'Prompt sent to H3'}).click();
+    const submitted=dialog.getByLabel('Prompt sent to H3',{exact:true});
+    await expect(submitted).toHaveValue(new RegExp(actionBody+'[\\s\\S]*'+northDetail));
+    expect(await submitted.inputValue()).not.toContain('direction_detail:');
+    await chip('S').click();
+    await expect(submitted).toHaveValue(/向前摆的手靠近镜头/);
+    expect(await submitted.inputValue()).not.toContain(northDetail);
+    await expect(dialog.getByLabel('Direction note · South',{exact:true})).toHaveText(/^正面，/);
+    await chip('N').click();
+    await expect(submitted).toHaveValue(new RegExp(northDetail));
+    await notePart.getByRole('button',{name:'Use the default'}).click();
+    await expect(submitted).toHaveValue(/向前摆的手远离镜头/);
+    await notePart.getByRole('button',{name:'Rewrite'}).click();
+    await note.fill(northDetail);
+    await expect(submitted).toHaveValue(new RegExp(northDetail));
+    const exact=await submitted.inputValue();
+    await dialog.getByRole('button',{name:'Copy final prompt',exact:true}).click();
+    await expect.poll(async()=>(await app.evaluate(({clipboard})=>clipboard.readText())).replaceAll('\r\n','\n')).toBe(exact);
+    // RAW stays available under Advanced, for the motion level or one direction.
+    await dialog.locator('summary').filter({hasText:'Advanced'}).click();
     const raw=dialog.getByLabel('RAW layer text');
     await expect(raw).toHaveValue(new RegExp(actionBody));
     expect(await raw.inputValue()).not.toContain('靛蓝外套');
     await raw.fill('detailed_description:\n'+actionBody+'\n\noverall_soundscape:\n步声轻。');
-    await dialog.getByRole('button',{name:'Parts',exact:true}).click();
-    await dialog.getByRole('button',{name:/^Soundscape/}).click();
-    await expect(dialog.getByLabel('Soundscape',{exact:true})).toHaveValue('步声轻。');
-    await dialog.getByRole('button',{name:'RAW',exact:true}).click();
     for(const [text,reason] of [
       ['detailed_description:\n保留\nunknown_part:\n误拼',/not supported/],
       ['summary:\n第一段\nsummary:\n重复',/repeats/],
@@ -389,7 +429,7 @@ test('prompt layers stay synchronized without moving the canvas or leaking into 
     ]){
       await raw.fill(text);
       await expect(dialog.getByRole('alert')).toHaveText(reason);
-      await expect(dialog.getByRole('button',{name:'Parts',exact:true})).toBeDisabled();
+      await expect(chip('S')).toBeDisabled();
       await page.keyboard.press('Escape');
       await expect(raw).toHaveValue(text);
       if(text.includes('unknown_part')){
@@ -404,26 +444,8 @@ test('prompt layers stay synchronized without moving the canvas or leaking into 
       await dialog.getByRole('button',{name:'Restore last valid edit'}).click();
       await expect(raw).toHaveValue(/步声轻/);
     }
-    await dialog.getByRole('button',{name:'Parts',exact:true}).click();
-    await dialog.getByRole('button',{name:'Direction override'}).click();
-    await dialog.getByLabel('Direction to preview').selectOption('N');
-    await dialog.getByLabel('Direction detail',{exact:true}).fill(northDetail);
-    await dialog.locator('summary').filter({hasText:'Prompt sent to H3'}).click();
-    const submitted=dialog.getByLabel('Prompt sent to H3',{exact:true});
-    await expect(submitted).toHaveValue(new RegExp(actionBody+'[\\s\\S]*'+northDetail));
-    expect(await submitted.inputValue()).not.toContain('direction_detail:');
-    await dialog.getByLabel('Direction to preview').selectOption('S');
-    await expect(submitted).toHaveValue(/正面，向前摆的手/);
-    expect(await submitted.inputValue()).not.toContain(northDetail);
-    await dialog.getByLabel('Direction to preview').selectOption('N');
-    await expect(submitted).toHaveValue(new RegExp(northDetail));
-    await dialog.getByRole('button',{name:'Restore inheritance'}).click();
-    await expect(submitted).toHaveValue(/正背面，向前摆的手/);
-    await dialog.getByLabel('Direction detail',{exact:true}).fill(northDetail);
-    await expect(submitted).toHaveValue(new RegExp(northDetail));
-    const exact=await submitted.inputValue();
-    await dialog.getByRole('button',{name:'Copy final prompt',exact:true}).click();
-    await expect.poll(async()=>(await app.evaluate(({clipboard})=>clipboard.readText())).replaceAll('\r\n','\n')).toBe(exact);
+    await dialog.getByRole('button',{name:/^Direction note · North/}).click();
+    await expect(raw).toHaveValue(new RegExp('direction_detail:\\n'+northDetail));
     await page.screenshot({path:testInfo.outputPath('prompt-direction.png'),animations:'disabled'});
     await closeEditor(dialog);
     await expect(trigger).toBeFocused();
@@ -435,7 +457,7 @@ test('prompt layers stay synchronized without moving the canvas or leaking into 
     await expect(independent.getByLabel('Generation scope')).toHaveCount(0);
     await independent.getByRole('button',{name:'Prompt',exact:true}).click();
     dialog=page.getByRole('dialog');
-    await expect(dialog.getByRole('button',{name:'Direction override'})).toHaveCount(0);
+    await expect(dialog.getByRole('group',{name:'Directions'})).toHaveCount(0);
     await dialog.locator('summary').filter({hasText:'Prompt sent to H3'}).click();
     const single=dialog.getByLabel('Prompt sent to H3',{exact:true});
     await expect(single).toHaveValue(/始终保留靛蓝外套的描边/);
@@ -448,8 +470,9 @@ test('prompt layers stay synchronized without moving the canvas or leaking into 
     await expect.poll(async()=>(await state(page)).project.action_nodes.length).toBe(snapshot.action_nodes.length+1);
     const saved=(await state(page)).project;
     expect(saved.global_prompt.retention_analysis).toBe('始终保留靛蓝外套的描边。');
-    expect(saved.action_nodes[0].overrides.N.prompt_layer.direction_detail).toBe(northDetail);
-    expect(saved.action_nodes[1].directions).toEqual(['N']);
+    expect(saved.action_nodes[0].overrides.N).toEqual({seed:'77',prompt_layer:{direction_detail:northDetail}});
+    expect(saved.action_nodes[0].prompt_layer).toEqual({detailed_description:actionBody,overall_soundscape:'步声轻。'});
+    expect(saved.action_nodes.find(row=>row.id===idle.id).directions).toEqual(['N']);
     expect(saved.action_nodes.at(-1)).toMatchObject({directions:['SE'],common:{frames:107,steps:40,fps:12}});
     const oversized=await page.evaluate(project=>window.studio.call('project.save',{project,text:'x'.repeat(4*1024*1024)}),saved.id);
     expect(oversized).toMatchObject({ok:false,issue:{key:'error.requestTooLarge'}});
@@ -487,7 +510,7 @@ test('one direction unlocks the same card, and external PNGs can start independe
     await expect(card(page,'pixel-'+walk.id)).toHaveCount(0);
     await expect(card(page,'export')).toHaveCount(0);
 
-    const files=['000','001'].map(i=>fileURLToPath(new URL('../../examples/desktop/foreground/walk-S/'+i+'.png',import.meta.url)));
+    const files=['000','001'].map(i=>fileURLToPath(new URL('./fixtures/walk-S/'+i+'.png',import.meta.url)));
     await picks(app,files);
     await page.getByRole('button',{name:'Import original PNG frames',exact:true}).click();
     await page.getByRole('dialog').getByRole('button',{name:'Choose ordered PNG files'}).click();
@@ -709,14 +732,14 @@ test('basic template starts with the first available view and supports a batch a
     const design=card(page,'design');
     await expect(design).toBeVisible();
     const nodes=(await state(page)).project.action_nodes;
-    expect(nodes.map(n=>n.common.action)).toEqual(['walk','idle-breathe']);
+    expect(nodes.map(n=>n.common.action)).toEqual(['walk','run','idle-breathe']);
     const motion=card(page,nodes[0].id);
     await pickFolder(app,fileURLToPath(new URL('../../examples/presets/acheng/S.png',import.meta.url)));
     await design.getByRole('button',{name:'South',exact:true}).click();
     await design.getByRole('button',{name:'Import S master PNG'}).click();
     await expect(motion.getByLabel('Direction to edit or generate')).toHaveValue('S');
     await expect(motion.getByLabel('Generation scope')).toHaveValue('one');
-    await expect(card(page,nodes[1].id).getByLabel('Reference view',{exact:true})).toHaveValue('S');
+    await expect(card(page,nodes[2].id).getByLabel('Reference view',{exact:true})).toHaveValue('S');
     await motion.getByLabel('Generation scope').selectOption('all');
     await expect(motion.getByText(/Direction references missing/)).toBeVisible();
   } finally {
@@ -874,7 +897,7 @@ test('start cards lead into the sample, the guide follows its progress and reset
     const page=await app.firstWindow();
     await expect(page.getByRole('button',{name:'Get H3 ready',exact:true})).toBeVisible();
     await expect(page.getByText('Generating needs H3',{exact:true})).toHaveCount(3);
-    await page.getByRole('button',{name:'Open offline sample',exact:true}).click();
+    await page.getByRole('button',{name:'Open the DeepSeek Whale Girl sample',exact:true}).click();
     const guide=page.getByRole('complementary',{name:'Next step'});
     await expect(guide).toBeVisible();
     await expect(guide.getByRole('button',{name:'Reset sample'})).toBeVisible();
@@ -886,7 +909,7 @@ test('start cards lead into the sample, the guide follows its progress and reset
 
     const output=card(page,'export');
     const exportAll=output.getByRole('button',{name:/^Export all latest · \d+$/});
-    await expect(exportAll).toHaveText(/· 9$/);
+    await expect(exportAll).toHaveText(/· 19$/);
     const folder=path.join(root,'exports');
     await mkdir(folder);
     await pickFolder(app,folder);
@@ -896,7 +919,7 @@ test('start cards lead into the sample, the guide follows its progress and reset
     await expect(saved).toBeVisible();
     const [bundle]=await readdir(folder);
     const manifest=JSON.parse(await readFile(path.join(folder,bundle,'character.json'),'utf8'));
-    expect(manifest.clips).toHaveLength(9);
+    expect(manifest.clips).toHaveLength(19);
     expect(manifest.formats).toEqual(['frames','atlas','webp']);
     const meta=JSON.parse(await readFile(path.join(folder,bundle,manifest.clips[0].metadata),'utf8'));
     expect(meta.schema).toBe('h3-studio-clip-metadata');
@@ -929,7 +952,7 @@ test('opaque sample clip explains both matting paths and round-trips through an 
     await preset(profile);
     app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
     const page=await app.firstWindow();
-    await page.getByRole('button',{name:'Open offline sample',exact:true}).click();
+    await page.getByRole('button',{name:'Open the DeepSeek Whale Girl sample',exact:true}).click();
     await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
     const raw=(await state(page)).project.sources.find(s=>s.mode==='toonout');
     expect(raw.label).toBe('Raw H3 · Walk · S');
@@ -956,10 +979,10 @@ test('opaque sample clip explains both matting paths and round-trips through an 
     // The sample's ToonOut foreground of the same take stands in for the tool's transparent result.
     const matted=path.join(root,'matted');
     await mkdir(matted);
-    for(let i=0;i<raw.frames.length;i++){
-      const name=String(i).padStart(3,'0')+'.png';
-      await writeFile(path.join(matted,name),await readFile(fileURLToPath(new URL('../../examples/desktop/foreground/walk-S/'+name,import.meta.url))));
-    }
+    const foreground=await sampleForeground(profile);
+    expect(foreground).toHaveLength(raw.frames.length);
+    for(let i=0;i<raw.frames.length;i++)
+      await writeFile(path.join(matted,String(i).padStart(3,'0')+'.png'),await readFile(foreground[i]));
     await pickFolder(app,matted);
     await panel.getByRole('button',{name:'Import result folder'}).click();
     await expect(page.getByRole('status').filter({hasText:'Imported the matting result'})).toBeVisible();
@@ -1024,7 +1047,7 @@ test('the embedded matting workshop gets the raw frames and its result becomes a
     app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:'',H3_STUDIO_MATTING_TOOL:tool,
       H3_STUDIO_MATTING_URL:'https://127.0.0.1:9/studio-manifest.json'});
     const page=await app.firstWindow();
-    await page.getByRole('button',{name:'Open offline sample',exact:true}).click();
+    await page.getByRole('button',{name:'Open the DeepSeek Whale Girl sample',exact:true}).click();
     await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
     // Slow CPU runners: let the sample's pixel batch finish so the import is not starved.
     await expect.poll(async()=>(await state(page)).project.jobs.some(job=>['queued','running'].includes(job.state)),
@@ -1047,9 +1070,10 @@ test('the embedded matting workshop gets the raw frames and its result becomes a
 
     const frames={};
     const rows=[];
+    const foreground=await sampleForeground(profile);
     for(let i=0;i<raw.frames.length;i++){
       const name='frames/'+String(i).padStart(5,'0')+'.png';
-      frames[name]=await readFile(fileURLToPath(new URL('../../examples/desktop/foreground/walk-S/'+String(i).padStart(3,'0')+'.png',import.meta.url)));
+      frames[name]=await readFile(foreground[i]);
       rows.push({path:name,duration_ms:42});
     }
     frames['animation.json']=JSON.stringify({version:1,size:raw.size,loop:true,frames:rows});

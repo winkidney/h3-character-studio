@@ -53,8 +53,9 @@ def draft(data):
     mode = data.get("prompt_mode", "studio")
     if mode not in ("studio", "verbatim"):
         raise ValueError("Unknown H3 prompt mode")
+    # An empty seed means "recommended": the take uses the built-in seed of its motion and direction.
     seed = str(data.get("seed", "41"))
-    if not seed.isascii() or not seed.isdecimal() or len(seed) > 20 or int(seed) >= 2**64:
+    if seed and (not seed.isascii() or not seed.isdecimal() or len(seed) > 20 or int(seed) >= 2**64):
         raise ValueError("Seed must be an unsigned 64-bit integer")
     background = data.get("background") or "auto"
     if background == "neutral":
@@ -118,10 +119,11 @@ def compile_take(p, data):
     if not isinstance(name, str) or not 0 < len(name.strip()) <= 80:
         raise Notice("error.actionName", "Give the motion a name of at most 80 characters")
     spec = dict(label=name + " · " + direction, name=name, action=action, direction=direction,
-                prompt=edit["prompt"], prompt_mode=edit["prompt_mode"], seed=edit["seed"], background=background,
+                prompt=edit["prompt"], prompt_mode=edit["prompt_mode"],
+                seed=edit["seed"] or prompts.default_seed(action, direction), background=background,
                 settings=runtime.action_settings(edit), generation_reference=view, master=master,
                 auto_pixels=edit["auto_pixels"], poses=[])
-    for key in ("action_id", "prompt_profile", "loop"):
+    for key in ("action_id", "loop"):
         if key in data:
             spec[key] = data[key]
     if identity:
@@ -161,8 +163,9 @@ def node(p, data, *, editing=False):
     loop = data.get("loop", True)
     if type(loop) is not bool:
         raise ValueError("Invalid loop option")
-    profile = data.get("prompt_profile")
-    if profile not in (None, "whale-girl"):
+    # Character profiles were removed with the v2 motion text. Older projects
+    # may still store "whale-girl"; looks now live in the character layer.
+    if data.get("prompt_profile") not in (None, "whale-girl"):
         raise ValueError("Unknown animation prompt profile")
     if common["identity_id"]:
         checked_reference(p, common["identity_id"])
@@ -206,7 +209,7 @@ def node(p, data, *, editing=False):
     if type(use_identity) is not bool:
         raise ValueError("Invalid global design reference option")
     result = dict(id=assert_id(data["id"]), name=name.strip(), directions=directions, common=common,
-                  loop=loop, overrides=cleaned, use_identity=use_identity, prompt_profile=profile,
+                  loop=loop, overrides=cleaned, use_identity=use_identity,
                   view_id=view_id, prompt_layer=prompt_layer(shared_layer))
     if archived:
         result["legacy_prompt"] = archived
@@ -215,14 +218,32 @@ def node(p, data, *, editing=False):
     return result
 
 
+def lift_character_parts(global_layer, nodes):
+    """Move project-wide parts other than the character traits onto each card.
+
+    The character layer now only holds traits. A part moves onto a card only
+    where the card has not written it, so every final prompt stays identical.
+    Returns None when nothing moves or a card would exceed its size limit.
+    """
+    extra = {key: text for key, text in global_layer.items() if key != "retention_analysis"}
+    if not extra:
+        return None
+    lifted = []
+    for row in nodes:
+        layer = {**{k: v for k, v in extra.items() if k not in row["prompt_layer"]}, **row["prompt_layer"]}
+        if sum(map(len, layer.values())) > MAX_LAYER:
+            return None
+        lifted.append({**row, "prompt_layer": layer})
+    return {k: v for k, v in global_layer.items() if k == "retention_analysis"}, lifted
+
+
 def prompt_context(action, direction, global_layer):
     common = action["common"]
     override = action["overrides"].get(direction, {}) if common["action"] in DIRECTIONAL_ACTIONS else {}
     delta = override.get("prompt_layer", {})
     layers = (("global", global_layer), ("action", action["prompt_layer"]), ("direction", delta))
     whole = (override if delta.get("detailed_description") else action).get("legacy_full_body", False)
-    parts = prompts.motion_parts(common["action"], direction, layers=layers, whale=action["prompt_profile"] == "whale-girl",
-                                default_direction_detail=not whole)
+    parts = prompts.motion_parts(common["action"], direction, layers=layers, default_direction_detail=not whole)
     return override, parts, {key: text for _, layer in layers for key, text in layer.items()}, whole
 
 
@@ -235,12 +256,11 @@ def prepare_node_take(p, action, direction, context):
     if not action["name"]:
         raise Notice("error.actionName", "Give the motion a name of at most 80 characters")
     identity = (common["identity_id"] or p.get("identity")) if action["use_identity"] else ""
-    spec = compile_take(p, {**common, "seed": override.get("seed", common["seed"]),
+    spec = compile_take(p, {**common, "seed": override.get("seed") or common["seed"],
                            "view_id": override.get("view_id", action["view_id"]),
                            "prompt": authored.get("detailed_description", ""),
                            "direction": direction, "identity_id": identity or "",
-                           "name": action["name"], "action_id": action["id"], "loop": action["loop"],
-                           "prompt_profile": action["prompt_profile"]})
+                           "name": action["name"], "action_id": action["id"], "loop": action["loop"]})
     if not spec["background"] or spec["auto_pixels"]:
         master = core.contained(p.root, spec["master"]["path"])
         with pixels.read_png(master) as image:
@@ -255,6 +275,7 @@ def prepare_node_take(p, action, direction, context):
                         raise
                     raise Notice("error.chromaConflict", f"{direction}: {error}") from error
     spec["prompt_fields"] = authored
+    spec["prompt_version"] = prompts.PROMPT_VERSION
     if whole:
         spec["legacy_full_body"] = True
     spec["final_prompt"] = render_prompt(spec, parts)
@@ -265,8 +286,7 @@ def render_prompt(spec, parts):
     settings = spec["settings"]
     return prompts.motion_prompt(spec["action"], spec["direction"], spec["background"],
                                  frames=settings["frames"], anchor_end=settings.get("anchor_end", True),
-                                 with_identity=bool(spec.get("identity_reference")),
-                                 whale=spec.get("prompt_profile") == "whale-girl", parts=parts)
+                                 with_identity=bool(spec.get("identity_reference")), parts=parts)
 
 
 def preview_node(p, data, direction, global_layer):
@@ -283,7 +303,7 @@ def preview_node(p, data, direction, global_layer):
     except ValueError as error:
         result["issue"] = {"key": getattr(error, "key", "prompt.previewInvalid"), "detail": str(error)[:650]}
     else:
-        result.update(prompt=spec["final_prompt"], background=spec["background"],
+        result.update(prompt=spec["final_prompt"], background=spec["background"], seed=spec["seed"],
                       with_identity=bool(spec.get("identity_reference")))
     return result
 
@@ -353,7 +373,6 @@ def from_take(p, spec, *, attempt=None):
                       seed=spec["seed"], background=background, view_id=view, identity_id=identity,
                       auto_pixels=spec.get("auto_pixels", True)))
     edit["prompt"] = prompt
-    profile = spec.get("prompt_profile")
     authored = dict(spec.get("prompt_fields", {}))
     whole = spec.get("legacy_full_body", False)
     if "prompt_fields" not in spec and spec.get("prompt_mode", "studio") == "studio" and spec["prompt"].strip():
@@ -364,7 +383,7 @@ def from_take(p, spec, *, attempt=None):
                  and not (whole and key == "detailed_description")}
     authored = {key: value for key, value in authored.items() if key not in inherited}
     parts = prompts.motion_parts(action, direction, layers=(("global", project_layer), ("action", authored)),
-                                 whale=profile == "whale-girl", default_direction_detail=not whole)
+                                 default_direction_detail=not whole)
     # A frozen prompt is editable only if this project can reproduce it
     # byte for byte using the recorded references and supported slots.
     raw = ""
@@ -378,6 +397,6 @@ def from_take(p, spec, *, attempt=None):
         omitted.add(spec["settings"]["mid_guide_frame"])
     detail = authored.pop(prompts.DIRECTION_DETAIL, "")
     return {"draft": edit, "prompt_layer": authored, "direction_detail": detail, "legacy_prompt": raw,
-            "prompt_profile": profile, "legacy_full_body": whole,
+            "legacy_full_body": whole,
             "omitted_guides": len(omitted), "loop": spec.get("loop", True),
             "name": spec.get("name") or runtime.ACTIONS.get(action, spec["label"])}

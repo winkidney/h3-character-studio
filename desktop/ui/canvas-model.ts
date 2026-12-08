@@ -43,7 +43,8 @@ export function branchSources(project:Project, actions:ActionNode[]) {
   return branches;
 }
 
-const validSeed=(seed:string)=>/^[0-9]{1,20}$/.test(seed)&&BigInt(seed)<(1n<<64n);
+// An empty card seed means each direction uses its recommended seed.
+const validSeed=(seed:string)=>seed===''||/^[0-9]{1,20}$/.test(seed)&&BigInt(seed)<(1n<<64n);
 const between=(v:number,min:number,max:number)=>Number.isFinite(v)&&v>=min&&v<=max;
 const multiple=(v:number,min:number,step:number)=>between(v,min,4096)&&v%step===0;
 

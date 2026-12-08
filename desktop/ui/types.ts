@@ -37,11 +37,11 @@ export type PromptField = typeof promptFields[number]|'direction_detail';
 export type PromptLayer = Partial<Record<PromptField,string>>;
 export type PromptScope = 'global'|'action'|'direction';
 export type CompiledPrompt = {parts:Partial<Record<PromptField,{text:string;source:PromptScope|'default'}>>;
-  prompt?:string;background?:string;with_identity?:boolean;issue?:Issue};
+  prompt?:string;background?:string;seed?:string;with_identity?:boolean;issue?:Issue};
 export type MotionCommon = Omit<MotionDraft, 'direction'|'view_id'|'prompt'|'prompt_mode'>;
 export type DirectionOverride = Partial<Pick<MotionDraft, 'seed'|'view_id'>>&{prompt_layer?:PromptLayer;legacy_prompt?:string;legacy_full_body?:boolean};
 export type ActionNode = {id:string; name:string; directions:Direction[]; common:MotionCommon; loop:boolean; use_identity:boolean;
-  overrides:Partial<Record<Direction,DirectionOverride>>; prompt_profile?:'whale-girl'|null;
+  overrides:Partial<Record<Direction,DirectionOverride>>;
   view_id:string;prompt_layer:PromptLayer;legacy_prompt?:string;legacy_full_body?:boolean};
 export type PixelSettings = {
   start?:string; stop?:string; crop?:string; pivot?:string; durations?:string; regions?:string;
@@ -54,6 +54,7 @@ export type CanvasDraft = {recipes:Record<string,PixelRecipe>; inputs:Record<str
 export type Workspace = {name:string; action_nodes:ActionNode[]; global_prompt:PromptLayer; pixel_draft:PixelDraft; canvas_draft:CanvasDraft};
 export type MotionSubmission = {id:string; directions?:Direction[]; process:boolean};
 export type Preset = {id:string; animated_preview?:boolean; name:Record<Preferences['locale'],string>};
+export type SampleChoice = {id:string; preset:string; name:Record<Preferences['locale'],string>; summary:Record<Preferences['locale'],string>};
 export type ActionTemplate = Preset & {direction:Direction;settings:Partial<MotionCommon>;prompt_layer:PromptLayer;loop:boolean};
 export type JobDetails = {prompt?:string; detail:string; direction_input?:Pick<Image,'path'|'sha256'>; spec:{
   seed:string; background?:string; settings:Partial<MotionDraft>;
@@ -61,15 +62,15 @@ export type JobDetails = {prompt?:string; detail:string; direction_input?:Pick<I
   reference_layout?:{width:number;height:number;figure_height:number;ground:number};
 }};
 export type EditableRecipe = {draft:MotionDraft; name:string; loop:boolean; omitted_guides:number;
-  prompt_layer:PromptLayer; direction_detail:string; legacy_prompt:string; legacy_full_body:boolean; prompt_profile:ActionNode['prompt_profile']};
-export type Project = {id: string; root: string; name: string; sample?: boolean; draft: Template; paused: boolean; selected: string | null;
+  prompt_layer:PromptLayer; direction_detail:string; legacy_prompt:string; legacy_full_body:boolean};
+export type Project = {id: string; root: string; name: string; sample?: string|null; draft: Template; paused: boolean; selected: string | null;
   identity: string|null; preset: string|null; action_nodes: ActionNode[]; global_prompt:PromptLayer; pixel_draft: PixelDraft; canvas_draft: Partial<CanvasDraft>;
   masters: Partial<Record<Direction,string>>; references: string[]; images: Image[]; sources: Source[]; renders: Render[];
   canvas_positions: Partial<Record<string,{x:number;y:number}>>; saved_templates: Template[]; jobs: Job[];
   job_counts:Partial<Record<JobState,number>>};
 export type H3Readiness = {phase:'checking'|'starting'|'ready'} |
   {phase:'blocked'|'failed'; issue:Issue};
-export type State = {project: Project | null; recent: string[]; presets: Preset[]; action_templates: ActionTemplate[]; directions: Record<Direction,string>;
+export type State = {project: Project | null; recent: string[]; presets: Preset[]; samples: SampleChoice[]; action_templates: ActionTemplate[]; directions: Record<Direction,string>;
   actions: Record<Motion,string>; h3_options:MotionOptions; pixel_options: {max_edge_fit_error:NumberControl;
     edge_finish_defaults:Record<Source['mode'],boolean>; dark_edge_repair:Record<DarkEdgeParameter,NumberControl>};
   pack: {ready:boolean; platform:string; installable:boolean; local:boolean; path:string|null;

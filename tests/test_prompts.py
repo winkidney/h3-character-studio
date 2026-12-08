@@ -102,7 +102,9 @@ class StructuredPromptsTest(unittest.TestCase):
             self.assertEqual(json.loads((folder / "workflow.api.json").read_text(encoding="utf-8"))["6"]["inputs"]["prompt"], expected)
             self.assertEqual(receipt["submission_attempts"], 0)
 
-    def test_whale_branch_prompts_match_background_and_preserve_approved_green_walk(self):
+    def test_whale_prompt_record_is_a_historical_receipt(self):
+        # These texts were written by the retired whale profile. They stay as a
+        # record of what produced the approved clips, not as current defaults.
         source = ROOT / "examples" / "authoring" / "whale-girl" / "h3-motion-prompts.zh-CN.json"
         clips = json.loads(source.read_text(encoding="utf-8"))["clips"]
         self.assertEqual(set(clips), {f"{motion}-{d}" for motion in ("walk", "idle-tail") for d in runtime.DIRECTIONS})
@@ -111,20 +113,21 @@ class StructuredPromptsTest(unittest.TestCase):
                 text = row["prompt"]
                 self.assertEqual(fields(text), REFERENCE_FIELDS)
                 expected_background = "#00ff00" if name == "walk-N" else "#ff00ff"
-                self.assertEqual(row["background"], expected_background)
                 self.assertEqual(re.findall(r"#[A-Fa-f0-9]{6}", text), [expected_background.upper()])
-                self.assertIn("<Picture 2> 仅用于", text)
-                self.assertNotIn("frame28 guide", text)
-                if name == "walk-N":
-                    self.assertEqual(row["visual_feedback"], "positive")
-                    self.assertEqual(sha256(text.encode("utf-8")).hexdigest(),
-                                     "267e37f9fc9e4c0fe0dace5eb0db1de1b6a56c4d07c252c05e3a0864ea4f004b")
-                else:
-                    self.assertEqual(row["visual_feedback"], "not-reviewed")
-                    self.assertEqual(text, prompts.motion_prompt(row["action"], row["direction"], row["background"],
-                        frames=row["frames"], anchor_end=row["anchor_end"], with_identity=True, whale=True))
-        self.assertIn("唇线始终轻闭", clips["walk-S"]["prompt"])
+        self.assertEqual(sha256(clips["walk-N"]["prompt"].encode("utf-8")).hexdigest(),
+                         "267e37f9fc9e4c0fe0dace5eb0db1de1b6a56c4d07c252c05e3a0864ea4f004b")
 
+    def test_generic_walk_and_run_text_names_no_character_features(self):
+        # Looks belong to the character layer; generic motion text must work
+        # for any character, so it may only describe body motion and views.
+        looks = ("尾", "发", "辫", "裙", "靴", "鞋", "袖", "衣", "帽", "耳", "鲸", "猫", "钥匙", "饰")
+        for action in ("walk", "run"):
+            for direction in runtime.DIRECTIONS:
+                parts = prompts.motion_parts(action, direction)
+                text = parts["summary"]["text"] + parts["detailed_description"]["text"] + parts["direction_detail"]["text"]
+                with self.subTest(action=action, direction=direction):
+                    self.assertFalse([word for word in looks if word in text])
+                    self.assertLessEqual(len(parts["direction_detail"]["text"]), 60)
 
 if __name__ == "__main__":
     unittest.main()

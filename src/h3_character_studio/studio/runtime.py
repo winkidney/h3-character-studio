@@ -426,7 +426,7 @@ def generation_prompt(spec, background):
     return prompts.motion_prompt(spec["action"], spec["direction"], background, frames=settings["frames"],
                                  anchor_end=settings.get("anchor_end", True),
                                  with_identity=bool(spec.get("identity_reference")),
-                                 notes=spec["prompt"], whale=spec.get("prompt_profile") == "whale-girl")
+                                 notes=spec["prompt"])
 
 
 def safe_background(master, *, prefer_green=False):
