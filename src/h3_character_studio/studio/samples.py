@@ -108,7 +108,9 @@ class Samples:
                         target = source.with_suffix(".png")
                         image.convert("RGBA").save(target, optimize=False, compress_level=1)
                     source.unlink()
-                    pngs.append(str(PurePosixPath(*target.relative_to(stage).parts)))
+                    # Named from the member path: contained() resolves the stage, which on Windows can turn
+                    # a short temp path (RUNNER~1) into its long form and break relative_to().
+                    pngs.append(str(PurePosixPath(name).with_suffix(".png")))
                     digests.append(core.digest(target))
                 # Ingest re-checks the decoded files against this list.
                 clip["frames"], clip["frame_sha256"] = pngs, digests
