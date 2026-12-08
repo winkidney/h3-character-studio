@@ -222,7 +222,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
     {!project||!workspace?<main className="welcome">
       <header className="welcome-heading"><div className="eyebrow">{t('welcome.eyebrow')}</div>
         <h1>{t('welcome.heading')}</h1><p>{t('start.description')}</p></header>
-      <StartCards state={state} busy={busy} ownLabel={t(basicTemplate?'welcome.ownReferences':'welcome.blank')} onSample={()=>void changeProject('project.sample')} onSetup={openH3Settings}
+      <StartCards state={state} busy={busy} ownLabel={t(basicTemplate?'welcome.ownReferences':'welcome.blank')} onSample={id=>void changeProject('project.sample',{id})} onSetup={openH3Settings}
         onOwn={()=>void pickProject('new')}/>
       <section className="welcome-presets" aria-label={t('welcome.presets')}>
         <h2>{t('start.presetsTitle')}</h2><p className="muted">{t('start.presetsBody')}</p>
@@ -237,7 +237,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
     </main>:state&&<Workbench key={key} project={project} state={state} workspace={workspace} update={update} queue={queue}
       run={run} background={background} busy={busy||closing} dark={dark} tasks={tasks} toggleTasks={toggleTasks} onPreset={()=>setProjectDialog('new')}
       onH3Settings={openH3Settings}
-      onResetSample={()=>{if(window.confirm(t('guide.resetConfirm')))void changeProject('project.sample',{reset:true});}}
+      onResetSample={()=>{if(window.confirm(t('guide.resetConfirm')))void changeProject('project.sample',{id:project.sample,reset:true});}}
       onGuides={count=>setNotice({error:false,issue:{key:'h3.guidesOmitted',values:{count}}})}/>}
     <Dialog open={!!projectDialog} onOpenChange={on=>{if(!on)setProjectDialog(undefined);}}>
       {projectDialog&&<DialogContent className={projectDialog==='new'?'preset-dialog':'recent-dialog'}>

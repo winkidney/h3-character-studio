@@ -78,7 +78,6 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
       {id:uid(),name:template?.name[locale]??t(`motion.${kind}`),
         directions:isDirectionalMotion(kind)?readyDirections:[readyDirections.includes(preferred)?preferred:readyDirections[0]],
         common:{...defaults,...template?.settings,action:kind},loop:template?.loop??true,use_identity:true,
-        prompt_profile:kind!=='run'&&project.preset==='deepseek'?'whale-girl':null,
         view_id:'',prompt_layer:template?.prompt_layer??{},overrides:{}};
     update(current=>{
       const canvas=current.canvas_draft;
@@ -107,7 +106,6 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
     const node:ActionNode={id:uid(),name:recipe.name,directions:[direction],common,loop:recipe.loop,
       use_identity:!!common.identity_id,view_id:directional?'':view_id,
       prompt_layer:recipe.prompt_layer,legacy_prompt:recipe.legacy_prompt||undefined,legacy_full_body:recipe.legacy_full_body||undefined,
-      prompt_profile:recipe.prompt_profile,
       overrides:directional?{[direction]:delta}:{}};
     update(current=>({...current,action_nodes:[...current.action_nodes,node]}));
     if(recipe.omitted_guides)onGuides(recipe.omitted_guides);
@@ -122,7 +120,7 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
     state:readyDirections.length?'ready':'draft',badge:readyDirections.length+'/8',
     body:<ReferenceCard project={project} direction={direction} select={setDirection} name={workspace.name} busy={busy}
       onName={name=>update(current=>({...current,name}))} run={run} onPreset={onPreset}
-      global={global} actions={actions} onGlobal={global_prompt=>update(current=>({...current,global_prompt}))}/>});
+      global={global} onGlobal={global_prompt=>update(current=>({...current,global_prompt}))}/>});
 
   const actionById=new Map(actions.map(action=>[action.id,action]));
   const finishLinks:string[]=[];
