@@ -245,7 +245,7 @@ function startApp() {
       if (request.method !== 'GET' || url.pathname !== '/preview' || !['project','preset','sample'].includes(url.host)) return new Response(null, {status: 403});
       const id = url.searchParams.get('id');
       const file = url.host === 'project' ? await call('asset.path', {project:id, path:url.searchParams.get('path')}) :
-        url.host === 'sample' ? await call('sample.asset', {name:url.searchParams.get('name')}) :
+        url.host === 'sample' ? await call('sample.asset', {id}) :
         await call('preset.asset', {id, role:url.searchParams.get('role')});
       return await net.fetch(pathToFileURL(file).href);
     } catch {

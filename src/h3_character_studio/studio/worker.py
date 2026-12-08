@@ -16,7 +16,7 @@ import traceback
 import urllib.error
 
 from .. import core, generation, workflow
-from . import bundle, canvas, edge_worker, install, matte_exchange, matting_tool, motion, pixels, presets, project, runtime
+from . import bundle, canvas, edge_worker, install, matte_exchange, matting_tool, motion, pixels, presets, project, runtime, samples
 from .aw import chroma, dark_edges
 from .messages import Notice, Progress
 from .process_tree import OwnedTree
@@ -37,6 +37,7 @@ class Studio:
         self.runtime = runtime.Runtime(self.home, Path(__file__).resolve().parents[2], self.models, self.pack,
                                        checkout=checkout, override=dev_runtime)
         self.presets = presets.Catalog(preset_folder or self.sample.parent / "presets")
+        self.samples = samples.Samples(self.sample, self.home)
         self.lock = threading.RLock()
         self.gpu = threading.RLock()
         self.setup_lock = threading.Lock()
@@ -205,6 +206,8 @@ class Studio:
                 archive.update((row["id"], row) for row in legacy)
                 p.save_workspace({"action_migration_archive": archive,
                                   "action_nodes": [motion.node(p, row, editing=True) for row in saved]})
+            if lifted := motion.lift_character_parts(p.get("global_prompt"), p.get("action_nodes")):
+                p.save_workspace({"global_prompt": lifted[0], "action_nodes": lifted[1]})
             return
         labels = {"walk": "行走", "run": "跑步", "idle-breathe": "呼吸待机", "idle-look": "顾盼待机",
                   "idle-tail": "摆尾待机", "dance": "短舞步"}
@@ -298,21 +301,26 @@ class Studio:
         self.wake.set()
         return self.current()
 
-    def sample_target(self):
+    def sample_target(self, key=None):
         try:
-            return self.home / "examples" / install.read_json(self.sample / "sample.json")["id"]
-        except (OSError, ValueError, KeyError, TypeError):
+            return self.home / "examples" / self.samples.entry(key)["id"]
+        except ValueError:
             return None
 
-    def sample_preview(self, name):
-        # Only the catalogued sample previews can be served to the home page.
-        if not isinstance(name, str) or not re.fullmatch(r"(walk|idle-tail)-(N|NE|E|SE|S|SW|W|NW)", name):
-            raise ValueError("Unknown sample preview")
-        return str(core.contained(self.sample, f"previews/{name}.webp"))
+    def sample_of(self, root):
+        """The bundled sample a project folder was created from, if any."""
+        root = Path(root).resolve()
+        if root.parent == (self.home / "examples").resolve() and root.name in self.samples.entries:
+            return root.name
+        return None
 
-    def reset_sample(self):
-        """Start the sample again. The old copy is renamed, never deleted, so finished work stays recoverable."""
-        target = self.sample_target()
+    def sample_preview(self, name):
+        # Only catalogued sample previews can be served to the home page.
+        return str(self.samples.preview(name))
+
+    def reset_sample(self, key=None):
+        """Start a sample again. The old copy is renamed, never deleted, so finished work stays recoverable."""
+        target = self.sample_target(key)
         with self.lock:
             if not target or not (target / "studio.sqlite").exists():
                 return
@@ -328,71 +336,49 @@ class Studio:
             self.recent = [path for path in self.recent if path != str(target.resolve())]
             core.write_json(self.recent_file, self.recent)
 
-    def open_sample(self, locale="en", reset=False):
+    def open_sample(self, key=None, locale="en", reset=False):
+        entry = self.samples.entry(key)
         if reset:
-            self.reset_sample()
-        meta = install.read_json(self.sample / "sample.json")
-        target = self.home / "examples" / meta["id"]
+            self.reset_sample(entry["id"])
+        target = self.home / "examples" / entry["id"]
         target.parent.mkdir(parents=True, exist_ok=True)
         with self.lock:
             if (target / "studio.sqlite").exists():
                 return self.open(target)
+            folder = self.samples.unpacked(entry["id"])
+            meta = install.read_json(folder / "sample.json")
+            local = lambda text: text.get(locale, text["en"]) if isinstance(text, dict) else text  # noqa: E731
             with tempfile.TemporaryDirectory(prefix=".sample-", dir=target.parent) as directory:
                 staging = Path(directory) / "project"
                 staging.mkdir()
-                sample = project.Project(staging, create=True, name=meta["name"])
+                sample = project.Project(staging, create=True, name=local(meta["name"]), locale=locale)
                 try:
-                    assets = {letter: sample.import_png(core.contained(self.sample, name), name=letter + " · " + meta["name"],
-                              provenance={"provider": meta["image_provider"], "sample": True}) for letter, name in meta["masters"].items()}
-                    sample.select_design(assets["S"]["id"])
-                    masters = {letter: sample.accept_master(entry["id"], letter,
-                               preserve_canvas=meta.get("preserve_master_canvas") is True)
-                               for letter, entry in assets.items()}
-                    by_action = {}
+                    # Reference images come from the preset catalog, verified by digest.
+                    self.presets.populate(sample, meta["preset"], locale, images_only=True)
+                    nodes = {row["key"]: motion.node(sample, {**row["node"], "id": project.uid(), "name": local(row["node"]["name"])})
+                             for row in meta["nodes"]}
+                    workspace = {"action_nodes": list(nodes.values()),
+                                 "global_prompt": motion.prompt_layer(meta.get("global_prompt", {}))}
+                    if recipe := meta.get("pixel_recipe"):
+                        workspace["canvas_draft"] = canvas.workspace(
+                            sample, {"recipes": {n["id"]: recipe for n in nodes.values()}}, list(nodes.values()))
+                    sample.save_workspace(workspace)
+                    masters = sample.get("masters")
                     for clip in meta["clips"]:
-                        kind = clip.get("action")
-                        if kind not in runtime.ACTIONS or "recipe" not in clip:
-                            continue
-                        if kind not in by_action:
-                            name = {"walk": "行走", "run": "跑步", "idle-tail": "摆尾待机"}.get(kind, runtime.ACTIONS[kind]) if locale == "zh-CN" else runtime.ACTIONS[kind]
-                            by_action[kind] = dict(id=project.uid(), name=name, directions=[], common={"action": kind}, use_identity=False)
-                        if clip["direction"] not in by_action[kind]["directions"]:
-                            by_action[kind]["directions"].append(clip["direction"])
-                    if by_action:
-                        sample.set("action_nodes", [motion.node(sample, row) for row in by_action.values()])
-                    for clip in meta["clips"]:
-                        entry = project.uid()
+                        entry_id = project.uid()
                         options = clip.get("pixel_options", {})
-                        origin = dict(provider=clip["provider"], sample=True, master=masters[clip["direction"]],
+                        origin = dict(provider=clip["provider"], sample=True, sample_id=meta["id"],
+                                      master=sample.artifact(masters[clip["direction"]], "image"),
                                       **({"background": clip["background"]} if clip.get("background") else {}))
                         if "recipe" in clip:
-                            origin.update(sample_id=meta["id"], sample_recipe=clip["key"], action=clip["action"])
-                            if branch := by_action.get(clip["action"]):
-                                origin.update(action_id=branch["id"], name=branch["name"])
-                            recipe = clip["recipe"]
-                            pose_specs = recipe.get("poses", [])
-                            reference = recipe.get("generation_reference")
-                            if pose_specs or reference:
-                                folder = sample.owned("assets", project.uid())
-                                folder.mkdir()
-
-                                def copy_input(row, filename):
-                                    file = folder / filename
-                                    shutil.copyfile(core.contained(self.sample, row["path"]), file)
-                                    if core.digest(file) != row["sha256"]:
-                                        raise ValueError("Bundled H3 image does not match its recipe")
-                                    return {**row, "path": pixels.relative(sample.root, file)}
-
-                                if reference:
-                                    origin["sample_generation_reference"] = copy_input(reference, "generation-reference.png")
-                                origin["sample_poses"] = []
-                                for row in runtime.pose_rows(pose_specs, recipe["settings"]["frames"]):
-                                    origin["sample_poses"].append(copy_input(row, f'{row["frame"]:03d}.png'))
-                        source = pixels.ingest(sample.root, sample.owned("assets", entry),
-                            [core.contained(self.sample, p) for p in clip["frames"]], label=clip["label"],
+                            origin["sample_recipe"] = clip["key"]
+                        if node := nodes.get(clip.get("node")):
+                            origin.update(action=node["common"]["action"], action_id=node["id"], name=node["name"])
+                        source = pixels.ingest(sample.root, sample.owned("assets", entry_id),
+                            [core.contained(folder, path) for path in clip["frames"]], label=local(clip["label"]),
                             direction=clip["direction"], mode=clip.get("mode", "rgba"), fps=clip.get("fps", "24"),
-                            durations=clip.get("durations"), expected=clip.get("frame_sha256"), provenance=origin)
-                        source = sample.put("source", source, entry)
+                            durations=clip.get("durations"), expected=clip["frame_sha256"], provenance=origin)
+                        source = sample.put("source", source, entry_id)
                         pixels.validate_options(source, options)
                         # Unmatted raw clips wait for the user to choose ToonOut or an external matting tool.
                         if clip.get("auto_pixels", True):
@@ -403,34 +389,38 @@ class Studio:
             return self.open(target)
 
     def sample_recipe(self, p, source_id, *, editable=False):
-        """Resolve an authored take against the currently approved direction master."""
+        """Rebuild a bundled take: generic motions from their card, special motions from the frozen text."""
         origin = p.artifact(source_id, "source")["provenance"]
-        meta = install.read_json(self.sample / "sample.json")
-        clip = next((c for c in meta["clips"] if c.get("key") == origin.get("sample_recipe")
-                     and "recipe" in c), None) if origin.get("sample_id") == meta["id"] else None
+        key = origin.get("sample_id")
+        if key not in self.samples.entries or not origin.get("sample_recipe"):
+            raise ValueError("Choose a clip from the bundled sample")
+        meta = self.samples.meta(key)
+        clip = next((c for c in meta["clips"] if c["key"] == origin["sample_recipe"] and "recipe" in c), None)
         if clip is None:
             raise ValueError("Choose a clip from the bundled sample")
-        direction, action, recipe = clip["direction"], clip["action"], clip["recipe"]
+        direction, recipe = clip["direction"], clip["recipe"]
         master_id = p.get("masters").get(direction)
         master = p.artifact(master_id, "image") if master_id else None
-        if editable:
-            master = origin["master"]
-        elif master is None or master["sha256"] != recipe["master_sha256"]:
+        if not editable and (master is None or master["sha256"] != recipe["master_sha256"]):
             raise Notice("error.sampleMaster", "Use the original sample master with this motion recipe")
-        poses = origin.get("sample_poses", [])
-        if [(r["frame"], r["sha256"]) for r in poses] != sorted((r["frame"], r["sha256"]) for r in recipe.get("poses", [])):
-            raise ValueError("The sample pose guides do not match this recipe")
-        reference = origin.get("sample_generation_reference", {})
-        if reference.get("sha256") != recipe.get("generation_reference", {}).get("sha256"):
-            raise ValueError("The sample H3 reference does not match this recipe")
-        settings = {"allow_upscale": not editable, **recipe["settings"]}
-        # The bundled recipe text is a record of the original result, not a
-        # template for the next take.
-        return dict(label=clip["label"], action=action, direction=direction, master=master, poses=poses,
-                    prompt="", prompt_profile="whale-girl", seed=recipe["seed"], background=recipe["background"],
-                    settings=runtime.action_settings(settings), auto_pixels=True,
-                    pixel_options={**clip["pixel_options"], **recipe["selection"]},
-                    **({"generation_reference": reference} if reference else {}))
+        options = {**clip.get("pixel_options", {}), **recipe.get("selection", {})}
+        if recipe["kind"] == "node":
+            row = next(r["node"] for r in meta["nodes"] if r["key"] == clip["node"])
+            name = origin.get("name") or (row["name"]["en"] if isinstance(row["name"], dict) else row["name"])
+            node = motion.node(p, {**row, "id": origin.get("action_id") or project.uid(), "name": name,
+                                   "directions": [direction]})
+            [spec] = motion.compile_node(p, node, pixel_options=options,
+                                         global_layer=motion.prompt_layer(meta.get("global_prompt", {})))
+            return spec
+        if recipe["kind"] != "verbatim":
+            raise ValueError("Unknown bundled sample recipe")
+        spec = motion.compile_take(p, {**recipe["settings"], "action": clip["action"], "direction": direction,
+                                       "prompt": recipe["prompt"], "prompt_mode": "verbatim", "seed": recipe["seed"],
+                                       "background": recipe["background"], "identity_id": p.get("identity") or "",
+                                       "name": origin.get("name") or clip["action"], "loop": recipe.get("loop", True),
+                                       **({"action_id": origin["action_id"]} if origin.get("action_id") else {})})
+        spec["pixel_options"] = options
+        return spec
 
     def start_job(self, p, kind, spec):
         ids = p.enqueue([(kind, spec, None)])
@@ -440,8 +430,7 @@ class Studio:
     def current(self):
         snapshot = self.active.snapshot() if self.active else None
         if snapshot:
-            target = self.sample_target()
-            snapshot["sample"] = bool(target) and Path(snapshot["root"]) == target.resolve()
+            snapshot["sample"] = self.sample_of(snapshot["root"])
         progress = self.job_progress
         if snapshot and progress:
             job = next((row for row in snapshot["jobs"] if row["id"] == progress[0] and row["state"] == "running"), None)
@@ -453,7 +442,7 @@ class Studio:
         native_active = self.runtime.native_active()
         models["selectable"] = not (self.running_job or native_active)
         return dict(project=snapshot, recent=self.recent,
-                    presets=self.presets.choices(), directions=runtime.DIRECTIONS,
+                    presets=self.presets.choices(), samples=self.samples.choices(), directions=runtime.DIRECTIONS,
                     action_templates=self.presets.action_templates(),
                     actions=runtime.ACTIONS,
                     h3_options=dict(defaults=motion.draft(dict(action="walk", direction="S")),
@@ -532,7 +521,7 @@ class Studio:
             if method == "project.new" and args.get("template") not in (None, "basic"):
                 raise ValueError("Unknown project motion template")
             if method == "project.sample":
-                self.open_sample(args.get("locale", "en"), reset=args.get("reset") is True)
+                self.open_sample(args.get("id"), args.get("locale", "en"), reset=args.get("reset") is True)
             elif method == "project.new" and (args.get("preset") or args.get("template") == "basic"):
                 self.new_preset(args["path"], args.get("preset"), args.get("locale", "en"),
                                 basic=args.get("template") == "basic")
@@ -542,7 +531,7 @@ class Studio:
                           name=args.get("name", "未命名角色" if locale == "zh-CN" else "Untitled character"))
             return self.current()
         if method == "sample.asset":
-            return self.sample_preview(args.get("name"))
+            return self.sample_preview(args.get("id"))
         if method == "preset.asset":
             return str(self.presets.asset(args["id"], args["role"])[0])
         if method == "asset.path":

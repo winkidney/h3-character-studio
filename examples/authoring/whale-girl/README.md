@@ -1,19 +1,8 @@
-# DeepSeek 大肥鱼 · 离线示例与质检
+# DeepSeek 大肥鱼 · 128 px 旧版示例制作记录
 
-桌面端的 **打开离线示例** 会导入八张 128 px 母版与 16 段 H3 去背前景，再用项目的像素流程生成 128/256 px 版本。不需要账号、ComfyUI 或模型。如果打开的是旧版大肥鱼项目，再点一次 **打开离线示例** 即可打开新版。两个版本使用各自的项目 ID，不覆盖旧工程。
+桌面端内置的大肥鱼示例已换成 `examples/desktop/samples/deepseek-v1.zip`：通用走、跑各八向，加摆尾待机、吃白饭和戴不锈钢脸盆，制作和质检见 [通用动作提示词 v2 实验](../../../docs/experiments/2026-12-07-generic-motion-prompts-v2.md)。本目录保留旧版 128 px 示例（八向行走、八向尾摆待机）的母版、转面图和制作说明。旧示例的帧、预览、来源与质检文件已从仓库移除，需要时从 git 历史取回。
 
 ![大肥鱼八方向母版](masters.png)
-
-| 方向 | 行走 | 尾摆待机 · 2.4 秒 |
-| --- | --- | --- |
-| N | [行走](../../desktop/previews/walk-N.webp) | [尾摆](../../desktop/previews/idle-tail-N.webp) |
-| NE | [行走](../../desktop/previews/walk-NE.webp) | [尾摆](../../desktop/previews/idle-tail-NE.webp) |
-| E | [行走](../../desktop/previews/walk-E.webp) | [尾摆](../../desktop/previews/idle-tail-E.webp) |
-| SE | [行走](../../desktop/previews/walk-SE.webp) | [尾摆](../../desktop/previews/idle-tail-SE.webp) |
-| S | [行走](../../desktop/previews/walk-S.webp) | [尾摆](../../desktop/previews/idle-tail-S.webp) |
-| SW | [行走](../../desktop/previews/walk-SW.webp) | [尾摆](../../desktop/previews/idle-tail-SW.webp) |
-| W | [行走](../../desktop/previews/walk-W.webp) | [尾摆](../../desktop/previews/idle-tail-W.webp) |
-| NW | [行走](../../desktop/previews/walk-NW.webp) | [尾摆](../../desktop/previews/idle-tail-NW.webp) |
 
 ## 视角与步态
 
@@ -29,7 +18,7 @@ NE、E、SE、SW、W、NW 使用早期审阅过的生成区间，像素加工只
 
 待机从每个方向的 H3 前景量测尾鳍横向变化，用主频驱动原母版尾巴区域的一个侧摆周期。正面最大为 ±2 px，其他方向 ±3 px。起始帧就是原母版，头发、脸、衣服、手、腿和鞋袜逐像素不变，不作整体上下移动。256 px 版为 128 px 版的精确两倍最近邻放大。
 
-[选择记录](selection.json) 注明每段采用的批次、原始帧范围与对照姿势。[来源记录](../../desktop/PROVENANCE.json) 保存母版、提示词、H3 图与原始帧的 SHA-256。[离线导出质检](../../desktop/QA.json) 检查实际 PNG、图集、WebP、精确时序、步态接触线与待机不动区域。走路接触线是固定画布内的检查，不等同游戏引擎中的世界坐标脚滑测试。测试与制作复核不替代美术批准。
+[选择记录](selection.json) 注明每段采用的批次、原始帧范围与对照姿势。旧示例的来源记录保存母版、提示词、H3 图与原始帧的 SHA-256，离线导出质检检查实际 PNG、图集、WebP、精确时序、步态接触线与待机不动区域。走路接触线是固定画布内的检查，不等同游戏引擎中的世界坐标脚滑测试。测试与制作复核不替代美术批准。
 
 ## 复现
 
@@ -41,11 +30,8 @@ NE、E、SE、SW、W、NW 使用早期审阅过的生成区间，像素加工只
 
 Linux 上 N/S 重生成复用了已验证的本地权重。新版离线项目导出 16 段并逐帧检查，只有 N、S 行走的配方和 WebP 摘要变化，其余 14 段保持不变，含旧版 S 尾摆。N/S 配方保留高分辨率起止参考和各自四个生成引导锚点。
 
-也可以在仓库根目录离线重跑导出和检查。输出目录必须是新目录。
+当前内置示例可离线重跑导出和检查，输出目录必须是新目录：
 
 ```sh
-PYTHONPATH=src .venv/bin/python examples/tools/verify_whale_sample.py \
-  --sample examples/desktop --output /tmp/h3-whale-verify
+PYTHONPATH=src .venv/bin/python examples/tools/verify_samples.py --output /tmp/h3-samples-verify
 ```
-
-保留原始 Studio 批次工作目录时，可用 `examples/tools/build_whale_sample.py --help` 从选定帧重新组装示例。发行样例只包含入选前景、母版、必要引导及轻量预览，不包含模型、未选 H3 原帧或临时运行数据。

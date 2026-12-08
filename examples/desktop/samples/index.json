@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "samples": [
+    {
+      "id": "acheng-v1",
+      "preset": "acheng",
+      "name": {
+        "en": "A-Cheng",
+        "zh-CN": "阿澄"
+      },
+      "summary": {
+        "en": "Walk · Run · Welcome wave · Breathing idle",
+        "zh-CN": "行走 · 跑步 · 南向招手 · 呼吸待机"
+      },
+      "zip": "acheng-v1.zip",
+      "sha256": "42f5309383010c1146d8031fef967ed07600977da406bedebc69c4a959837cbf",
+      "size": 19920201,
+      "preview": {
+        "path": "acheng-v1.webp",
+        "sha256": "ff438db54eb956f6d8e06699be35e244585625ccf623d9590c08d870273f652f"
+      }
+    },
+    {
+      "id": "deepseek-v1",
+      "preset": "deepseek",
+      "name": {
+        "en": "DeepSeek Whale Girl",
+        "zh-CN": "DeepSeek 大肥鱼"
+      },
+      "summary": {
+        "en": "Walk · Run · Eat white rice · Steel basin · Tail idle",
+        "zh-CN": "行走 · 跑步 · 吃白饭 · 戴不锈钢脸盆 · 摆尾待机"
+      },
+      "zip": "deepseek-v1.zip",
+      "sha256": "6b9f2b9a0cd19cf2275b094b546f1e05ef813c1d32a3dd3d23b7ec8033914970",
+      "size": 31723676,
+      "preview": {
+        "path": "deepseek-v1.webp",
+        "sha256": "40ffdc99b591af477dbabd1c7b017b92ba407d7f00cfe909262335222052fa37"
+      }
+    },
+    {
+      "id": "moon-v1",
+      "preset": "moon",
+      "name": {
+        "en": "Moon Charm Girl",
+        "zh-CN": "月饰少女"
+      },
+      "summary": {
+        "en": "Walk · Run · Breathing idle",
+        "zh-CN": "行走 · 跑步 · 呼吸待机"
+      },
+      "zip": "moon-v1.zip",
+      "sha256": "2522dbf288ae7bf3c50514fd70f487cf0349ead2fe6c6b26edb68fd058bf8c32",
+      "size": 18452098,
+      "preview": {
+        "path": "moon-v1.webp",
+        "sha256": "b973b1fd1dca886e6994d6983138b5277b95c3663b731e979e4362696b8c4cce"
+      }
+    }
+  ]
+}
