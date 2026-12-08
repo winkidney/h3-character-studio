@@ -207,28 +207,31 @@
             "W",
             "NW"
           ],
-          "seed": "41",
+          "seed": "",
           "fps": 24.0,
           "steps": 40,
-          "frames": 56,
-          "overrides": {
-            "N": {
-              "seed": "2026102912"
-            },
-            "S": {
-              "seed": "2026102901"
-            },
-            "E": {
-              "seed": "2026102903",
-              "prompt_layer": {
-                "direction_detail": "保持朝画面右方的侧面。在镜头内平稳地连续走完两个完整循环，每个循环先迈左脚、再迈右脚，步幅短而均匀。近侧带扣的靴子前迈时近侧手向后摆，换脚时近侧手向前摆。双腿在身下交会，承重脚贴地，两次循环的节奏一致。"
-              }
-            },
-            "W": {
-              "seed": "2026102904"
-            }
+          "frames": 56
+        },
+        {
+          "name": {
+            "en": "Run",
+            "zh-CN": "跑步"
           },
-          "loop": true
+          "action": "run",
+          "directions": [
+            "N",
+            "NE",
+            "E",
+            "SE",
+            "S",
+            "SW",
+            "W",
+            "NW"
+          ],
+          "seed": "",
+          "fps": 24.0,
+          "steps": 40,
+          "frames": 56
         },
         {
           "name": {
@@ -450,7 +453,31 @@
             "W",
             "NW"
           ],
-          "seed": "2110212803"
+          "seed": "",
+          "fps": 24.0,
+          "steps": 40,
+          "frames": 56
+        },
+        {
+          "name": {
+            "en": "Run",
+            "zh-CN": "跑步"
+          },
+          "action": "run",
+          "directions": [
+            "N",
+            "NE",
+            "E",
+            "SE",
+            "S",
+            "SW",
+            "W",
+            "NW"
+          ],
+          "seed": "",
+          "fps": 24.0,
+          "steps": 40,
+          "frames": 56
         },
         {
           "name": {
@@ -500,7 +527,9 @@
           "template": "wear-basin"
         }
       ],
-      "prompt_profile": "whale-girl"
+      "global_prompt": {
+        "retention_analysis": "保留参考图中的比例、原生像素色块、描边和服装配色，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾"
+      }
     },
     {
       "id": "moon",
@@ -728,24 +757,36 @@
             "W",
             "NW"
           ],
-          "seed": "41",
+          "seed": "",
+          "fps": 24.0,
+          "steps": 40,
+          "frames": 56
+        },
+        {
+          "name": {
+            "en": "Run",
+            "zh-CN": "跑步"
+          },
+          "action": "run",
+          "directions": [
+            "N",
+            "NE",
+            "E",
+            "SE",
+            "S",
+            "SW",
+            "W",
+            "NW"
+          ],
+          "seed": "",
           "fps": 24.0,
           "steps": 40,
           "frames": 56,
           "overrides": {
-            "N": {
-              "seed": "2026102912",
-              "prompt_layer": {
-                "direction_detail": "正背面，角色沿两条平行的脚印向前走。左靴始终在左髋下方，右靴在右髋下方，两只靴子之间留有可见间距。一只脚掌稳定踏地时，另一只脚跟抬起，鞋底短暂朝向镜头；随后两脚交换承重。手臂在髋侧对侧轻摆，双辫稍后跟随。"
-              }
-            },
-            "S": {
-              "prompt_layer": {
-                "direction_detail": "正面。左脚迈向镜头时，右手从腰侧摆到围裙前方，右袖口遮住一小块裙面；左手沿身体另一侧退到胯旁。随后右脚前迈，左手摆到围裙前方，右手退到胯旁。两次交替中双肩放松，双辫和袖口分开可辨。嘴唇保持首帧的闭合表情。"
-              }
+            "NE": {
+              "seed": "44"
             }
-          },
-          "loop": true
+          }
         },
         {
           "name": {

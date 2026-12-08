@@ -32,9 +32,11 @@ class WorkbenchTest(unittest.TestCase):
 
     def test_shipped_presets_have_eight_original_views_and_chinese_graphs(self):
         recipe_count = 0
+        # The approved takes froze the same text with the retired subject noun
+        # "像素鲸鱼少女"; bundled samples replay those receipts verbatim.
         specialty_prompts = {
-            "吃白饭": ("SE", "2110212806", 12, "ca10fba246e83fc24a8ebac46455a1b7bc394720160ee65e4d53b8ac5b051729"),
-            "戴不锈钢脸盆": ("SW", "2110212809", 15, "0401a4dcc1e763faf50ba1d45b0eaacb5306dc668f88fe643086b53ca3a86d90"),
+            "吃白饭": ("SE", "2110212806", 12, "fc39ca47590360b7fb51a6ff5b2e7623bc05df50de101656a1ffdd1846a14012"),
+            "戴不锈钢脸盆": ("SW", "2110212809", 15, "2d8a2c318b1d9ce36fbbc8c4f6882d19c12a9f608c8aeba9f8dd14d62153f160"),
         }
         for key in ("acheng", "deepseek", "moon"):
             with self.subTest(preset=key):
@@ -43,12 +45,12 @@ class WorkbenchTest(unittest.TestCase):
                 authored = p.get("action_nodes")
                 self.assertEqual(set(p.get("masters")), set(prompts.DIRECTION_TEXT))
                 self.assertEqual([a["common"]["action"] for a in authored],
-                                 {"deepseek": ["walk", "idle-tail", "custom", "custom"],
-                                  "acheng": ["walk", "idle-breathe", "custom"],
-                                  "moon": ["walk", "idle-breathe"]}[key])
+                                 {"deepseek": ["walk", "run", "idle-tail", "custom", "custom"],
+                                  "acheng": ["walk", "run", "idle-breathe", "custom"],
+                                  "moon": ["walk", "run", "idle-breathe"]}[key])
                 for action in authored:
                     specs = motion.compile_node(p, action)
-                    self.assertEqual(len(specs), 8 if action["common"]["action"] == "walk" else 1)
+                    self.assertEqual(len(specs), 8 if action["common"]["action"] in ("walk", "run") else 1)
                     recipe_count += len(specs)
                     if action["common"]["action"].startswith("idle"):
                         self.assertEqual(specs[0]["direction"], "SW" if key == "moon" else "S")
@@ -98,7 +100,7 @@ class WorkbenchTest(unittest.TestCase):
                     self.assertLessEqual(max(grounds) - min(grounds), 1)
                     one = motion.compile_node(p, {**action, "directions": [specs[0]["direction"]]})[0]
                     self.assertEqual(one["reference_layout"], specs[0]["reference_layout"])
-        self.assertEqual(recipe_count, 30)
+        self.assertEqual(recipe_count, 54)
         self.assertEqual({row["id"]: row["direction"] for row in self.studio.presets.action_templates()},
                          {"eat-rice": "SE", "wear-basin": "SW"})
 
@@ -118,22 +120,33 @@ class WorkbenchTest(unittest.TestCase):
                 p = self.studio.new_preset(folder, key, "zh-CN", basic=True)
                 assets = self.studio.presets.verify(key)
                 nodes = p.get("action_nodes")
-                self.assertEqual([n["common"]["action"] for n in nodes], ["walk", "idle-breathe"])
+                self.assertEqual([n["common"]["action"] for n in nodes], ["walk", "run", "idle-breathe"])
                 self.assertEqual(nodes[0]["directions"], list(prompts.DIRECTION_TEXT))
-                self.assertEqual(nodes[1]["directions"], ["S"])
-                self.assertEqual(p.get("global_prompt"), {})
+                self.assertEqual(nodes[1]["directions"], list(prompts.DIRECTION_TEXT))
+                self.assertEqual(nodes[2]["directions"], ["S"])
+                looks = self.studio.presets.entry(key)["global_prompt"]["retention_analysis"]
+                self.assertEqual(p.get("global_prompt"), {"retention_analysis": looks})
                 for node in nodes:
-                    self.assertEqual(set(node["overrides"]), {"N"} if node["common"]["action"] == "walk" else set())
+                    self.assertEqual(node["overrides"], {})
                     for spec in motion.compile_node(p, node):
                         direction = spec["direction"]
                         self.assertEqual(spec["generation_reference"]["sha256"], assets[direction][1]["sha256"])
                         self.assertEqual(spec["identity_reference"]["sha256"], assets["design"][1]["sha256"])
-                        text = spec["final_prompt"].replace(spec["background"].upper(), "<background>")
+                        self.assertIn(looks, spec["final_prompt"])
+                        text = spec["final_prompt"].replace(spec["background"].upper(), "<background>").replace(looks, "<looks>")
                         if spec["action"] == "walk":
-                            self.assertIn("两脚以短小均匀的步幅交替", text)
+                            self.assertIn("两脚以很小的步幅交替", text)
                         clip = (spec["action"], direction)
                         self.assertEqual(text, baseline.setdefault(clip, text))
-        self.assertEqual(len(baseline), 9)
+                        # Walk and run leave the card seed empty and use each direction's recommended seed.
+                        self.assertEqual(spec["seed"], prompts.default_seed(spec["action"], direction))
+                walk = nodes[0]
+                with patch.dict(prompts.RECOMMENDED_SEEDS["walk"], {"N": 42}):
+                    seeds = lambda node: {s["direction"]: s["seed"] for s in motion.compile_node(p, node)}  # noqa: E731
+                    self.assertEqual(seeds(walk)["N"], "42")
+                    self.assertEqual(seeds({**walk, "common": {**walk["common"], "seed": "7"}})["N"], "7")
+                    self.assertEqual(seeds({**walk, "overrides": {"N": {"seed": "9"}}})["N"], "9")
+        self.assertEqual(len(baseline), 17)
 
     def test_running_direction_override_survives_recipe_recovery(self):
         folder = self.temp / "runner"
@@ -147,7 +160,7 @@ class WorkbenchTest(unittest.TestCase):
         takes = motion.compile_node(p, motion.node(p, node, editing=True))
         self.assertEqual(len(takes), 8)
         for take in takes:
-            self.assertIn("两脚短暂腾空", take["final_prompt"])
+            self.assertIn("两脚短暂同时离地", take["final_prompt"])
             north = take["direction"] == "N"
             self.assertEqual(detail in take["final_prompt"], north)
             recipe = motion.from_take(p, take)
@@ -229,7 +242,8 @@ class WorkbenchTest(unittest.TestCase):
     def test_layered_preview_is_read_only_and_freezes_exact_h3_formats(self):
         p = self.create("deepseek")
         p.set("paused", True)
-        walk, idle, *_ = p.get("action_nodes")
+        actions = {a["common"]["action"]: a for a in p.get("action_nodes")}
+        walk, idle = actions["walk"], actions["idle-tail"]
         global_layer = {"subject_definitions": "银扣始终留在衣领。", "retention_analysis": "保留蓝白配色",
                         "summary": "实验摘要", "overall_soundscape": "鞋声很轻。"}
         walk["directions"] = ["N", "S"]
@@ -253,7 +267,7 @@ class WorkbenchTest(unittest.TestCase):
         self.assertIn("短步换重，保留本动作的节奏。\n\n远侧手不越出肩部。", n["prompt"])
         self.assertNotIn("direction_detail:", n["prompt"])
         self.assertNotIn("远侧手不越出肩部", s["prompt"])
-        self.assertIn(prompts.walk_direction_detail("S", whale=True), s["prompt"])
+        self.assertIn(prompts.walk_direction_detail("S"), s["prompt"])
         self.assertIn("实验摘要", s["prompt"])
         self.assertNotIn("北向摘要", idle_s["prompt"])
         self.assertNotIn("短步换重", idle_s["prompt"])
@@ -286,6 +300,29 @@ class WorkbenchTest(unittest.TestCase):
         self.assertEqual(p.get("global_prompt"), global_layer)
         with self.assertRaisesRegex(ValueError, "one reference direction"):
             motion.node(p, {**idle, "directions": ["N", "S"]}, editing=True)
+
+    def test_old_project_wide_parts_move_onto_cards_without_changing_prompts(self):
+        p = self.create("acheng")
+        p.set("paused", True)
+        nodes = p.get("action_nodes")
+        walk = next(n for n in nodes if n["common"]["action"] == "walk")
+        walk["prompt_layer"] = {"summary": "卡片自己的摘要"}
+        older = {"retention_analysis": "保留蓝色外套", "summary": "旧的全局摘要", "overall_soundscape": "鞋声很轻。"}
+        p.save_workspace({"global_prompt": older, "action_nodes": nodes})
+
+        def prompts_now():
+            layer = p.get("global_prompt")
+            return {(n["id"], d): motion.preview_node(p, n, d, layer).get("prompt")
+                    for n in p.get("action_nodes") for d in n["directions"]}
+
+        before = prompts_now()
+        self.studio.initialize_actions(p, "zh-CN")
+        self.assertEqual(p.get("global_prompt"), {"retention_analysis": "保留蓝色外套"})
+        lifted = {n["id"]: n["prompt_layer"] for n in p.get("action_nodes")}
+        self.assertEqual(lifted[walk["id"]], {"summary": "卡片自己的摘要", "overall_soundscape": "鞋声很轻。"})
+        self.assertTrue(all(layer.get("overall_soundscape") == "鞋声很轻。" for layer in lifted.values()))
+        self.assertEqual(prompts_now(), before)
+        self.assertIsNone(motion.lift_character_parts(p.get("global_prompt"), p.get("action_nodes")))
 
     def test_migration_keeps_old_action_ids_choices_and_frozen_verbatim(self):
         p = self.create("acheng")

@@ -53,7 +53,7 @@
         "5",
         0
       ],
-      "prompt": "How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot 1) aligns with the 2.33-second mark of the target video.\n\nintegrated_multimodal_description: [Shot 1] 从 Picture 1 的角色和姿势开始。保留同一只红铜色狐狸 Penny、奶油色口鼻和尾尖、蓝绿色外套与围巾、棕色长裤、手套和靴子、角色自身右髋的挎包和黄铜钥匙。固定略俯的全身正交镜头，角色始终朝画面左下方，保留正面偏左四分之三视角。方形背景从头到尾是均匀的 #FF00FF 纯洋红，服饰和轮廓的像素色块清晰稳定。\n\n前脚轻触地面承重，后脚低抬经过，再交换支撑脚。两臂与对侧腿在身侧小幅前后交替，腰胯随着落脚轻微起伏。尾巴与挎包稍晚一点跟随，整体位置和尺寸稳定。末步自然接回 Picture 2 的姿势。\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A",
+      "prompt": "",
       "width": 768,
       "height": 768,
       "length": 56,

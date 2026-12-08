@@ -3,6 +3,9 @@ import re
 
 
 NATIVE_FPS = 24
+# Bump when the built-in motion text changes so frozen takes record which
+# defaults they were written with.
+PROMPT_VERSION = 2
 DIRECTION_TEXT = {
     "N": "正背面，角色背对镜头，朝画面上方",
     "NE": "后方四分之三视角，角色朝画面右上方",
@@ -23,8 +26,8 @@ ACTION_LABELS = {
     "custom": "Custom motion",
 }
 ACTION_TEXT = {
-    "walk": "原地交替迈短步，节奏均匀",
-    "run": "保持朝向，双脚交替蹬地，在原位连续轻跑",
+    "walk": "原地放松地走平缓的小步",
+    "run": "保持朝向，在原地连续轻跑",
     "idle-breathe": "站定轻轻呼吸",
     "idle-look": "站定，留意身旁动静后复位",
     "idle-tail": "保持站姿，尾鳍在身后小幅摆动",
@@ -62,38 +65,72 @@ def keyframe_prompt(shot, *, frames, anchor_end, sound="N/A", music="N/A"):
             f"overall_soundscape:\n{sound}\n\nnon_diegetic_music:\n{music}")
 
 
-def walk_direction_detail(direction, *, whale=False):
-    detail = {
-        "N": "正背面，向前摆的手远离镜头，向后摆的手在髋侧略露。",
-        "S": "正面，向前摆的手靠近镜头，向后摆的手自然退到身侧。",
-        "E": "侧面可见两条腿前后错开，近侧手臂与近侧腿做相反方向的摆动。",
-        "W": "侧面可见两条腿前后错开，近侧手臂与近侧腿做相反方向的摆动。",
-    }.get(direction, "双手沿参考图所示的斜向前后摆动，依原来透视关系在身侧自然显露。")
-    if whale:
-        detail += ("鲸尾留在原图所在的一侧，尾根随髋部轻动，尾鳍稍后跟随，与脚踝保持间隙。"
-                   "长发和裙摆以小幅度跟着步态回落。")
-    return detail
+# Generic walk and run text describes only the motion and what each view
+# shows. Looks belong to the character layer (retention_analysis), so the same
+# defaults work for every character. Diagonals name the held three-quarter
+# view because H3 otherwise drifts towards a side profile.
+_DIAGONAL = {
+    "back": "后背始终大半朝向镜头，两肩保持参考图的斜向宽度，不收窄成侧面；远侧手脚大半被身体遮住。",
+    "front": "胸前始终大半朝向镜头，两肩保持参考图的斜向宽度，不收窄成侧面；远侧手脚大半被身体遮住。",
+}
+_SIDE = "正侧面，胸口不转向镜头，"
+_FEET_APART = "左脚始终在左髋下方、右脚在右髋下方，两脚不交叉。"
+WALK_DIRECTION_DETAIL = {
+    "N": "正背面，" + _FEET_APART + "向前摆的手远离镜头，向后摆的手在髋侧略露。",
+    "S": "正面，" + _FEET_APART + "向前摆的手靠近镜头，向后摆的手退到身侧。",
+    "E": _SIDE + "两腿在身下前后交会，近侧手臂与近侧腿反向摆动。",
+    "W": _SIDE + "两腿在身下前后交会，近侧手臂与近侧腿反向摆动。",
+    "NE": _DIAGONAL["back"], "NW": _DIAGONAL["back"],
+    "SE": _DIAGONAL["front"], "SW": _DIAGONAL["front"],
+}
+def _run_back(heading: str) -> str:
+    return f"四分之三背面朝画面{heading}跑，后背和两肩保持参考图的斜向宽度；脚跟朝镜头踢起，两腿在画面中上下交替，不横向跨步。"
+
+
+RUN_DIRECTION_DETAIL = {
+    "N": "正背面，" + _FEET_APART + "脚跟向后收起时露出脚底。",
+    "S": "正面，" + _FEET_APART + "前提的膝盖和对侧前摆的手靠近镜头。",
+    "E": _SIDE + "前腿向前送出，后脚跟折向身后，两腿轮廓前后交替。",
+    "W": _SIDE + "前腿向前送出，后脚跟折向身后，两腿轮廓前后交替。",
+    # Running strides pull the back diagonals into a side profile for every
+    # seed tried; naming the screen-space heading and keeping the legs moving
+    # up and down in the frame holds the three-quarter back view.
+    "NE": _run_back("右上方"), "NW": _run_back("左上方"),
+    "SE": _DIAGONAL["front"], "SW": _DIAGONAL["front"],
+}
+WALK_BODY = ("身体中线和头顶留在参考站姿的位置，不左右平移、不上下弹跳，双肩放松水平。两脚以很小的步幅交替，"
+             "前后两脚相距不超过一只脚长：前脚脚跟轻触地面后放平承重，后脚脚跟提起，脚尖离地后贴近地面从支撑脚旁经过。"
+             "手臂与对侧腿反向，在髋旁小幅前后摆动。")
+RUN_BODY = ("身体中线留在参考站姿的位置，不左右平移，上身略向前倾。两脚交替蹬地，膝盖向前提起，两脚短暂同时离地，"
+            "落地脚回到髋下并屈膝缓冲。手肘弯曲，与对侧腿反向在身侧前后摆动。头顶随落地轻沉、随蹬地升起。")
+
+
+def walk_direction_detail(direction):
+    return WALK_DIRECTION_DETAIL[direction]
+
+# H3 follows the reference frames and the noise more than small wording
+# changes, so each generic direction also has a recommended seed. They were
+# screened on all three bundled characters (docs/experiments/
+# 2026-12-07-generic-motion-prompts-v2.md). A card's own seed overrides them.
+RECOMMENDED_SEEDS = {
+    "walk": {"N": 44, "NE": 44, "E": 42, "SE": 43, "S": 42, "SW": 43, "W": 41, "NW": 44},
+    "run": {"N": 44, "NE": 43, "E": 42, "SE": 44, "S": 43, "SW": 44, "W": 41, "NW": 44},
+}
+
+
+def default_seed(action, direction):
+    return str(RECOMMENDED_SEEDS.get(action, {}).get(direction, 41))
 
 
 def run_direction_detail(direction):
-    if direction == "N":
-        return "背向跑动，后摆的手在同侧髋旁靠近镜头，脚跟向后收起时露出鞋底，下一拍左右互换。"
-    if direction == "S":
-        return "面向镜头，前送的膝盖与对侧前摆的手靠近镜头，后摆的肘退到身侧，双脚交替落回身体下方。"
-    return "沿参考图朝向跑动，抬起的大腿向前送，后脚跟折向身后，两条腿的轮廓随换步交替显露。"
+    return RUN_DIRECTION_DETAIL[direction]
 
 
-def action_description(action, direction, *, whale=False, include_detail=True):
+def action_description(action, direction, *, include_detail=True):
     if action == "walk":
-        body = ("前脚落地承重，后脚蹬离地面，低抬并贴近地面向前经过，再交换支撑脚。"
-                "髋部在落脚换重时略降，在摆动脚经过支撑脚旁时略升。"
-                "手臂由肩部带动，在腰线以下小幅前后摆动。右脚前迈时左手向前，下一步左右交换。")
-        return body + (walk_direction_detail(direction, whale=whale) if include_detail else "")
+        return WALK_BODY + (walk_direction_detail(direction) if include_detail else "")
     if action == "run":
-        body = ("上身略向前倾。左脚在髋下落地，膝盖弯曲承重，再蹬地伸展；"
-                "右膝向前提起，两脚短暂腾空，随后右脚落地承重，左右交换。"
-                "左腿前送时右肘向前，双手沿身体两侧交替经过腰际。重心随落地稍降，随蹬地升起，连续跑完左右两步。")
-        return body + (run_direction_detail(direction) if include_detail else "")
+        return RUN_BODY + (run_direction_detail(direction) if include_detail else "")
     if action == "idle-breathe":
         body = "双脚踏实，脚跟保持原位。膝盖放松，重心在双脚之间微移，躯干、肩和头随呼吸整体轻轻起伏，衣摆滞后一拍回落。"
         return body if direction in ("N", "NE", "NW") else body + "面部沿用参考图表情，在呼气时自然眨一次眼。"
@@ -113,7 +150,7 @@ def action_description(action, direction, *, whale=False, include_detail=True):
     raise ValueError("Unknown H3 motion")
 
 
-def motion_parts(action, direction, *, layers=(), whale=False, default_direction_detail=True):
+def motion_parts(action, direction, *, layers=(), default_direction_detail=True):
     """Resolve editable slots independently. Reference and shot facts are not slots."""
     supplied, origins = {}, {}
     for scope, layer in layers:
@@ -123,37 +160,33 @@ def motion_parts(action, direction, *, layers=(), whale=False, default_direction
     body = supplied.get("detailed_description", "")
     summary = body.splitlines()[0].split("。", 1)[0][:72].rstrip("，。；") if body else ACTION_TEXT[action]
     keep = "保留参考图中的比例、原生像素色块、描边和服装配色"
-    if whale:
-        keep += "，保持蓝色长发、原图可见的头饰和服饰，以及同一条与身体相连的鲸尾"
-        if direction == "S" and action in ("walk", "idle-tail"):
-            keep += "，唇线始终轻闭"
     defaults = dict(subject_definitions="", summary=summary, retention_analysis=keep,
-                    detailed_description=action_description(action, direction, whale=whale, include_detail=False),
+                    detailed_description=action_description(action, direction, include_detail=False),
                     overall_soundscape="N/A", non_diegetic_music="N/A")
     if body and "summary" not in supplied:
         origins["summary"] = origins["detailed_description"]
     if action == "walk":
-        defaults[DIRECTION_DETAIL] = walk_direction_detail(direction, whale=whale) if default_direction_detail else ""
+        defaults[DIRECTION_DETAIL] = walk_direction_detail(direction) if default_direction_detail else ""
     elif action == "run":
         defaults[DIRECTION_DETAIL] = run_direction_detail(direction) if default_direction_detail else ""
     return {key: {"text": supplied.get(key, value), "source": origins.get(key, "default")}
             for key, value in defaults.items()}
 
 
-def motion_prompt(action, direction, background, *, frames, anchor_end, with_identity, notes="", whale=False, parts=None):
+def motion_prompt(action, direction, background, *, frames, anchor_end, with_identity, notes="", parts=None):
     """Write a new take from the actual reference roles, not from archived text."""
     structured = parts is not None
     if parts is None:
         # Historical notes replaced the entire motion, including stock
         # directions. New structured bodies and direction details are orthogonal.
-        parts = motion_parts(action, direction, layers=(("action", {"detailed_description": notes}),), whale=whale,
+        parts = motion_parts(action, direction, layers=(("action", {"detailed_description": notes}),),
                              default_direction_detail=not notes.strip())
     value = {key: literal_body(field["text"]) if structured else field["text"] for key, field in parts.items()}
     motion, detail = value["detailed_description"], value.get(DIRECTION_DETAIL, "")
     authored_motion = parts["detailed_description"]["source"] != "default"
     motion += ("\n\n" if detail and (authored_motion or parts[DIRECTION_DETAIL]["source"] != "default") else "") + detail
     summary = value["summary"].rstrip("。")
-    character = "像素鲸鱼少女" if whale else "像素角色"
+    character = "像素角色"
     keep = value["retention_analysis"].rstrip("。")
     subject = value["subject_definitions"]
     sound, music = value["overall_soundscape"], value["non_diegetic_music"]
