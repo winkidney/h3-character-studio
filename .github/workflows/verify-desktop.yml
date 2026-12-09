@@ -1,8 +1,6 @@
 name: Windows desktop release verification
 
 on:
-  push:
-    branches: [verify/desktop-refresh]
   workflow_dispatch:
 
 permissions:
