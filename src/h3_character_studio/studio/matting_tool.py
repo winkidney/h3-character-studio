@@ -5,19 +5,28 @@ Studio keeps verified copies under ``<home>/tools/matting/<version>/`` and opens
 newest one whose protocol it speaks. Copies come from the website, the copy shipped
 with the app, or an offline bundle's ``matting/`` folder.
 """
+from concurrent.futures import Future
 import hashlib
 import io
 import json
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import stat
 import tempfile
+import threading
 import time
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 
 from .messages import Notice
+
+try:
+    from lzma import LZMAError
+except ImportError:
+    LZMAError = RuntimeError  # zipfile reports an unavailable codec as RuntimeError.
 
 MANIFEST_URL = "https://slassgear.com/apps/matting/studio-manifest.json"
 SCHEMA = "h3studio.matting-tool"
@@ -32,7 +41,7 @@ ZIP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.zip$")
 
 
 def version_key(version):
-    match = VERSION.match(version or "")
+    match = VERSION.fullmatch(version) if isinstance(version, str) else None
     if not match:
         raise ValueError(f"Invalid tool version: {version!r}")
     return tuple(int(part) for part in match.groups())
@@ -40,17 +49,17 @@ def version_key(version):
 
 def validate(manifest):
     """Return the manifest if Studio can use it; raise Notice otherwise."""
-    try:
-        ok = (isinstance(manifest, dict) and manifest.get("schema") == SCHEMA and manifest.get("schema_version") == 1
-              and isinstance(manifest.get("name"), str) and 0 < len(manifest["name"]) <= 80
-              and ZIP_NAME.match(str(manifest.get("zip", ""))) and type(manifest.get("size")) is int
-              and 0 < manifest["size"] <= MAX_ZIP and re.fullmatch(r"[0-9a-f]{64}", str(manifest.get("sha256", "")))
-              and manifest.get("entry", "index.html") == "index.html")
-        version_key(manifest.get("version"))
-    except ValueError:
-        ok = False
-    if not ok:
+    if not (isinstance(manifest, dict) and manifest.get("schema") == SCHEMA and manifest.get("schema_version") == 1
+            and isinstance(manifest.get("name"), str) and 0 < len(manifest["name"]) <= 80
+            and isinstance(manifest.get("zip"), str) and ZIP_NAME.fullmatch(manifest["zip"])
+            and type(manifest.get("size")) is int and 0 < manifest["size"] <= MAX_ZIP
+            and re.fullmatch(r"[0-9a-f]{64}", str(manifest.get("sha256", "")))
+            and manifest.get("entry", "index.html") == "index.html"):
         raise Notice("matting.badManifest", "The matting workshop manifest is not valid")
+    try:
+        version_key(manifest.get("version"))
+    except ValueError as error:
+        raise Notice("matting.badManifest", str(error)) from error
     if manifest.get("protocol") != PROTOCOL:
         raise Notice("matting.protocol", f"This workshop speaks {manifest.get('protocol')}; update Studio to use it",
                      {"protocol": str(manifest.get("protocol"))[:40]})
@@ -75,12 +84,22 @@ def unpack(data, target):
         raise Notice("matting.badManifest", "The workshop package has no index.html")
 
 
+def read_local(path, limit):
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise Notice("matting.badManifest", f"The workshop entry {path.name} is not a regular file")
+    with path.open("rb") as stream:
+        return stream.read(limit + 1)
+
+
 class MattingTool:
     def __init__(self, home, bundled=None, *, url=MANIFEST_URL, opener=urllib.request.urlopen):
         self.root = Path(home) / "tools" / "matting"
         self.bundled = Path(bundled) if bundled else None
         self.url, self.opener = url, opener
         self.checked = None
+        self._update_lock = threading.Lock()
+        self._checking = None
+        self._install_lock = threading.Lock()
 
     def installed(self):
         rows = []
@@ -108,9 +127,11 @@ class MattingTool:
 
     def status(self):
         tool = self.current()
-        info = dict(version=tool and tool["version"], origin=tool and tool.get("origin"), url=self.url)
-        if self.checked:
-            info.update(checked_at=self.checked["at"], latest=self.checked.get("latest"), error=self.checked.get("error"))
+        checked = self.checked
+        info = dict(version=tool and tool["version"], origin=tool and tool.get("origin"), url=self.url,
+                    checking=self._checking is not None)
+        if checked:
+            info.update(checked_at=checked["at"], latest=checked.get("latest"), error=checked.get("error"))
         return info
 
     def install(self, manifest, data, origin):
@@ -123,25 +144,44 @@ class MattingTool:
         self.root.mkdir(parents=True, exist_ok=True)
         staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=self.root))
         try:
-            unpack(data, staging)
+            try:
+                unpack(data, staging)
+            except (zipfile.BadZipFile, EOFError, RuntimeError, zlib.error, LZMAError) as error:
+                raise Notice("matting.badManifest", f"Could not read the matting workshop archive: {error}") from error
             # tool.json last: a folder without it is never treated as installed.
             (staging / "tool.json").write_text(json.dumps(dict(manifest, origin=origin, installed_at=int(time.time())),
                                                           indent=2, ensure_ascii=False), encoding="utf-8")
-            if target.exists():
-                shutil.rmtree(target)
-            staging.rename(target)
+            with self._install_lock:
+                # Another source may have installed the same version while this one was staged.
+                if not (target / "tool.json").is_file():
+                    if target.exists():
+                        shutil.rmtree(target)
+                    staging.rename(target)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
         return target
 
-    def install_from(self, folder, origin="bundle"):
+    def install_from(self, folder, origin="bundle", *, optional=False):
         """Install from a folder holding studio-manifest.json and its ZIP (app resources or offline bundle)."""
         folder = Path(folder)
-        manifest = validate(json.loads((folder / "studio-manifest.json").read_text(encoding="utf-8")))
-        current = self.installed()
-        if current and version_key(current[0]["version"]) >= version_key(manifest["version"]):
-            return Path(current[0]["path"])
-        return self.install(manifest, (folder / manifest["zip"]).read_bytes(), origin)
+        try:
+            try:
+                data = read_local(folder / "studio-manifest.json", MAX_MANIFEST)
+            except (FileNotFoundError, NotADirectoryError):
+                if optional:
+                    return None
+                raise
+            if len(data) > MAX_MANIFEST:
+                raise Notice("matting.badManifest", "The matting workshop manifest is too large")
+            manifest = validate(json.loads(data))
+            current = self.installed()
+            if current and version_key(current[0]["version"]) >= version_key(manifest["version"]):
+                return Path(current[0]["path"])
+            return self.install(manifest, read_local(folder / manifest["zip"], manifest["size"]), origin)
+        except Notice:
+            raise
+        except (OSError, ValueError) as error:
+            raise Notice("matting.badManifest", f"Could not install the local matting workshop: {error}") from error
 
     def read(self, url, limit):
         parsed = urllib.parse.urlsplit(url)
@@ -157,8 +197,32 @@ class MattingTool:
 
     def update(self, *, max_age=None):
         """Fetch the website manifest and install a newer workshop. Returns status()."""
-        if max_age is not None and self.checked and time.time() - self.checked["at"] < max_age:
+        with self._update_lock:
+            checking = self._checking
+            recent = max_age is not None and self.checked and time.time() - self.checked["at"] < max_age
+            start = checking is None and not recent
+            if start:
+                self._checking = checking = Future()
+        if not start:
+            if checking is not None:
+                checking.result()
             return self.status()
+        failure = None
+        try:
+            self._check_website()
+        except BaseException as error:
+            failure = error
+            raise
+        finally:
+            with self._update_lock:
+                self._checking = None
+                if failure is None:
+                    checking.set_result(None)
+                else:
+                    checking.set_exception(failure)
+        return self.status()
+
+    def _check_website(self):
         try:
             manifest = validate(json.loads(self.read(self.url, MAX_MANIFEST)))
             current = self.current()
@@ -171,4 +235,3 @@ class MattingTool:
         except (OSError, ValueError) as error:
             self.checked = dict(at=time.time(), error="matting.offline")
             raise Notice("matting.offline", f"Could not reach the workshop update site: {error}") from error
-        return self.status()

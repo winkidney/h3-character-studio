@@ -12,7 +12,7 @@ import {TaskCounter} from './queue';
 import {H3Status, Settings} from './settings';
 import {Workbench} from './workbench';
 import {StartCards} from './onboarding';
-import {presetAsset, type Invoke, type MotionSubmission, type State, type Workspace} from './types';
+import {presetAsset, type Invoke, type MotionSubmission, type SetupNotice, type State, type Workspace} from './types';
 import './studio.css';
 
 function useDark(preference:Preferences['theme']) {
@@ -44,13 +44,15 @@ function Desktop({initial}:{initial:Preferences}) {
     preferenceError={preferenceError} dismissPreferenceError={()=>setPreferenceError(false)} dark={dark}/></Language>;
 }
 
+type Feedback = SetupNotice & {scope?:'setup'|'matting';reveal?:string};
+
 function App({preferences,updatePreferences,preferenceError,dismissPreferenceError,dark}:{
   preferences:Preferences;updatePreferences:(change:Partial<Preferences>)=>void;
   preferenceError:boolean;dismissPreferenceError:()=>void;dark:boolean;
 }) {
   const {t,locale}=useI18n();
   const [state,setState]=useState<State>();
-  const [notice,setNotice]=useState<{error:boolean;issue:Issue;reveal?:string}>();
+  const [notice,setNotice]=useState<Feedback>();
   const [busy,setBusy]=useState(false);
   const [closing,setClosing]=useState(false);
   const [edits,setEdits]=useState<{key:string;value:Workspace}>();
@@ -58,7 +60,8 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   const [template,setTemplate]=useState<'recommended'|'basic'|'original'>('recommended');
   const [projectDialog,setProjectDialog]=useState<'new'|'open'>();
   const [settingsSection,setSettingsSection]=useState<'appearance'|'h3'>();
-  const [setupNotice,setSetupNotice]=useState<{error:boolean;issue:Issue}>();
+  const [pendingBackground,setPendingBackground]=useState({setup:false,matting:false});
+  const activeBackground=useRef(pendingBackground);
   const currentCommand=useRef(false);
   const epoch=useRef(0);
   useEffect(()=>window.studio.onClosing(()=>setClosing(true)),[]);
@@ -119,27 +122,42 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   // Setup can run for hours. It must not hold the command lock, or state polling (progress) and Cancel stop working.
   const background:Invoke=async(method,params={})=>{
     if(closing)return;
-    setNotice(undefined);
-    setSetupNotice(undefined);
-    // Shown both in the banner (if Settings was closed meanwhile) and inside the modal Settings dialog.
-    const report=(value:{error:boolean;issue:Issue})=>{setSetupNotice(value);setNotice(value);};
+    const preparesH3=method==='bundle.install'||method==='h3.prepare'||method==='pack.install';
+    const pendingKind=preparesH3?'setup':method==='matting.update'?'matting':undefined;
+    if(pendingKind&&activeBackground.current[pendingKind])return;
+    const markPending=(active:boolean)=>{
+      if(!pendingKind)return;
+      activeBackground.current={...activeBackground.current,[pendingKind]:active};
+      setPendingBackground(activeBackground.current);
+    };
+    markPending(true);
+    const scope=pendingKind??(method==='bundle.inspect'||method==='setup.sources'?'setup':undefined);
+    setNotice(previous=>previous?.scope===scope?undefined:previous);
+    // Settings and the page banner share the same feedback, including dismissal.
+    const report=(feedback:SetupNotice)=>setNotice({...feedback,scope});
     try {
       const response=await window.studio.call<unknown>(method,{locale,...params});
       if(!response.ok){
         if(response.issue.key!=='exit.wait')report({error:response.issue.key!=='setup.cancelled',issue:response.issue});
         return;
       }
-      if(method==='bundle.install'||method==='h3.prepare'||method==='pack.install')
-        report({error:false,issue:{key:'setup.done'}});
       const value=response.result;
+      if(preparesH3){
+        const warning=method==='bundle.install'?(value as {warning?:Issue}|null)?.warning:undefined;
+        report({error:false,issue:{key:method==='bundle.install'?'bundle.imported':'setup.resourcesPrepared'},warning});
+      }
       if(method==='sprites.export'&&value&&typeof value==='object'){
         const {folder,zip}=value as {folder:string;zip:string|null};
         setNotice({error:false,issue:{key:'shell.saved',values:{path:zip??folder}},reveal:zip??folder});
       }
-      if(value&&typeof value==='object'&&'presets' in value)setState(value as State);
-      else void refresh();
       return value??true;
     } catch(error){report({error:true,issue:{key:'error.operation',detail:String(error)}});}
+    finally{
+      // A background reply can contain a snapshot taken before the latest poll.
+      // Only a fresh state read may update the renderer after these commands.
+      if(method!=='bundle.inspect')await refresh();
+      markPending(false);
+    }
   };
 
   const save=async()=>{
@@ -175,7 +193,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   };
   const toggleTasks=()=>setTasks(value=>!value);
   const openH3Settings=()=>setSettingsSection('h3');
-  const alert=preferenceError?{error:true,issue:{key:'error.preferences'}}:notice;
+  const alert:Feedback|undefined=preferenceError?{error:true,issue:{key:'error.preferences'}}:notice;
   const presets=<><label className="project-template">{t('welcome.motionTemplate')}
     <NativeSelect aria-label={t('welcome.motionTemplate')} value={template} onChange={e=>setTemplate(e.target.value as typeof template)}>
       <option value="recommended">{t('welcome.recommendedMotions')}</option>
@@ -208,16 +226,21 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
         <Button variant="ghost" size="sm" onClick={()=>state?.recent.length?setProjectDialog('open'):void pickProject('open')}><FolderOpenIcon/>{t('shell.open')}</Button>
         {project&&<Button variant="outline" size="sm" disabled={!draft||busy} onClick={()=>void save()} title="Ctrl+S"><SaveIcon/>{t('edit.save')}</Button>}
         {project&&<TaskCounter project={project} open={tasks} toggle={toggleTasks}/>}
-        <H3Status state={state} onOpen={openH3Settings}/>
-        <Settings preferences={preferences} setPreferences={updatePreferences} state={state} run={run} background={background} setupNotice={setupNotice}
+        <H3Status state={state} setupPending={pendingBackground.setup} onOpen={openH3Settings}/>
+        <Settings preferences={preferences} setPreferences={updatePreferences} state={state} run={run} background={background}
+          setupNotice={notice?.scope==='setup'?notice:undefined} mattingIssue={notice?.scope==='matting'?notice.issue:undefined}
+          setupPending={pendingBackground.setup} mattingPending={pendingBackground.matting}
           section={settingsSection} onOpenChange={open=>setSettingsSection(open?'appearance':undefined)}
           trigger={<Button variant="outline" size="sm"><Settings2Icon/>{t('shell.settings')}</Button>}/>
       </nav>
     </header>
     {alert&&<Alert className="banner" variant={alert.error?'destructive':'default'} role={alert.error?'alert':'status'}>
       <AlertTitle>{translate(t,alert.issue)}</AlertTitle>
-      {'detail' in alert.issue&&alert.issue.detail&&<AlertDescription><details className="diagnostics">
-        <summary>{t('error.details')}</summary><p>{alert.issue.detail}</p></details></AlertDescription>}
+      {(alert.warning||alert.issue.detail)&&<AlertDescription>
+        {alert.warning&&<p>{translate(t,alert.warning)}</p>}
+        {(alert.issue.detail||alert.warning?.detail)&&<details className="diagnostics">
+          <summary>{t('error.details')}</summary><p>{alert.issue.detail??alert.warning?.detail}</p></details>}
+      </AlertDescription>}
       {alert.reveal&&<Button size="sm" variant="outline" className="reveal" onClick={()=>void window.studio.reveal(alert.reveal!)}>
         <FolderOpenIcon/>{t('export.reveal')}</Button>}
       <Button size="icon-sm" variant="ghost" aria-label={t('shell.dismiss')} onClick={()=>{setNotice(undefined);dismissPreferenceError();}}><XIcon/></Button>

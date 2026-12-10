@@ -4,8 +4,8 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {RadioGroup, RadioGroupItem} from '@/components/ui/radio-group';
-import {translate, useI18n, type Issue, type Translator} from './i18n';
-import type {BundleReport, Invoke, SetupProgress, State} from './types';
+import {translate, useI18n, type Translator} from './i18n';
+import type {BundleReport, Invoke, SetupNotice, SetupProgress, State} from './types';
 
 // Pinned runtime packs are about this size; the exact parts come from the release manifest.
 const RUNTIME_BYTES = 4.06e9;
@@ -33,7 +33,7 @@ export function ProgressLine({progress,onCancel}:{progress:SetupProgress;onCance
     {(progress.steps??1)>1&&<small>{t('setup.step',{step:progress.step??1,steps:progress.steps??1})}</small>}
     <progress max={total||1} value={total?done:undefined}/>
     <span>{parts.join(' · ')}</span>
-    {onCancel&&<Button size="sm" variant="ghost" onClick={onCancel}>{t('setup.cancel')}</Button>}
+    {onCancel&&progress.cancellable!==false&&<Button size="sm" variant="ghost" onClick={onCancel}>{t('setup.cancel')}</Button>}
   </div>;
 }
 
@@ -47,14 +47,14 @@ function Checklist({rows}:{rows:Row[]}) {
 }
 
 /** One place that answers "what is missing and how do I get it", for both online and offline users. */
-export function SetupGuide({state,background,notice}:{state:State;background:Invoke;notice?:{error:boolean;issue:Issue}}) {
+export function SetupGuide({state,background,notice,pending=false}:{state:State;background:Invoke;notice?:SetupNotice;pending?:boolean}) {
   const {t}=useI18n();
   const [report,setReport]=useState<BundleReport>();
   const [mode,setMode]=useState<'copy'|'reference'>('copy');
   const h3=state.h3;
   const missing=state.models.files.filter(file=>file.status!=='found');
   const progress=state.setup_progress;
-  const busy=!!progress;
+  const busy=pending||!!progress;
   const runtimeNeeded=!state.pack.ready;
   const canDownloadRuntime=state.pack.installable;
   const downloadBytes=state.models.missing_bytes+(runtimeNeeded&&canDownloadRuntime?RUNTIME_BYTES:0);
@@ -66,15 +66,17 @@ export function SetupGuide({state,background,notice}:{state:State;background:Inv
     {label:t('setup.serviceStep'),done:h3?.phase==='ready',failed:h3?.phase==='failed',
       detail:h3?.phase==='ready'?undefined:t(`h3Setup.${h3?.phase??'checking'}`)},
   ];
+  const inspectBundle=async(path:string)=>{
+    const result=await background('bundle.inspect',{path}) as BundleReport|undefined;
+    if(result){setReport(result);setMode(result.can_reference&&result.reference_active?'reference':'copy');}
+  };
   const chooseBundle=async()=>{
     const [path]=await window.studio.choose('bundle');
-    if(!path)return;
-    const result=await background('bundle.inspect',{path}) as BundleReport|undefined;
-    if(result){setReport(result);setMode('copy');}
+    if(path)await inspectBundle(path);
   };
   const importBundle=async()=>{
     if(!report)return;
-    if(await background('bundle.install',{path:report.path,mode}))setReport(undefined);
+    if(await background('bundle.install',{path:report.path,mode,expected_target:report.target_root}))setReport(undefined);
   };
   const freeShort=state.models.free_bytes!==null&&state.models.free_bytes<state.models.missing_bytes;
   return <section className="setup-guide" aria-labelledby="setup-guide-title">
@@ -82,10 +84,12 @@ export function SetupGuide({state,background,notice}:{state:State;background:Inv
     <h3 id="setup-guide-title">{t(h3?.phase==='ready'?'setup.readyTitle':'setup.title')}</h3>
     <Checklist rows={rows}/>
     {progress&&<ProgressLine progress={progress} onCancel={()=>void window.studio.call('setup.cancel')}/>}
-    {notice&&!progress&&<div className="notice" role={notice.error?'alert':'status'}>{translate(t,notice.issue)}
-      {notice.issue.detail&&<details className="diagnostics"><summary>{t('error.details')}</summary><p>{notice.issue.detail}</p></details>}</div>}
-    {h3?.phase!=='ready'&&!report&&<div className="setup-paths">
-      <article>
+    {notice&&!busy&&<div className="notice" role={notice.error?'alert':'status'}><span>{translate(t,notice.issue)}</span>
+      {notice.warning&&<p>{translate(t,notice.warning)}</p>}
+      {(notice.issue.detail||notice.warning?.detail)&&<details className="diagnostics">
+        <summary>{t('error.details')}</summary><p>{notice.issue.detail??notice.warning?.detail}</p></details>}</div>}
+    {!report&&<div className="setup-paths">
+      {h3?.phase!=='ready'&&<article>
         <DownloadIcon aria-hidden/>
         <h4>{t('setup.onlineTitle')}</h4>
         <p>{t('setup.onlineBody',{size:formatBytes(downloadBytes)})}</p>
@@ -94,31 +98,35 @@ export function SetupGuide({state,background,notice}:{state:State;background:Inv
         {freeShort&&<p className="notice">{t('setup.noSpace')}</p>}
         <Button disabled={busy||(!canDownloadRuntime&&state.models.ready)||!state.models.selectable}
           onClick={()=>void background('h3.prepare')}>{t('setup.onlineAction')}</Button>
-      </article>
+      </article>}
       <article>
         <PackageOpenIcon aria-hidden/>
         <h4>{t('setup.bundleTitle')}</h4>
         <p>{t('setup.bundleBody')}</p>
         <Button variant="outline" disabled={busy} onClick={()=>void chooseBundle()}>{t('setup.bundleAction')}</Button>
       </article>
-      <article>
+      {h3?.phase!=='ready'&&<article>
         <FolderOpenIcon aria-hidden/>
         <h4>{t('setup.existingTitle')}</h4>
         <p>{t('setup.existingBody')}</p>
         <pre className="model-layout">{'diffusion_models/\ntext_encoders/\nvae/\ntoonout/toonout.pth'}</pre>
-      </article>
+      </article>}
     </div>}
-    {report&&<BundleReview report={report} mode={mode} setMode={setMode} busy={busy}
+    {report&&<BundleReview report={report} mode={mode} setMode={setMode} busy={busy} configurable={state.models.selectable}
+      targetRoot={state.models.root} onReview={()=>void inspectBundle(report.path)}
       onImport={()=>void importBundle()} onClose={()=>setReport(undefined)}/>}
     {h3?.phase!=='ready'&&<Sources state={state} background={background} busy={busy}/>}
   </section>;
 }
 
-function BundleReview({report,mode,setMode,busy,onImport,onClose}:{report:BundleReport;mode:'copy'|'reference';
-  setMode:(mode:'copy'|'reference')=>void;busy:boolean;onImport:()=>void;onClose:()=>void}) {
+function BundleReview({report,mode,setMode,busy,configurable,targetRoot,onReview,onImport,onClose}:{report:BundleReport;mode:'copy'|'reference';
+  setMode:(mode:'copy'|'reference')=>void;busy:boolean;configurable:boolean;targetRoot:string;onReview:()=>void;onImport:()=>void;onClose:()=>void}) {
   const {t}=useI18n();
   const runtime=report.runtime;
-  const space=report.free_bytes===null||report.free_bytes>=report.copy_bytes;
+  const space=report.free_bytes===null||report.free_bytes>=report.copy_required_bytes;
+  const hasModels=report.models.some(row=>row.included);
+  const targetChanged=mode==='copy'&&hasModels&&targetRoot!==report.target_root;
+  const blocked=mode==='reference'?(!report.can_reference||!configurable):targetChanged||!space;
   const runtimeText=!runtime.included?t('bundle.notIncluded'):runtime.installed?t('bundle.alreadyInstalled')
     :runtime.skipped?t('bundle.runtimeSkipped'):runtime.issue?translate(t,runtime.issue):formatBytes(runtime.size??0);
   return <div className="bundle-review">
@@ -129,18 +137,22 @@ function BundleReview({report,mode,setMode,busy,onImport,onClose}:{report:Bundle
         {row.issue?translate(t,row.issue):!row.included?(row.present?t('bundle.alreadyPresent'):t('bundle.notIncluded'))
           :row.present?t('bundle.alreadyPresent'):formatBytes(row.size)}</b></li>)}
     </ul>
-    {report.models.some(row=>row.included)&&<RadioGroup value={mode} onValueChange={value=>setMode(value as 'copy'|'reference')}
+    {hasModels&&<RadioGroup value={mode} disabled={busy} onValueChange={value=>setMode(value as 'copy'|'reference')}
       className="bundle-mode" aria-label={t('bundle.mode')}>
       <Label htmlFor="bundle-copy"><RadioGroupItem id="bundle-copy" value="copy"/>
-        <span><strong>{t('bundle.copy')}</strong><small>{t('bundle.copyHelp',{size:formatBytes(report.copy_bytes),
+        <span><strong>{t('bundle.copy')}</strong><small>{t('bundle.copyHelp',{size:formatBytes(report.copy_bytes),required:formatBytes(report.copy_required_bytes),
           free:report.free_bytes===null?'—':formatBytes(report.free_bytes)})}</small><code>{report.target_root}</code></span></Label>
       <Label htmlFor="bundle-reference" data-disabled={!report.can_reference}>
         <RadioGroupItem id="bundle-reference" value="reference" disabled={!report.can_reference}/>
         <span><strong>{t('bundle.reference')}</strong><small>{t(report.can_reference?'bundle.referenceHelp':'bundle.referenceIncomplete')}</small></span></Label>
     </RadioGroup>}
-    {mode==='copy'&&!space&&<p className="notice">{t('setup.noSpace')}</p>}
+    {mode==='copy'&&(targetChanged||!space)&&<div className="notice inline wrap">
+      <span>{t(targetChanged?'bundle.targetChanged':'setup.noSpace')}</span>
+      <Button size="sm" variant="outline" disabled={busy} onClick={onReview}>{t('bundle.reviewAgain')}</Button>
+    </div>}
+    {mode==='reference'&&!configurable&&!busy&&<p className="notice">{t('h3Setup.configurationBusy')}</p>}
     <div className="inline wrap">
-      <Button disabled={busy||!report.ready||(mode==='copy'&&!space)} onClick={onImport}>{t('bundle.import')}</Button>
+      <Button disabled={busy||!report.ready||blocked} onClick={onImport}>{t('bundle.import')}</Button>
       <Button variant="ghost" disabled={busy} onClick={onClose}>{t('edit.cancel')}</Button>
     </div>
   </div>;

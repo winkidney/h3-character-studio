@@ -524,7 +524,10 @@ test('processes, previews and exports a native 64 px sprite without changing the
     await jump(page,'export');
     const output=card(page,'export');
     let editor=await parameters(page,output);
-    await editor.getByRole('checkbox',{name:'64 × 64'}).check();
+    const exportAt64=editor.getByRole('checkbox',{name:'64 × 64'});
+    const uncheckedFill=await exportAt64.evaluate(element=>getComputedStyle(element).backgroundColor);
+    await exportAt64.check();
+    await expect(exportAt64).not.toHaveCSS('background-color',uncheckedFill,{timeout:1500});
     await editor.getByRole('checkbox',{name:'128 × 128'}).uncheck();
     await editor.getByRole('checkbox',{name:'256 × 256'}).uncheck();
     await closeEditor(editor);
@@ -964,6 +967,211 @@ test('offline bundle is reviewed before import and foreign weights are refused',
     await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});
   }
+});
+
+// Keep real Electron controls and styling while exercising exact setup reply order and disk states.
+async function withSetupReplies(theme, check) {
+  const root=await mkdtemp(path.join(tmpdir(),'h3-setup-replies-'));
+  const file=path.join(root,'h3-offline-test.json');
+  const profile=path.join(root,'profile');
+  let app;
+  try {
+    await preset(profile,'en',theme);
+    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    const page=await app.firstWindow();
+    await expect(page.locator('.h3-status')).toHaveAttribute('data-phase','blocked');
+    const initial=await state(page);
+    const report={path:file,name:path.basename(file),target_root:initial.models.root,free_bytes:1e9,
+      copy_bytes:32,copy_required_bytes:67108896,reference_active:false,can_reference:true,ready:true,
+      runtime:{included:false},models:[{id:'fixture-weight',size:32,included:true,present:false}]};
+    await app.evaluate(({ipcMain},{initial,report})=>{
+      const fixture=globalThis.setupReplies={state:initial,report,pending:{},calls:[]};
+      ipcMain.removeHandler('studio:read');
+      ipcMain.handle('studio:read',(_event,method,args)=>{
+        fixture.calls.push({method,args});
+        if(method==='state'||method==='bundle.inspect')
+          return {ok:true,result:method==='state'?fixture.state:fixture.report};
+        return new Promise(resolve=>(fixture.pending[method]??=[]).push(resolve));
+      });
+    },{initial,report});
+    await picks(app,[file]);
+    const header=page.locator('.h3-status');
+    await header.click();
+    const settings=page.getByRole('dialog',{name:'Settings'});
+    const guide=settings.locator('.setup-guide');
+    const choose=async()=>{
+      await guide.getByRole('button',{name:'Choose offline bundle…'}).click();
+      await expect(guide.getByRole('heading',{name:'h3-offline-test.json'})).toBeVisible();
+    };
+    const update=(section,patch)=>app.evaluate((_,{section,patch})=>{
+      Object.assign(globalThis.setupReplies[section],patch);
+    },{section,patch});
+    const calls=method=>app.evaluate((_,method)=>globalThis.setupReplies.calls.filter(call=>call.method===method),method);
+    const reply=(method,value)=>app.evaluate((_,{method,value})=>{
+      globalThis.setupReplies.pending[method].shift()(value);
+    },{method,value});
+    await check({page,header,settings,guide,initial,choose,update,calls,reply});
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+}
+
+for(const theme of ['light','dark']){
+  test(`offline bundle has immediate visual selection and reflects the applied mode · ${theme}`,async()=>{
+    await withSetupReplies(theme,async({page,guide,choose,update,calls,reply})=>{
+      await choose();
+      const copy=guide.getByRole('radio',{name:/Copy into the model folder/});
+      const reference=guide.getByRole('radio',{name:/Use in place/});
+      const unselected=await reference.evaluate(element=>getComputedStyle(element).backgroundColor);
+      await expect(copy).not.toHaveCSS('background-color',unselected,{timeout:1500});
+      await guide.getByText('Use in place',{exact:true}).click();
+      await expect(reference).toHaveAttribute('aria-checked','true');
+      await expect(reference).not.toHaveCSS('background-color',unselected);
+      await expect(copy).toHaveCSS('background-color',unselected);
+      await copy.click();
+      await page.keyboard.down('ArrowDown');
+      await expect(reference).toBeFocused();
+      await page.keyboard.up('ArrowDown');
+      await expect(reference).toHaveAttribute('aria-checked','true');
+      await guide.getByRole('button',{name:'Import',exact:true}).click();
+      await expect.poll(async()=>(await calls('bundle.install')).map(call=>call.args.mode)).toEqual(['reference']);
+
+      await update('report',{reference_active:true});
+      await reply('bundle.install',{ok:true,result:{runtime:false,models:{ready:true}}});
+      await expect(reference).toBeHidden();
+      await choose();
+      await expect(reference).toHaveAttribute('aria-checked','true');
+      await expect(reference).not.toHaveCSS('background-color',unselected);
+    });
+  });
+}
+
+test('offline import preflight distinguishes copy space from H3 configuration busy',async()=>{
+  await withSetupReplies('light',async({guide,header,initial,choose,update,calls})=>{
+    await update('report',{free_bytes:1024**2});
+    await update('state',{h3:{phase:'starting'},models:{...initial.models,selectable:false}});
+    await expect(header).toHaveAttribute('data-phase','starting');
+    await choose();
+    const submit=guide.getByRole('button',{name:'Import',exact:true});
+    await expect(guide.getByText(/not enough free space/i)).toBeVisible({timeout:1500});
+    await expect(submit).toBeDisabled();
+    await update('report',{free_bytes:1e9});
+    await guide.getByRole('button',{name:'Review again',exact:true}).click();
+    await expect(submit).toBeEnabled();
+    await guide.getByRole('radio',{name:/Use in place/}).click();
+    await expect(guide.getByText(/not enough free space/i)).toBeHidden();
+    await expect(submit).toBeDisabled();
+    expect(await calls('bundle.install')).toEqual([]);
+    await update('state',{h3:{phase:'ready'},models:{...initial.models,selectable:true}});
+    await expect(submit).toBeEnabled();
+  });
+});
+
+test('changing the model directory invalidates a copy preview until it is reviewed again',async()=>{
+  await withSetupReplies('light',async({guide,initial,choose,update,calls})=>{
+    await choose();
+    const submit=guide.getByRole('button',{name:'Import',exact:true});
+    const newRoot=path.join(initial.models.root,'other disk');
+    await update('state',{models:{...initial.models,root:newRoot,selected_root:newRoot}});
+    await expect(submit).toBeDisabled({timeout:3500});
+    await update('report',{target_root:newRoot});
+    await guide.getByRole('button',{name:'Review again',exact:true}).click();
+    await expect(guide.getByText(newRoot,{exact:true})).toBeVisible();
+    await submit.click();
+    await expect.poll(async()=>(await calls('bundle.install')).map(call=>call.args.expected_target)).toEqual([newRoot]);
+  });
+});
+
+test('offline preparation can be cancelled and never leaves a stale startup notice',async()=>{
+  await withSetupReplies('light',async({page,header,settings,guide,initial,choose,update,calls,reply})=>{
+    await choose();
+    const submit=guide.getByRole('button',{name:'Import',exact:true});
+    await submit.click();
+    await expect(submit).toBeDisabled({timeout:1500});
+    await expect(header).toHaveAttribute('data-phase','preparing');
+    await update('state',{setup_progress:{key:'progress.prepareDownload'}});
+    const progress=guide.locator('.setup-progress');
+    await progress.getByRole('button',{name:'Cancel',exact:true}).click();
+    await expect.poll(async()=>(await calls('setup.cancel')).length).toBe(1);
+    await update('state',{setup_progress:null});
+    await reply('setup.cancel',{ok:true,result:initial});
+    await reply('bundle.install',{ok:false,issue:{key:'setup.cancelled'}});
+    await expect(guide.getByText(/Setup stopped\./)).toBeVisible();
+    await expect(submit).toBeEnabled();
+
+    await submit.click();
+    await expect.poll(async()=>(await calls('bundle.install')).length).toBe(2);
+    await update('state',{setup_progress:{key:'progress.finishBundle',cancellable:false}});
+    await expect(progress).toBeVisible();
+    await expect(progress.getByRole('button',{name:'Cancel',exact:true})).toHaveCount(0);
+    await update('state',{setup_progress:null});
+    await reply('bundle.install',{ok:true,result:{runtime:false,models:{ready:true},warning:{key:'matting.badManifest'}}});
+    const banner=page.locator('.banner');
+    const stale=page.getByText('Setup finished. Studio is starting H3.',{exact:true});
+    await expect(header).toHaveAttribute('data-phase','blocked');
+    for(const panel of [guide,banner]){
+      await expect(panel.getByText('Offline resources imported.',{exact:true})).toBeVisible();
+      await expect(panel.getByText('The workshop update is invalid and was not installed.',{exact:true})).toBeVisible();
+    }
+    await expect(stale).toHaveCount(0);
+    await update('state',{h3:{phase:'starting'}});
+    await expect(header).toHaveAttribute('data-phase','starting');
+    await expect(guide.getByText('Starting',{exact:true})).toBeVisible();
+    await update('state',{h3:{phase:'failed',issue:{key:'h3Setup.startFailed'}}});
+    await expect(header).toHaveAttribute('data-phase','failed');
+    await expect(settings.getByText(/H3 did not start\./)).toBeVisible();
+    await expect(guide.getByText('Starting',{exact:true})).toHaveCount(0);
+    await update('state',{h3:{phase:'ready'}});
+    await expect(guide.getByRole('heading',{name:'H3 is ready'})).toBeVisible();
+    await expect(stale).toHaveCount(0);
+    await settings.getByRole('button',{name:'Close settings'}).click();
+    await banner.getByRole('button',{name:'Dismiss notice'}).click();
+    await header.click();
+    await expect(guide.getByText('Offline resources imported.',{exact:true})).toHaveCount(0);
+    await expect(guide.getByRole('button',{name:'Choose offline bundle…'})).toBeVisible();
+  });
+});
+
+test('a delayed setup RPC snapshot cannot return H3 from Ready to Starting',async()=>{
+  await withSetupReplies('light',async({page,header,guide,initial,update,calls,reply})=>{
+    const old={...initial,h3:{phase:'starting'}};
+    await update('state',old);
+    await expect(header).toHaveAttribute('data-phase','starting');
+    await guide.getByText('Download sources (optional mirrors)',{exact:true}).click();
+    await guide.getByRole('button',{name:'Save sources',exact:true}).click();
+    await expect.poll(async()=>(await calls('setup.sources')).length).toBe(1);
+    await update('state',{h3:{phase:'ready'}});
+    await expect(header).toHaveAttribute('data-phase','ready');
+    await header.evaluate(element=>{
+      window.setupPhases=[];
+      new MutationObserver(()=>window.setupPhases.push(element.dataset.phase))
+        .observe(element,{attributes:true,attributeFilter:['data-phase']});
+    });
+    const before=(await calls('state')).length;
+    await reply('setup.sources',{ok:true,result:old});
+    await expect.poll(async()=>(await calls('state')).length).toBeGreaterThan(before+1);
+    expect(await page.evaluate(()=>window.setupPhases)).not.toContain('starting');
+    await expect(header).toHaveAttribute('data-phase','ready');
+  });
+});
+
+test('matting update stays pending when Settings is closed and reopened',async()=>{
+  await withSetupReplies('light',async({header,settings,initial,update,calls,reply})=>{
+    const check=settings.getByRole('button',{name:'Check for updates',exact:true});
+    const checking=settings.getByRole('button',{name:'Checking…',exact:true});
+    await check.click();
+    await expect.poll(async()=>(await calls('matting.update')).length).toBe(1);
+    await expect(checking).toBeDisabled();
+    await settings.getByRole('button',{name:'Close settings'}).click();
+    await header.click();
+    await expect(checking).toBeDisabled({timeout:1500});
+    expect(await calls('matting.update')).toHaveLength(1);
+    await update('state',{matting:{...initial.matting,checking:false,version:'0.3.0',origin:'online'}});
+    await reply('matting.update',{ok:true,result:initial});
+    await expect(settings.getByText('v0.3.0',{exact:true})).toBeVisible();
+    await expect(check).toBeEnabled();
+  });
 });
 
 test('recommended Gatekeeper templates keep their own eight directions and default sizes',async()=>{

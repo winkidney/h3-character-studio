@@ -95,6 +95,24 @@ class BundleTests(unittest.TestCase):
         last = self.events[-1]
         self.assertEqual((last["bytes_done"], last["bytes_total"]), (len(CONTENT["dit"]), len(CONTENT["dit"])))
 
+    def test_copy_preflight_uses_the_install_space_limit_and_allows_zero_bytes(self):
+        resource, pack = bundle.Bundle(self.make()), install.RuntimePack(self.app)
+        required = len(b"dit weightsvae weights!") + 64 * 1024**2
+        with mock.patch.object(install, "free_space", return_value=required - 1):
+            report = resource.inspect(self.models, pack)
+            self.assertEqual(report["copy_required_bytes"], required)
+            self.assertLess(report["free_bytes"], report["copy_required_bytes"])
+            with self.assertRaises(Notice) as caught:
+                resource.install(self.models, pack, self.events.append)
+            self.assertEqual(caught.exception.key, "setup.noSpace")
+        self.assertEqual(list(self.target.iterdir()), [])
+        with mock.patch.object(install, "free_space", return_value=required):
+            self.assertTrue(resource.install(self.models, pack, self.events.append)["models"]["ready"])
+        with mock.patch.object(install, "free_space", return_value=0):
+            self.assertEqual(resource.inspect(self.models, pack)["copy_required_bytes"], 0)
+            self.assertTrue(resource.install(self.models, pack, self.events.append)["models"]["ready"])
+            self.assertTrue(resource.install(self.models, pack, self.events.append, mode="reference")["models"]["ready"])
+
     def test_damaged_weight_is_not_installed(self):
         path = self.make(data={"dit": b"dit weightz", "vae": CONTENT["vae"]})
         with self.assertRaisesRegex(ValueError, "SHA-256"):
@@ -102,12 +120,26 @@ class BundleTests(unittest.TestCase):
         self.assertFalse((self.target / "diffusion_models/dit.bin").exists())
         self.assertFalse((self.target / "diffusion_models/dit.bin.part").exists())
 
+    def test_copy_does_not_write_to_a_folder_that_changed_since_review(self):
+        resource, pack = bundle.Bundle(self.make()), install.RuntimePack(self.app)
+        review = resource.inspect(self.models, pack)
+        replacement = self.root / "different volume"
+        replacement.mkdir()
+        self.models.select(replacement)
+        with self.assertRaises(Notice) as caught:
+            resource.install(self.models, pack, self.events.append, expected_target=review["target_root"])
+        self.assertEqual(caught.exception.key, "bundle.targetChanged")
+        self.assertEqual(list(replacement.iterdir()), [])
+
     def test_reference_uses_bundle_folder_after_hashing_it(self):
         path = self.make()
-        bundle.Bundle(path).install(self.models, install.RuntimePack(self.app), self.events.append, mode="reference")
+        resource, pack = bundle.Bundle(path), install.RuntimePack(self.app)
+        self.assertFalse(resource.inspect(self.models, pack)["reference_active"])
+        resource.install(self.models, pack, self.events.append, mode="reference")
         summary = self.models.inspect()
         self.assertTrue(summary["ready"])
         self.assertEqual(Path(summary["root"]), (path.parent / "models").resolve())
+        self.assertTrue(resource.inspect(self.models, pack)["reference_active"])
         self.assertEqual(list(self.target.iterdir()), [])
 
     def test_reference_needs_every_weight(self):
@@ -171,18 +203,20 @@ class BundleTests(unittest.TestCase):
         self.assertTrue(report["runtime"]["skipped"])
         self.assertTrue(report["ready"])
 
-    def test_damaged_second_part_names_the_part(self):
+    def test_damaged_runtime_part_is_named_and_leaves_the_selected_folder_unchanged(self):
         folder = self.root / "bundle"
         folder.mkdir()
         manifest = self.runtime_parts(folder, count=3)
+        path = self.make(runtime={"manifest": manifest.name})
         second = folder / f"{install.runtime_name()}.tar.gz.part02"
         data = bytearray(second.read_bytes())
         data[10] ^= 0xFF
         second.write_bytes(bytes(data))
         pack = install.RuntimePack(self.app, core.digest(manifest))
         with self.assertRaisesRegex(ValueError, "part02"):
-            pack.install(manifest)
+            bundle.Bundle(path).install(self.models, pack, self.events.append, mode="reference")
         self.assertFalse(pack.root.exists())
+        self.assertEqual(Path(self.models.inspect()["root"]), self.target.resolve())
 
     def test_cancel_stops_copy_and_removes_partial(self):
         path = self.make()

@@ -7,7 +7,8 @@ import unittest
 from unittest import mock
 
 from h3_character_studio import core
-from h3_character_studio.studio import install, project, runtime, worker
+from h3_character_studio.studio import bundle, install, project, runtime, worker
+from h3_character_studio.studio.messages import Notice
 from h3_character_studio.studio.runtime_location import Layout
 
 
@@ -40,6 +41,15 @@ class H3StartupTest(unittest.TestCase):
         model = root / "weights/h3.bin"
         model.parent.mkdir(parents=True, exist_ok=True)
         model.write_bytes(self.model_bytes if data is None else data)
+
+    def offline_bundle(self):
+        folder = self.root / "offline"
+        self.write_weights(folder / "models")
+        path = folder / "h3-offline-test.json"
+        core.write_json(path, {"schema": bundle.SCHEMA, "schema_version": 1, "models": [
+            {**row, "path": bundle.model_entry(row)} for row in self.model_manifest
+        ]})
+        return path
 
     def write_runtime(self, folder):
         layout = Layout.packed(folder)
@@ -102,6 +112,38 @@ class H3StartupTest(unittest.TestCase):
         self.assertTrue(state["models"]["ready"])
         digest.assert_not_called()
         self.ensure.assert_not_called()
+
+    def test_bundle_can_be_reviewed_but_not_referenced_while_starting(self):
+        self.write_weights(self.model_root)
+        path = self.offline_bundle()
+        release = threading.Event()
+        self.ensure.side_effect = lambda **_: release.wait(5)
+        studio = self.launch()
+        try:
+            state = self.wait_for_phase(studio, "starting")
+            self.assertTrue(studio.dispatch("bundle.inspect", {"path": str(path)})["can_reference"])
+            self.assertFalse(state["models"]["selectable"])
+            with self.assertRaises(Notice) as caught:
+                studio.dispatch("bundle.install", {"path": str(path), "mode": "reference"})
+            self.assertEqual(caught.exception.key, "h3Setup.configurationBusy")
+        finally:
+            release.set()
+        self.assertTrue(self.wait_for_phase(studio, "ready")["models"]["selectable"])
+
+    def test_broken_optional_workshop_does_not_prevent_h3_using_the_imported_weights(self):
+        self.write_weights(self.model_root)
+        path = self.offline_bundle()
+        addon = path.parent / "matting"
+        addon.mkdir()
+        (addon / "studio-manifest.json").write_text("[]", encoding="utf-8")
+        studio = self.launch()
+        self.wait_for_phase(studio, "ready")
+        result = studio.dispatch("bundle.install", {"path": str(path), "mode": "reference"})
+        self.assertEqual(result["warning"]["key"], "matting.badManifest")
+        state = self.wait_for_phase(studio, "ready")
+        self.assertEqual(Path(state["models"]["root"]), (path.parent / "models").resolve())
+        self.assertIsNone(state["matting"]["version"])
+        self.assertEqual(self.ensure.call_count, 2)
 
     def test_known_missing_weights_are_reported_without_hashing(self):
         self.model_manifest.append({**self.model_manifest[0], "id": "missing-model", "file": "missing.bin"})

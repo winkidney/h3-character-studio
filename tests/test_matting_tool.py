@@ -1,8 +1,10 @@
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 import hashlib
 import io
 import json
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 import zipfile
 
@@ -78,6 +80,45 @@ class MattingToolTests(unittest.TestCase):
         self.assertEqual(tool.status()["error"], "matting.offline")
         self.assertEqual(tool.current()["version"], "0.3.0")
 
+    def test_optional_workshop_keeps_the_installed_copy_if_the_zip_cannot_be_read(self):
+        web = FakeWeb({})
+        tool = self.tool(web, self.bundled("0.2.0"))
+        current = tool.current()
+        self.assertIsNone(tool.install_from(self.temp / "absent", optional=True))
+        folder = self.temp / "broken"
+        folder.mkdir()
+        data = b"not an archive"
+        manifest, _ = package("0.3.0", size=len(data), sha256=hashlib.sha256(data).hexdigest())
+        (folder / "studio-manifest.json").write_text(json.dumps(manifest))
+        (folder / manifest["zip"]).write_bytes(data)
+        with self.assertRaises(Notice) as caught:
+            tool.install_from(folder, optional=True)
+        self.assertEqual(caught.exception.key, "matting.badManifest")
+        self.assertEqual(tool.current(), current)
+        self.assertEqual(web.requests, [])
+
+    def test_optional_manifest_must_be_a_regular_file(self):
+        folder = self.temp / "not-a-file"
+        (folder / "studio-manifest.json").mkdir(parents=True)
+        tool = self.tool(FakeWeb({}))
+        with self.assertRaisesRegex(Notice, "not a regular file"):
+            tool.install_from(folder, optional=True)
+
+    @unittest.skipIf(zipfile.lzma is None, "Python has no LZMA support")
+    def test_corrupt_lzma_workshop_is_reported_as_an_invalid_package(self):
+        buffer = io.BytesIO()
+        name = "index.html"
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_LZMA) as archive:
+            archive.writestr(name, "<!doctype html>")
+        data = bytearray(buffer.getvalue())
+        data[30 + len(name) + 4] = 0xff  # Illegal LZMA filter property in the compressed entry.
+        manifest, _ = package("0.3.0", size=len(data), sha256=hashlib.sha256(data).hexdigest())
+        tool = self.tool(self.site(manifest, data), self.bundled("0.2.0"))
+        with self.assertRaises(Notice) as caught:
+            tool.update()
+        self.assertEqual(caught.exception.key, "matting.badManifest")
+        self.assertEqual(tool.current()["version"], "0.2.0")
+
     def test_same_version_is_not_downloaded_again_and_recent_checks_are_skipped(self):
         manifest, data = package("0.2.0")
         web = self.site(manifest, data)
@@ -86,6 +127,39 @@ class MattingToolTests(unittest.TestCase):
         self.assertEqual(web.requests, [URL])
         tool.update(max_age=3600)
         self.assertEqual(web.requests, [URL])
+
+    def test_manual_and_automatic_checks_share_one_in_flight_result(self):
+        web = self.site(*package("0.3.0"))
+        requested, release, joining = threading.Event(), threading.Event(), threading.Event()
+
+        def wait_for_release(request, timeout):
+            response = web(request, timeout)
+            if request.full_url == URL:
+                requested.set()
+                self.assertTrue(release.wait(5))
+            return response
+
+        tool = self.tool(wait_for_release, self.bundled("0.2.0"))
+
+        def automatic_check():
+            joining.set()
+            return tool.update(max_age=3600)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            manual = pool.submit(tool.update)
+            try:
+                self.assertTrue(requested.wait(5))
+                self.assertTrue(tool.status()["checking"])
+                automatic = pool.submit(automatic_check)
+                self.assertTrue(joining.wait(5))
+                with self.assertRaises(TimeoutError):
+                    automatic.result(timeout=0.1)
+                self.assertEqual(web.requests, [URL])
+            finally:
+                release.set()
+            self.assertEqual(manual.result(timeout=5)["version"], "0.3.0")
+            self.assertEqual(automatic.result(timeout=5)["version"], "0.3.0")
+        self.assertFalse(tool.status()["checking"])
 
     def test_rejects_bad_checksum_protocol_and_plain_http(self):
         manifest, data = package("0.3.0")

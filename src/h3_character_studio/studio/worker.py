@@ -143,6 +143,9 @@ class Studio:
         return status is None or (status["phase"] == "ready" and
                                   self.runtime.running() and self.runtime.available() and self.models.inspect()["ready"])
 
+    def h3_configuration_busy(self, native_active):
+        return self.running_job or native_active or (self.h3_status or {}).get("phase") in ("checking", "starting")
+
     def can_run(self, p, task):
         status = self.h3_status
         if status is None:
@@ -445,7 +448,7 @@ class Studio:
         models = self.models.inspect()
         models["issue"] = self.model_issue(models)
         native_active = self.runtime.native_active()
-        models["selectable"] = not (self.running_job or native_active)
+        models["selectable"] = not (self.setup_lock.locked() or self.h3_configuration_busy(native_active))
         return dict(project=snapshot, recent=self.recent,
                     presets=self.presets.choices(), samples=self.samples.choices(), directions=runtime.DIRECTIONS,
                     action_templates=self.presets.action_templates(),
@@ -548,7 +551,7 @@ class Studio:
                 raise ValueError("Project preview is not open")
             return p.asset_path(args["path"])
         if method == "setup.cancel":
-            if self.setup_lock.locked():
+            if self.setup_lock.locked() and (self.setup_progress or {}).get("cancellable", True):
                 self.setup_cancel.set()
             return self.current()
         if method == "setup.sources":
@@ -584,9 +587,9 @@ class Studio:
                 if method in ("models.select", "runtime.select", "runtime.auto") or (
                         method == "bundle.install" and args.get("mode") == "reference"):
                     locked_gpu = self.gpu.acquire(blocking=False)
-                    if not locked_gpu or self.runtime.native_active():
+                    if not locked_gpu or self.h3_configuration_busy(self.runtime.native_active()):
                         raise Notice("h3Setup.configurationBusy",
-                                     "Wait for the current task or return from ComfyUI to change H3 setup")
+                                     "Wait for H3 to start or the current task to finish, or return from ComfyUI")
                 if method not in ("models.select", "runtime.select", "runtime.auto"):
                     self.setup_progress = {"key": "progress.prepareDownload"}
                 if method == "models.select":
@@ -596,11 +599,18 @@ class Studio:
                 elif method == "models.download":
                     result = self.models.obtain(self.update_setup, cancelled=cancelled, endpoint=self.sources.models())
                 elif method == "bundle.install":
-                    result = bundle.Bundle(args["path"]).install(self.models, self.pack, self.update_setup,
-                                                                 mode=args.get("mode", "copy"), cancelled=cancelled)
-                    tool = Path(args["path"]).resolve().parent / "matting"
-                    if (tool / "studio-manifest.json").is_file():
-                        self.matting.install_from(tool, origin="bundle")
+                    offline = bundle.Bundle(args["path"])
+                    result = offline.install(self.models, self.pack, self.update_setup,
+                                             mode=args.get("mode", "copy"), expected_target=args.get("expected_target"),
+                                             cancelled=cancelled)
+                    # The workshop is optional. Its result cannot invalidate or skip starting the imported H3 setup.
+                    self.update_setup({"key": "progress.finishBundle", "cancellable": False})
+                    self.request_h3_preparation()
+                    try:
+                        self.matting.install_from(offline.folder / "matting", optional=True)
+                    except Notice as error:
+                        result["warning"] = {"key": error.key, "values": error.values, "detail": str(error)[:650]}
+                    return result
                 elif method == "h3.prepare":
                     result = self.prepare_online(cancelled)
                 else:

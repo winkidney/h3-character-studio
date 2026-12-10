@@ -12,6 +12,7 @@ from .messages import Notice
 
 SCHEMA = "h3-offline-bundle"
 MAX_BYTES = 256 * 1024
+COPY_RESERVE = 64 * 1024**2
 
 
 def bundle_name():
@@ -106,15 +107,20 @@ class Bundle:
             rows.append(row)
         runtime = self.runtime_status(pack)
         complete = len(self.models) == len(rows)
+        valid_models = not any(row.get("issue") for row in rows)
         return dict(path=str(self.path), name=self.path.name, release=self.info.get("release"),
                     runtime=runtime, models=rows, target_root=summary["root"], free_bytes=summary["free_bytes"],
-                    copy_bytes=copy_bytes, can_reference=complete,
-                    ready=not runtime.get("issue") and not any(row.get("issue") for row in rows))
+                    copy_bytes=copy_bytes, copy_required_bytes=copy_bytes + COPY_RESERVE if copy_bytes else 0,
+                    can_reference=complete,
+                    reference_active=complete and valid_models and Path(summary["root"]) == (self.folder / "models").resolve(),
+                    ready=not runtime.get("issue") and valid_models)
 
-    def install(self, models, pack, progress, *, mode="copy", cancelled=lambda: False):
+    def install(self, models, pack, progress, *, mode="copy", expected_target=None, cancelled=lambda: False):
         if mode not in ("copy", "reference"):
             raise ValueError("Unknown bundle import mode")
         report = self.inspect(models, pack)
+        if mode == "copy" and self.models and expected_target is not None and Path(expected_target) != Path(report["target_root"]):
+            raise Notice("bundle.targetChanged", "The model directory changed after this bundle was reviewed")
         if not report["ready"]:
             issue = report["runtime"].get("issue") or next(row["issue"] for row in report["models"] if row.get("issue"))
             raise Notice(issue["key"], issue.get("detail") or "The offline bundle is incomplete", issue.get("values"))
@@ -132,9 +138,8 @@ class Bundle:
                 for entry in self.models.values():
                     meter.stage("progress.verifyBundle", file=entry["source"].name)
                     install.hash_verified(entry["source"], entry["size"], entry["sha256"], meter, cancelled=cancelled)
-                models.select(self.folder / "models")
             else:
-                if report["free_bytes"] is not None and report["free_bytes"] < report["copy_bytes"] + 64 * 1024**2:
+                if report["free_bytes"] is not None and report["free_bytes"] < report["copy_required_bytes"]:
                     raise Notice("setup.noSpace", "Not enough free space in the model folder for these weights")
                 root = Path(report["target_root"])
                 meter = install.Meter(progress, "progress.copyBundle", report["copy_bytes"], step=step, steps=steps)
@@ -148,4 +153,8 @@ class Bundle:
         if runtime_step:
             step += 1
             pack.install(self.runtime, progress, cancelled=cancelled, step=step, steps=steps)
+        if mode == "reference":
+            # Do not change the active model folder until all requested H3 components have passed.
+            install.check_stop(cancelled)
+            models.select(self.folder / "models")
         return dict(models=models.inspect(), runtime=pack.ready())
