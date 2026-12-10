@@ -45,15 +45,17 @@ export type ActionNode = {id:string; name:string; directions:Direction[]; common
   view_id:string;prompt_layer:PromptLayer;legacy_prompt?:string;legacy_full_body?:boolean};
 export type PixelSettings = {
   start?:string; stop?:string; crop?:string; pivot?:string; durations?:string; regions?:string;
-  loop?:boolean; finish?:boolean; edge?:string; repair?:Partial<Record<DarkEdgeParameter,string>>;
+  loop?:boolean; finish?:boolean; edge?:string; repair?:Partial<Record<DarkEdgeParameter,string>>; sizes?:ExportSize[];
 };
 export type PixelDraft = Record<string,PixelSettings>;
 export type PixelRecipe = Omit<PixelSettings,'start'|'stop'|'crop'|'durations'>;
-export type ExportSize = 128|256;
+export const spriteSizes=[64,128,256] as const;
+export const defaultSpriteSizes=[128,256] as const;
+export type ExportSize = typeof spriteSizes[number];
 export type CanvasDraft = {recipes:Record<string,PixelRecipe>; inputs:Record<string,string>; export_ids:string[]; export_sizes:ExportSize[]};
 export type Workspace = {name:string; action_nodes:ActionNode[]; global_prompt:PromptLayer; pixel_draft:PixelDraft; canvas_draft:CanvasDraft};
 export type MotionSubmission = {id:string; directions?:Direction[]; process:boolean};
-export type Preset = {id:string; animated_preview?:boolean; name:Record<Preferences['locale'],string>};
+export type Preset = {id:string; animated_preview?:boolean; authored_default?:boolean; name:Record<Preferences['locale'],string>};
 export type SampleChoice = {id:string; preset:string; name:Record<Preferences['locale'],string>; summary:Record<Preferences['locale'],string>};
 export type ActionTemplate = Preset & {direction:Direction;settings:Partial<MotionCommon>;prompt_layer:PromptLayer;loop:boolean};
 export type JobDetails = {prompt?:string; detail:string; direction_input?:Pick<Image,'path'|'sha256'>; spec:{

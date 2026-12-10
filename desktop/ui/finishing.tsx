@@ -14,8 +14,15 @@ import {EditorDialog} from './editor-dialog';
 import {renderTitle, sourceTitle, versionDate} from './history';
 import {pixelIssue, takeGroup} from './canvas-model';
 import {translate, useI18n, type Issue} from './i18n';
-import {directions, type ActionNode, type CanvasDraft, type DarkEdgeParameter, type Direction, type ExportSize, type Invoke,
+import {defaultSpriteSizes, directions, spriteSizes, type ActionNode, type CanvasDraft, type DarkEdgeParameter, type Direction, type ExportSize, type Invoke,
   type PixelEdgeFailure, type PixelRecipe, type PixelSettings, type Project, type SetupProgress, type Source, type State} from './types';
+
+function SizeChecks({sizes,edit,requireOne=false}:{sizes:readonly ExportSize[];edit:(next:ExportSize[])=>void;requireOne?:boolean}) {
+  return <div className="export-sizes">{spriteSizes.map(size=><Label key={size} className="toggle">
+    <Checkbox checked={sizes.includes(size)} disabled={requireOne&&sizes.length===1&&sizes.includes(size)}
+      onCheckedChange={checked=>edit(checked===true?spriteSizes.filter(n=>n===size||sizes.includes(n)):sizes.filter(n=>n!==size))}/>
+    {size} × {size}</Label>)}</div>;
+}
 
 function PixelFields({value,edit,state,mode,source}:{value:PixelSettings;edit:(change:Partial<PixelSettings>)=>void;
   state:State;mode:Source['mode'];source?:Source}) {
@@ -24,11 +31,13 @@ function PixelFields({value,edit,state,mode,source}:{value:PixelSettings;edit:(c
   const useBox=value.finish??state.pixel_options.edge_finish_defaults[mode];
   const edgeLimit=state.pixel_options.max_edge_fit_error;
   const edge=value.edge??String(edgeLimit.default);
+  const sizes:readonly ExportSize[]=value.sizes??defaultSpriteSizes;
   return <>
     {source&&<div className="motion-grid">
       <Field label={t('pixel.start')}><Input type="number" min={0} max={source.frames.length-2} placeholder="0" value={value.start??''} onChange={e=>edit({start:e.target.value})}/></Field>
       <Field label={t('pixel.end')}><Input type="number" min={2} max={source.frames.length} placeholder={String(source.frames.length)} value={value.stop??''} onChange={e=>edit({stop:e.target.value})}/></Field>
     </div>}
+    <fieldset><legend>{t('pixel.outputSizes')}</legend><SizeChecks sizes={sizes} edit={next=>edit({sizes:next})} requireOne/></fieldset>
     <Label className="toggle"><Checkbox checked={value.loop??true} onCheckedChange={checked=>edit({loop:checked===true})}/>{t('pixel.loop')}</Label>
     <details><summary>{t('pixel.finishingAdvanced')}</summary>
       {source&&<>
@@ -36,6 +45,7 @@ function PixelFields({value,edit,state,mode,source}:{value:PixelSettings;edit:(c
         <Field label={t('pixel.durations')}><Input placeholder="41,42,…" value={value.durations??''} onChange={e=>edit({durations:e.target.value})}/></Field>
       </>}
       <Field label={t('pixel.pivot')}><Input value={value.pivot??'128,240'} onChange={e=>edit({pivot:e.target.value})}/></Field>
+      {sizes.includes(64)&&<small>{t('pixel.pivot64Help')}</small>}
       <Field label={t('pixel.regions')}><Textarea placeholder='{"canvas":[128,128],"rectangles":[[32,32,96,118]]}'
         value={value.regions??''} onChange={e=>edit({regions:e.target.value})}/></Field>
       <Label className="toggle"><Checkbox checked={useBox} onCheckedChange={checked=>edit({finish:checked===true})}/>{t(toonout?'pixel.edgeBox':'pixel.boxSampling')}</Label>
@@ -260,6 +270,8 @@ export function ExportCard({project,actions,draft,edit,run,background,progress,b
     keys.add(key);return true;
   }).map(r=>r.id);
   const exporting=!!progress;
+  const with64=new Set(renders.filter(r=>r.variants.some(v=>v.size===64)).map(r=>r.id));
+  const missing64=(ids:string[])=>sizes.includes(64)&&ids.some(id=>!with64.has(id));
   const save=async(ids:string[])=>{
     const [folder]=await window.studio.choose('folder');
     if(folder)await background('sprites.export',{project:project.id,folder,ids,sizes,...options});
@@ -273,22 +285,22 @@ export function ExportCard({project,actions,draft,edit,run,background,progress,b
       {options.metadata&&<span className="editor-tag">{t('export.metadataTag')}</span>}
       {!sizes.length&&<small className="muted">{t('editor.noSizes')}</small>}
     </div>
+    {(missing64(latestIds)||missing64(selected))&&<small className="card-issue">{t('error.exportNeeds64')}</small>}
     {!renders.length?<div className="card-hint"><DownloadIcon size={16}/><small>{t('export.empty')}</small></div>:<>
-      <Button disabled={busy||exporting||!ready||!latestIds.length} onClick={()=>void save(latestIds)}>
+      <Button disabled={busy||exporting||!ready||!latestIds.length||missing64(latestIds)} onClick={()=>void save(latestIds)}>
         <DownloadIcon/>{t('export.allLatest',{count:latestIds.length})}</Button>
       <div className="inline wrap"><Button size="sm" variant="outline" onClick={()=>edit({export_ids:latestIds})}>{t('export.latest')}</Button>
         <Button size="sm" variant="ghost" onClick={()=>edit({export_ids:[]})}>{t('export.clear')}</Button></div>
     </>}
     {progress&&<ProgressLine progress={progress}/>}
     <div className="inline wrap">
-      <Button size="sm" variant="outline" disabled={busy||exporting||!selected.length||!ready} onClick={()=>void save(selected)}>
+      <Button size="sm" variant="outline" disabled={busy||exporting||!selected.length||!ready||missing64(selected)} onClick={()=>void save(selected)}>
         <DownloadIcon/>{t('export.selected')} · {selected.length}</Button>
       <Dialog>
         <DialogTrigger asChild><Button size="sm" variant="ghost"><SlidersHorizontalIcon/>{t('editor.parameters')}</Button></DialogTrigger>
         <EditorDialog title={t('board.projectExport')} description={t('editor.exportHelp')}>
           <div className="editor-settings">
-            <div className="export-sizes">{([128,256] as ExportSize[]).map(n=><Label key={n} className="toggle"><Checkbox checked={sizes.includes(n)}
-              onCheckedChange={value=>edit({export_sizes:value===true?[...sizes,n].sort((a,b)=>a-b):sizes.filter(s=>s!==n)})}/>{n} × {n}</Label>)}</div>
+            <SizeChecks sizes={sizes} edit={next=>edit({export_sizes:next})}/>
             <fieldset className="export-formats"><legend>{t('export.formats')}</legend>
               {exportFormats.map(f=><Label key={f} className="toggle"><Checkbox checked={options.formats.includes(f)}
                 onCheckedChange={value=>setOptions({formats:value===true?exportFormats.filter(x=>x===f||options.formats.includes(x))

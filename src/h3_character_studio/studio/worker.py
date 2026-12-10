@@ -360,8 +360,7 @@ class Studio:
                     workspace = {"action_nodes": list(nodes.values()),
                                  "global_prompt": motion.prompt_layer(meta.get("global_prompt", {}))}
                     if recipe := meta.get("pixel_recipe"):
-                        workspace["canvas_draft"] = canvas.workspace(
-                            sample, {"recipes": {n["id"]: recipe for n in nodes.values()}}, list(nodes.values()))
+                        workspace["canvas_draft"] = canvas.with_action_recipe(sample, list(nodes.values()), recipe)
                     sample.save_workspace(workspace)
                     masters = sample.get("masters")
                     for clip in meta["clips"]:
@@ -403,9 +402,15 @@ class Studio:
         master = p.artifact(master_id, "image") if master_id else None
         if not editable and (master is None or master["sha256"] != recipe["master_sha256"]):
             raise Notice("error.sampleMaster", "Use the original sample master with this motion recipe")
-        options = {**clip.get("pixel_options", {}), **recipe.get("selection", {})}
+        # A sample may already contain recovered RGBA; replaying H3 also needs
+        # the matting settings recorded for the original opaque footage.
+        options = {**clip.get("pixel_options", {}), **recipe.get("pixel_options", {}), **recipe.get("selection", {})}
         if recipe["kind"] == "node":
             row = next(r["node"] for r in meta["nodes"] if r["key"] == clip["node"])
+            if recipe.get("auto_pixels") is False:
+                # A workshop-finished sample can replay its original H3 take, but
+                # must not pretend that the external matte can be replayed by ToonOut.
+                row = {**row, "common": {**row["common"], "auto_pixels": False}}
             name = origin.get("name") or (row["name"]["en"] if isinstance(row["name"], dict) else row["name"])
             node = motion.node(p, {**row, "id": origin.get("action_id") or project.uid(), "name": name,
                                    "directions": [direction]})
@@ -824,7 +829,7 @@ class Studio:
             def progress(message):
                 self.export_progress = message
             try:
-                return p.export(args["folder"], args["ids"], args.get("sizes", (128, 256)),
+                return p.export(args["folder"], args["ids"], args.get("sizes", pixels.DEFAULT_SIZES),
                                 tuple(args.get("formats") or project.EXPORT_FORMATS), archive=args.get("zip") is True,
                                 metadata=(lambda render: self.clip_metadata(p, render)) if args.get("metadata", True) else None,
                                 progress=progress, cancelled=self.stop.is_set)

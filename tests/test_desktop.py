@@ -55,6 +55,30 @@ class PixelTests(unittest.TestCase):
         self.assertEqual([r["duration"] for r in self.source["frames"]], duration)
         self.assertEqual(out["variants"][0]["frames"][0]["duration"], "9/200")
 
+    def test_64_samples_the_original_and_preserves_precise_timing(self):
+        options = pixels.options_from_draft("rgba", {"sizes": [64], "start": "1", "finish": True})
+        out = pixels.process(self.root, self.root / "render-64", self.source, options)
+        [variant] = out["variants"]
+        self.assertEqual((variant["size"], variant["pivot"]), (64, [32, 60]))
+        self.assertEqual([row["duration"] for row in variant["frames"]], ["1/30", "1/15", "1/24"])
+        self.assertEqual([row["source_index"] for row in variant["frames"]], [1, 2, 3])
+        with Image.open(self.root / self.source["frames"][1]["path"]) as original:
+            expected = pixels.sample.sample(original, 64, (0, 0, 256, 256))[0]
+        with Image.open(self.root / variant["frames"][0]["path"]) as frame:
+            self.assertEqual(frame.mode, "RGBA")
+            np.testing.assert_array_equal(np.asarray(frame), np.asarray(expected))
+        with Image.open(self.root / variant["preview"]) as preview:
+            self.assertEqual((preview.size, preview.n_frames, preview.info["loop"]), ((64, 64), 3, 0))
+
+    def test_native_pixel_grid_is_validated_only_for_opted_in_sizes(self):
+        for options in ({"sizes": []}, {"sizes": [True]}, {"sizes": [96]},
+                        {"sizes": [64], "pivot": [126, 240]},
+                        {"sizes": [64], "foot_contact": {"feet": [20, 100, 40, 125], "ground": 120, "max_adjustment": 2}}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                pixels.validate_options(self.source, options)
+        out = pixels.process(self.root, self.root / "legacy", self.source, {"pivot": [126, 240]})
+        self.assertEqual([variant["size"] for variant in out["variants"]], [128, 256])
+
     def test_region_freeze_is_explicit(self):
         regions = json.dumps({"canvas": [256, 256], "rectangles": [[90, 76, 116, 100]]})
         out = pixels.process(self.root, self.root / "render", self.source, {"motion_regions": regions})

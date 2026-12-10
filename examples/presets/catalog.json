@@ -817,6 +817,477 @@
       "pixel_recipe": {
         "edge": "0.08"
       }
+    },
+    {
+      "id": "gatekeeper-pixel64",
+      "name": {
+        "en": "Dungeon Gatekeeper · 64×64 True Pixel Generation",
+        "zh-CN": "守门人 · 64*64 真像素生成"
+      },
+      "authored_default": true,
+      "design": {
+        "path": "gatekeeper-pixel64/design.png",
+        "sha256": "4af5df0f15aaf289694a22c8721bb17197c78f4cbf27a7cfefa09967df15b0fd",
+        "source": {
+          "method": "Four-view and equipment identity board, created for this preset",
+          "generator": "built-in ImageGen",
+          "inputs": [
+            {
+              "path": "2026-12-06-dungeon-gate-knight-pixel64/final/1024/action-01.png",
+              "sha256": "483802068a02f9c00b34ec5b79c54248dfe007097dc4bfa1c574344e96d24176"
+            },
+            {
+              "path": "2026-12-06-dungeon-gate-knight-pixel64/final/1024/action-05.png",
+              "sha256": "cde8c0aa135d4c8475deb575e0d953da8fa3b5538a364d05c0089c4774c8726f"
+            },
+            {
+              "path": "2026-12-05-dungeon-gate-knight/iterations/r4-v1.png",
+              "sha256": "d31d2057b63b884700754f4155144cdc9a480260c65bc51dd952ef942dbdc432"
+            }
+          ]
+        }
+      },
+      "directions": {
+        "N": {
+          "path": "gatekeeper-pixel64/N.png",
+          "sha256": "665ad4be748c609b19f4a6b62aa3e7eb407694da8b668cb9a92c7d60d1cf5507",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/presets/gatekeeper-pixel64/native/N.png",
+            "sha256": "0cc72ec07053c0a01eac7c4b2e880e02d8a31c9d5aa6931ca51d14e667f83511",
+            "method": "16x nearest-neighbor",
+            "input": {
+              "path": "N.png",
+              "sha256": "ad2a9c448af42cca9443ba0102481e24c9fc81dcc331011b2ce60bd0f11e9b63",
+              "method": "fixed by body height and pelvis marker",
+              "direction": "N"
+            }
+          }
+        },
+        "NE": {
+          "path": "gatekeeper-pixel64/NE.png",
+          "sha256": "2380611b3f9f2ba81940ee4e3ba0767a4af35a36269b18abe437cafccc0f1297",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/presets/gatekeeper-pixel64/native/NE.png",
+            "sha256": "e3bf32de9d618dcf216a7abeaa2750eb1f80b656bb120dc2482cee7353e4dc4c",
+            "method": "16x nearest-neighbor",
+            "input": {
+              "path": "NE.png",
+              "sha256": "3afdee22c40ae30092a3af2477190bf4107fb01f2b6e47b05ab8ed7f552b2b4b",
+              "method": "fixed by body height and pelvis marker",
+              "direction": "NE"
+            }
+          }
+        },
+        "E": {
+          "path": "gatekeeper-pixel64/E.png",
+          "sha256": "3eee0bf2c5777e4d56441e22f8f02cb68cb6189dda84d184e8303011515f8830",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/presets/gatekeeper-pixel64/native/E.png",
+            "sha256": "0a524dba58d1884264d5f5f39be37be8946792321b3e0ed5260a41f8a806c103",
+            "method": "16x nearest-neighbor",
+            "input": {
+              "path": "E.png",
+              "sha256": "9cf999ebb22e7c6e4ae2b9c37e1f33fb87393aead9b316c230770552d6b8d989",
+              "method": "fixed by body height and pelvis marker",
+              "direction": "E"
+            }
+          }
+        },
+        "SE": {
+          "path": "gatekeeper-pixel64/SE.png",
+          "sha256": "9d211aa9a121387fe6b6144cfec9b5fb601e68deaa9b43ea03932329ce6f619e",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/presets/gatekeeper-pixel64/native/SE.png",
+            "sha256": "7cd08fb157f4ae9d375a731f700fa4cdaa35f5c68f8b5a356c28576a70c96ef4",
+            "method": "16x nearest-neighbor",
+            "input": {
+              "path": "SE.png",
+              "sha256": "dbde175015f086ead37d8961f38997bb361f6c23845c88a2aeabc40d5b44b034",
+              "method": "fixed by body height and pelvis marker",
+              "direction": "SE"
+            }
+          }
+        },
+        "S": {
+          "path": "gatekeeper-pixel64/S.png",
+          "sha256": "483802068a02f9c00b34ec5b79c54248dfe007097dc4bfa1c574344e96d24176",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/presets/gatekeeper-pixel64/native/S.png",
+            "sha256": "db2803a1cdd0168345503dfdd73d92ecbdc4d8a77069c19c2d02228c87113f32",
+            "method": "16x nearest-neighbor",
+            "input": {
+              "path": "2026-12-06-dungeon-gate-knight-pixel64/final/1024/action-01.png",
+              "sha256": "483802068a02f9c00b34ec5b79c54248dfe007097dc4bfa1c574344e96d24176",
+              "method": "approved S copied byte-for-byte",
+              "direction": "S"
+            }
+          }
+        },
+        "SW": {
+          "path": "gatekeeper-pixel64/SW.png",
+          "sha256": "6df6f6b951a1374a9ac6cc7c6d697f9e4383b71eeeeb1be87d658311507a82f8",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/presets/gatekeeper-pixel64/native/SW.png",
+            "sha256": "2e92f7c6090eb4a1f8de1979ee8501d23dce31655d128730c26a26c4bb143233",
+            "method": "16x nearest-neighbor",
+            "input": {
+              "path": "SW.png",
+              "sha256": "c6248d295132f8998bfbcc0fe6e9fa81d26f3baa309930aedcaa0046667d614e",
+              "method": "fixed by body height and pelvis marker",
+              "direction": "SW"
+            }
+          }
+        },
+        "W": {
+          "path": "gatekeeper-pixel64/W.png",
+          "sha256": "fdb5c9d12253a811c4584dd506bb0b507e29dc24dc8349ba81bc73ed62c7fb5b",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/presets/gatekeeper-pixel64/native/W.png",
+            "sha256": "fa7771598ee751a5bede9bbabe64b47933bfb5c2cdf26b00ad13cebbecd40be1",
+            "method": "16x nearest-neighbor",
+            "input": {
+              "path": "W.png",
+              "sha256": "3694b5831110fdccd94dd0cda088f91a53919c1023b91bf33fb325b3b21beb49",
+              "method": "fixed by body height and pelvis marker",
+              "direction": "W"
+            }
+          }
+        },
+        "NW": {
+          "path": "gatekeeper-pixel64/NW.png",
+          "sha256": "2ef5411d18ee8d3dd3995b40bb05c52522d25b96a7f7b295e1f3facb36726f6b",
+          "source": {
+            "repository": "h3-character-studio",
+            "path": "examples/presets/gatekeeper-pixel64/native/NW.png",
+            "sha256": "351a89ced7337a9cad15d904d647cd4ac2bf2ab042ff15cb8f5397e6dd49e8d8",
+            "method": "16x nearest-neighbor",
+            "input": {
+              "path": "NW-rear.png",
+              "sha256": "5d268c69230076348cb1503f5d5327a431cd4fa8e875a807e0371f0104662145",
+              "method": "fixed by body height and pelvis marker",
+              "direction": "NW"
+            }
+          }
+        }
+      },
+      "preview": {
+        "path": "gatekeeper-pixel64/preview.webp",
+        "sha256": "30d1a571c5c681abdbea851e5d841a3f438b9e3b62d2248d392af66c80490748"
+      },
+      "global_prompt": {
+        "retention_analysis": "保持原生低分辨率像素色块与约三头身大头、短躯干和短靴腿比例。银白双马尾、短紫披风、深紫分体轻甲、深色靴甲。燕尾闸盾平顶宽肩、盾底倒 V 缺口、盾面单条青绿门缝光。右手银剑身细直。"
+      },
+      "pixel_recipe": {
+        "sizes": [
+          64
+        ],
+        "finish": true,
+        "edge": "0.08"
+      },
+      "actions": [
+        {
+          "action": "walk",
+          "seed": "41",
+          "background": "auto",
+          "width": 768,
+          "height": 768,
+          "frames": 56,
+          "steps": 40,
+          "fps": 24.0,
+          "sampler": "res_multistep",
+          "scheduler": "simple",
+          "denoise": 1.0,
+          "tile_size": 256,
+          "overlap": 64,
+          "temporal_size": 64,
+          "temporal_overlap": 8,
+          "anchor_end": true,
+          "allow_upscale": false,
+          "name": {
+            "en": "01 Patrol · Brisk walk",
+            "zh-CN": "01 探路 · 果断快步"
+          },
+          "directions": [
+            "N",
+            "NE",
+            "E",
+            "SE",
+            "S",
+            "SW",
+            "W",
+            "NW"
+          ],
+          "loop": true,
+          "prompt_layer": {
+            "subject_definitions": "同一个匿名成年地下城守门人。身份图内多视图是同一人，配饰特写只定义装备。动作画面永远仅一人，只从方向图读镜头、人物比例、画风和站姿。",
+            "summary": "原地果断快步，保持参考图方向并完整交替换脚",
+            "detailed_description": "沿方向图所示朝向原地连续果断快步，完整交替换脚，步幅略大但不跑。前脚落地时膝略弯接住重心，后脚以脚尖蹬离并经过，再交替落地。始终有支撑脚，左右各走一步后继续重复，不起步收步。髋随承重略降、经过时略升，躯干不横晃。保持骨盆中心、角色大小和相机不变。发梢和披风小幅滞后回落，盾随臂极小幅自然摆动。"
+          },
+          "overrides": {
+            "S": {
+              "prompt_layer": {
+                "direction_detail": "脸和胸口正对镜头，双膝和靴子轮流前后错开。左手握燕尾盾并留在画面右侧，盾近乎直立且不遮靴子；右手握剑留在画面左侧，剑尖向下。全程不换侧、不镜像。纯色背景，无地面投影。",
+                "summary": "正面朝镜头原地果断快步，完整交替换脚",
+                "detailed_description": "从方向图的迈步姿势连续快步，步幅略大但不跑。前脚落地时膝略弯、接住重心，后脚以脚尖蹬离并从旁经过，再交替向镜头落地。始终有支撑脚，左右各走一步后继续重复，不起步收步。髋随承重略降、经过时略升，躯干不横晃。角色始终在原位置及同一尺度，发梢和披风小幅滞后回落。"
+              }
+            },
+            "N": {
+              "prompt_layer": {
+                "direction_detail": "纯背面朝画面上方迈步，整个片段只看见后脑、后肩和披风背面，不能回头或旋转。左手盾在画面左侧，盾背与握持为主，没有青绿门缝光；右手剑在画面右侧，剑尖向下。两腿轮流踩实和抬起，靴子从披风下方清楚露出。保持方向图的装备、双马尾、相机和角色基准位置，不换侧、不镜像。背景纯色，无脚底阴影或地面投影。"
+              }
+            },
+            "NE": {
+              "prompt_layer": {
+                "direction_detail": "后四分之三朝画面右上方迈步。看见后脑、披风背面和右侧肩甲，不露正脸或正胸。左手燕尾盾始终在身体远侧，尊重方向图的遮挡关系，不补造发光面；右手剑在可见侧，轻随手臂摆动，剑尖向下。保持方向图的装备、双马尾、相机和角色基准位置，不换侧、不镜像。背景纯色，无脚底阴影或地面投影。"
+              }
+            },
+            "E": {
+              "prompt_layer": {
+                "direction_detail": "严格正侧面面向画面右边，侧脸、肩与骨盆一直同向，不转成斜角。身体右侧靠镜头，右手垂剑可见，剑尖向下。左手燕尾盾在远侧，露出参考图相同的窄侧轮廓，不转到正面，也不换手。前后靴轮流沿画面水平踏地、通过和蹬离，不能双脚同时浮起。保持方向图的装备、双马尾、相机和角色基准位置，不换侧、不镜像。背景纯色，无脚底阴影或地面投影。"
+              }
+            },
+            "SE": {
+              "prompt_layer": {
+                "direction_detail": "正面四分之三朝画面右下方，胸甲、鼻尖和靴尖一直同向。左手燕尾盾在画面右前方，稳定而近乎直立，始终露出盾底缺口和单道青绿门缝，不能遮住靴子；右手银剑在其右手（画面左侧），剑尖朝下。保持方向图的装备、双马尾、相机和角色基准位置，不换侧、不镜像。背景纯色，无脚底阴影或地面投影。"
+              }
+            },
+            "SW": {
+              "prompt_layer": {
+                "direction_detail": "正面四分之三朝画面左下方，胸甲、鼻尖和靴尖一直同向。右手银剑在角色右侧靠画面左方，剑尖朝下；左手闸盾相对靠画面右后，保持参考图的透视和遮挡，露出的盾面保持单道青绿光，不改左右手。保持方向图的装备、双马尾、相机和角色基准位置，不换侧、不镜像。背景纯色，无脚底阴影或地面投影。"
+              }
+            },
+            "W": {
+              "prompt_layer": {
+                "direction_detail": "严格正侧面面向画面左边，侧脸、肩与骨盆一直同向，不转成斜角。左侧靠镜头，左手燕尾盾可见而近乎直立，不能遮住靴子，只显示参考图可见的盾面。右手剑在远侧、剑尖朝下，不因遮挡换手。前后靴轮流沿画面水平踏地、通过和蹬离，不能双脚同时浮起。保持方向图的装备、双马尾、相机和角色基准位置，不换侧、不镜像。背景纯色，无脚底阴影或地面投影。"
+              }
+            },
+            "NW": {
+              "prompt_layer": {
+                "direction_detail": "后四分之三朝画面左上方迈步。只看见后脑、左侧肩甲与披风背面，不露正脸或正胸。近侧左手握燕尾盾，看到挡板背面、握持和燕尾外轮廓，背面不发青绿光；远侧右手持银剑，局部遮挡保持不变。保持方向图的装备、双马尾、相机和角色基准位置，不换侧、不镜像。背景纯色，无脚底阴影或地面投影。"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "gatekeeper-original",
+      "name": {
+        "en": "Dungeon Gatekeeper · Original Proportions",
+        "zh-CN": "守门人 · 原始头身"
+      },
+      "authored_default": true,
+      "design": {
+        "path": "gatekeeper-original/design.png",
+        "sha256": "2bb4bd338a7f7455993f6e12f8677d5a082800c1cb7dd7a0f528ac558344bb63",
+        "source": {
+          "method": "Four-view and equipment identity board, created for this preset",
+          "generator": "built-in ImageGen",
+          "inputs": [
+            {
+              "path": "2026-12-05-dungeon-gate-knight/exports/actions-transparent/action-01.png",
+              "sha256": "ce9c7a930cba1045f7aa74655f8a8b74d83421ee842851673ffee6f16e3dff56"
+            },
+            {
+              "path": "2026-12-05-dungeon-gate-knight/exports/actions-transparent/action-05.png",
+              "sha256": "e7778583a46078f969645aadb0654df517eb96aa5db5204bdb4e02abada308ef"
+            },
+            {
+              "path": "2026-12-05-dungeon-gate-knight/iterations/r4-v1.png",
+              "sha256": "d31d2057b63b884700754f4155144cdc9a480260c65bc51dd952ef942dbdc432"
+            }
+          ]
+        }
+      },
+      "directions": {
+        "N": {
+          "path": "gatekeeper-original/N.png",
+          "sha256": "b2cda05e925496b7a978a9fe32a57031eb110bc1cfaf07b22bfe62e59e078c8d",
+          "source": {
+            "path": "N.png",
+            "sha256": "c7148dc32dea87d9b11d144f369c807d64d15b2905a8ab31428a61ef998aca19",
+            "method": "fixed by body height and pelvis marker",
+            "direction": "N"
+          }
+        },
+        "NE": {
+          "path": "gatekeeper-original/NE.png",
+          "sha256": "320966e2a6d9c2e8d85b15be9ed46f8355215e5d8df6aae18e6425342ab79cb6",
+          "source": {
+            "path": "NE.png",
+            "sha256": "cd491bee5fd80abfa97e49cea90910c64d167575ddce3799ad685c6b5465ffc8",
+            "method": "fixed by body height and pelvis marker",
+            "direction": "NE"
+          }
+        },
+        "E": {
+          "path": "gatekeeper-original/E.png",
+          "sha256": "52e5af5684b4523c73a5c60b9bbaf0ab4886d6b13a3c29247b78672e15002668",
+          "source": {
+            "path": "E.png",
+            "sha256": "e37c4b4fd9e4212bd923fba23b3e1b0363ee965f6366d317ad1cb401d45a19fb",
+            "method": "fixed by body height and pelvis marker",
+            "direction": "E"
+          }
+        },
+        "SE": {
+          "path": "gatekeeper-original/SE.png",
+          "sha256": "06db7099dedba8da33c84437a294b609dd8fa5f105dc9a7fe39908e364ad8a91",
+          "source": {
+            "path": "SE.png",
+            "sha256": "afdf227bc81e3fa028dbcaaf3228e4697a3ce6701505479550efecd81b2e4a2d",
+            "method": "fixed by body height and pelvis marker",
+            "direction": "SE"
+          }
+        },
+        "S": {
+          "path": "gatekeeper-original/S.png",
+          "sha256": "bb858a33860a898fdae271238e06b8936c8862cb059e3dd1412095931862d427",
+          "source": {
+            "path": "2026-12-05-dungeon-gate-knight/exports/actions-transparent/action-01.png",
+            "sha256": "ce9c7a930cba1045f7aa74655f8a8b74d83421ee842851673ffee6f16e3dff56",
+            "method": "fixed by body height and pelvis marker",
+            "direction": "S"
+          }
+        },
+        "SW": {
+          "path": "gatekeeper-original/SW.png",
+          "sha256": "7830cb75f593c46e04e7e74439f23e094c7def0b622e0c320e235a6b0e1da4de",
+          "source": {
+            "path": "SW.png",
+            "sha256": "62fdeaefbdc16a8c6af4a62ac8847d30b4819a39dee904601d895b58480429bf",
+            "method": "fixed by body height and pelvis marker",
+            "direction": "SW"
+          }
+        },
+        "W": {
+          "path": "gatekeeper-original/W.png",
+          "sha256": "ee5a8ef0857242373f69e5018aca158aa66f0da5101cddfdb4a172c0440c266e",
+          "source": {
+            "path": "W.png",
+            "sha256": "bd9a94bef8027306ca62fe8123413cbbfe1ef405ae518ee64fece6a8f1ca00e4",
+            "method": "fixed by body height and pelvis marker",
+            "direction": "W"
+          }
+        },
+        "NW": {
+          "path": "gatekeeper-original/NW.png",
+          "sha256": "528c3caded1cef337b9bee450698790965e2e0648285e8ba8515da8d5749012b",
+          "source": {
+            "path": "NW-rear.png",
+            "sha256": "bb7f830ac5addcbc518bde0f4adc8c7a417adbc5d4f1bfd5bb66792f02b99b98",
+            "method": "fixed by body height and pelvis marker",
+            "direction": "NW"
+          }
+        }
+      },
+      "preview": {
+        "path": "gatekeeper-original/preview.webp",
+        "sha256": "d37c7b7290288ec12939e33acac4f68d09193daf3a4b47e50b53e0d3c93f4310"
+      },
+      "global_prompt": {
+        "retention_analysis": "保持参考图正常成人头身、修长腿身关系、细暗紫描线与像素插画质感。银白双马尾、短紫披风、深紫分体轻甲、深色靴甲。燕尾闸盾平顶宽肩、盾底倒 V 缺口、盾面单条青绿门缝光。右手银剑身细直。"
+      },
+      "pixel_recipe": {
+        "sizes": [
+          128,
+          256
+        ],
+        "finish": true,
+        "edge": "0.08"
+      },
+      "actions": [
+        {
+          "action": "walk",
+          "seed": "41",
+          "background": "auto",
+          "width": 768,
+          "height": 768,
+          "frames": 56,
+          "steps": 40,
+          "fps": 24.0,
+          "sampler": "res_multistep",
+          "scheduler": "simple",
+          "denoise": 1.0,
+          "tile_size": 256,
+          "overlap": 64,
+          "temporal_size": 64,
+          "temporal_overlap": 8,
+          "anchor_end": true,
+          "allow_upscale": false,
+          "name": {
+            "en": "01 Patrol · Brisk walk",
+            "zh-CN": "01 探路 · 果断快步"
+          },
+          "directions": [
+            "N",
+            "NE",
+            "E",
+            "SE",
+            "S",
+            "SW",
+            "W",
+            "NW"
+          ],
+          "loop": true,
+          "prompt_layer": {
+            "subject_definitions": "同一个匿名成年地下城守门人。身份图内多视图是同一人，配饰特写只定义装备。动作画面永远仅一人，只从方向图读镜头、人物比例、画风和站姿。",
+            "summary": "原地果断快步，保持参考图方向并完整交替换脚",
+            "detailed_description": "沿方向图所示朝向原地连续果断快步，完整交替换脚，步幅略大但不跑。前脚落地时膝略弯接住重心，后脚以脚尖蹬离并经过，再交替落地。始终有支撑脚，左右各走一步后继续重复，不起步收步。髋随承重略降、经过时略升，躯干不横晃。保持骨盆中心、角色大小和相机不变。发梢和披风小幅滞后回落，盾随臂极小幅自然摆动。"
+          },
+          "overrides": {
+            "S": {
+              "prompt_layer": {
+                "direction_detail": "脸和胸口正对镜头，双膝和靴子轮流前后错开。左手握燕尾盾并留在画面右侧，盾近乎直立且不遮靴子；右手握剑留在画面左侧，剑尖向下。全程不换侧、不镜像。纯色背景，无地面投影。",
+                "summary": "正面朝镜头原地果断快步，完整交替换脚",
+                "detailed_description": "从方向图的迈步姿势连续快步，步幅略大但不跑。前脚落地时膝略弯、接住重心，后脚以脚尖蹬离并从旁经过，再交替向镜头落地。始终有支撑脚，左右各走一步后继续重复，不起步收步。髋随承重略降、经过时略升，躯干不横晃。角色始终在原位置及同一尺度，发梢和披风小幅滞后回落。"
+              }
+            },
+            "N": {
+              "prompt_layer": {
+                "direction_detail": "纯背面朝画面上方迈步，整个片段只看见后脑、后肩和披风背面，不能回头或旋转。左手盾在画面左侧，盾背与握持为主，没有青绿门缝光；右手剑在画面右侧，剑尖向下。两腿轮流踩实和抬起，靴子从披风下方清楚露出。保持方向图的装备、双马尾、相机和角色基准位置，不换侧、不镜像。背景纯色，无脚底阴影或地面投影。"
+              }
+            },
+            "NE": {
+              "prompt_layer": {
+                "direction_detail": "后四分之三朝画面右上方迈步。看见后脑、披风背面和右侧肩甲，不露正脸或正胸。左手燕尾盾始终在身体远侧，尊重方向图的遮挡关系，不补造发光面；右手剑在可见侧，轻随手臂摆动，剑尖向下。保持方向图的装备、双马尾、相机和角色基准位置，不换侧、不镜像。背景纯色，无脚底阴影或地面投影。"
+              }
+            },
+            "E": {
+              "prompt_layer": {
+                "direction_detail": "严格正侧面面向画面右边，侧脸、肩与骨盆一直同向，不转成斜角。身体右侧靠镜头，右手垂剑可见，剑尖向下。左手燕尾盾在远侧，露出参考图相同的窄侧轮廓，不转到正面，也不换手。前后靴轮流沿画面水平踏地、通过和蹬离，不能双脚同时浮起。保持方向图的装备、双马尾、相机和角色基准位置，不换侧、不镜像。背景纯色，无脚底阴影或地面投影。"
+              }
+            },
+            "SE": {
+              "prompt_layer": {
+                "direction_detail": "正面四分之三朝画面右下方，胸甲、鼻尖和靴尖一直同向。左手燕尾盾在画面右前方，稳定而近乎直立，始终露出盾底缺口和单道青绿门缝，不能遮住靴子；右手银剑在其右手（画面左侧），剑尖朝下。保持方向图的装备、双马尾、相机和角色基准位置，不换侧、不镜像。背景纯色，无脚底阴影或地面投影。"
+              }
+            },
+            "SW": {
+              "prompt_layer": {
+                "direction_detail": "正面四分之三朝画面左下方，胸甲、鼻尖和靴尖一直同向。右手银剑在角色右侧靠画面左方，剑尖朝下；左手闸盾相对靠画面右后，保持参考图的透视和遮挡，露出的盾面保持单道青绿光，不改左右手。保持方向图的装备、双马尾、相机和角色基准位置，不换侧、不镜像。背景纯色，无脚底阴影或地面投影。"
+              }
+            },
+            "W": {
+              "prompt_layer": {
+                "direction_detail": "严格正侧面面向画面左边，侧脸、肩与骨盆一直同向，不转成斜角。左侧靠镜头，左手燕尾盾可见而近乎直立，不能遮住靴子，只显示参考图可见的盾面。右手剑在远侧、剑尖朝下，不因遮挡换手。前后靴轮流沿画面水平踏地、通过和蹬离，不能双脚同时浮起。保持方向图的装备、双马尾、相机和角色基准位置，不换侧、不镜像。背景纯色，无脚底阴影或地面投影。"
+              }
+            },
+            "NW": {
+              "prompt_layer": {
+                "direction_detail": "后四分之三朝画面左上方迈步。只看见后脑、左侧肩甲与披风背面，不露正脸或正胸。近侧左手握燕尾盾，看到挡板背面、握持和燕尾外轮廓，背面不发青绿光；远侧右手持银剑，局部遮挡保持不变。保持方向图的装备、双马尾、相机和角色基准位置，不换侧、不镜像。背景纯色，无脚底阴影或地面投影。"
+              }
+            }
+          }
+        }
+      ]
     }
   ]
 }

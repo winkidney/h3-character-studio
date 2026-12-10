@@ -13,10 +13,18 @@ from .aw import chroma, dark_edges, direct, motion_constraints, sample
 from .aw.core import export_frames
 from .messages import Progress
 
-SIZES = (128, 256)
+DEFAULT_SIZES = (128, 256)
+SIZES = (64, *DEFAULT_SIZES)
 MAX_FRAMES = 260
 MAX_PNG = 36 * 1024 * 1024
 DEFAULT_EDGE_FINISH = {"toonout": True, "rgba": False}
+
+
+def validate_sizes(sizes, *, allow_empty=False):
+    if (not isinstance(sizes, (list, tuple)) or (not sizes and not allow_empty)
+            or any(type(size) is not int or size not in SIZES for size in sizes)):
+        raise ValueError("Choose 64 px, 128 px or 256 px sprite sizes")
+    return tuple(sorted(set(sizes)))
 
 
 def options_from_draft(mode, settings, *, loop=True):
@@ -30,6 +38,9 @@ def options_from_draft(mode, settings, *, loop=True):
         return value.strip()
 
     options = dict(loop=settings.get("loop", loop))
+    if "sizes" in settings:
+        options["sizes"] = settings["sizes"]
+    sizes = validate_sizes(options.get("sizes", DEFAULT_SIZES))
     if type(options["loop"]) is not bool:
         raise ValueError("Loop must be on or off")
     for field, key in (("start", "start"), ("stop", "stop")):
@@ -38,9 +49,9 @@ def options_from_draft(mode, settings, *, loop=True):
     for field, key in (("crop", "crop"), ("pivot", "pivot"), ("durations", "durations_ms")):
         if text(field):
             options[key] = [int(value) for value in text(field).split(",")]
-    validate_pivot(options.get("pivot", [128, 240]))
+    validate_pivot(options.get("pivot", [128, 240]), sizes)
     if regions := text("regions"):
-        motion_constraints.parse_regions(regions, SIZES)
+        motion_constraints.parse_regions(regions, sizes)
         options["motion_regions"] = regions
     if "finish" in settings:
         options["edge_finish"] = settings["finish"]
@@ -58,8 +69,11 @@ def options_from_draft(mode, settings, *, loop=True):
     return freeze_options({"mode": mode}, options, new_job=True)
 
 
-def validate_pivot(pivot):
-    if len(pivot) != 2 or any(type(p) is not int or not 0 <= p < 256 or p % 2 for p in pivot):
+def validate_pivot(pivot, sizes=DEFAULT_SIZES):
+    step = 4 if 64 in sizes else 2
+    if len(pivot) != 2 or any(type(p) is not int or not 0 <= p < 256 or p % step for p in pivot):
+        if step == 4:
+            raise ValueError("Use pivot x,y multiples of four on the 256 px canvas to align 64 px exactly")
         raise ValueError("Use an even pivot x,y on the 256 px canvas so 128 px is exactly aligned")
 
 
@@ -67,6 +81,8 @@ def freeze_options(source, options, *, new_job=False):
     if not isinstance(options, dict):
         raise ValueError("Pixel options must be an object")
     options = dict(options)
+    if "sizes" in options:
+        options["sizes"] = list(validate_sizes(options["sizes"]))
     mode = source.get("mode")
     if mode == "toonout":
         options["max_edge_fit_error"] = chroma.edge_fit_limit(
@@ -195,12 +211,13 @@ def regions_and_timing(source, options):
         values = [Fraction(d, 1000) for d in durations]
     else:
         values = [Fraction(source["frames"][i]["duration"]) for i in chosen]
-    regions = motion_constraints.parse_regions(options.get("motion_regions", ""), SIZES)
+    regions = motion_constraints.parse_regions(options.get("motion_regions", ""), options.get("sizes", DEFAULT_SIZES))
     return chosen, values, regions
 
 
 def validate_options(source, options):
-    freeze_options(source, options)
+    options = freeze_options(source, options)
+    sizes = options.get("sizes", DEFAULT_SIZES)
     w, h = source["size"]
     side = min(w, h)
     x, y = (w - side) // 2, (h - side) // 2
@@ -211,13 +228,15 @@ def validate_options(source, options):
     if not (0 <= x0 < x1 <= w and 0 <= y0 < y1 <= h and x1 - x0 == y1 - y0 >= 256):
         raise ValueError("Use a square crop of at least 256 pixels inside the original canvas")
     pivot = options.get("pivot") or [128, 240]
-    validate_pivot(pivot)
+    validate_pivot(pivot, sizes)
     chosen, durations, regions = regions_and_timing(source, options)
     if type(options.get("loop", True)) is not bool:
         raise ValueError("Loop must be on or off")
     character_motion = [key for key in ("foot_contact", "tail_sway") if key in options]
     if character_motion and (len(character_motion) != 1 or regions is not None):
         raise ValueError("Apply only one native motion constraint at a time")
+    if character_motion and 64 in sizes:
+        raise ValueError("64 px is not available with native foot contact or tail motion correction")
     if "foot_contact" in options:
         locomotion.validate(options["foot_contact"])
     if "tail_sway" in options and (list(crop) != [0, 0, w, h] or w != h or not source.get("provenance", {}).get("master")):
@@ -227,6 +246,8 @@ def validate_options(source, options):
 
 def process(root, target, source, options, *, recovered=None, repaired=None, cancelled=lambda: False, progress=lambda _: None):
     crop, pivot, chosen, durations, regions = validate_options(source, options)
+    sizes = validate_sizes(options.get("sizes", DEFAULT_SIZES))
+    native_motion = "foot_contact" in options or "tail_sway" in options
     use_box = options.get("edge_finish", False)
     finishing = {"mode": "box-only" if use_box else "nearest"}
     raw = verified(root, source["frames"])
@@ -242,7 +263,9 @@ def process(root, target, source, options, *, recovered=None, repaired=None, can
     if len(paths) != len(raw):
         raise ValueError("Recovered sequence does not cover the original")
     target.mkdir(parents=True, exist_ok=False)
-    by_size = {size: [] for size in SIZES}
+    # Existing native motion recipes still need the 128 grid when exporting only 256.
+    render_sizes = sorted(set(sizes) | ({128} if native_motion else set()))
+    by_size = {size: [] for size in render_sizes}
     for i, index in enumerate(chosen):
         if cancelled():
             raise InterruptedError("Pixel processing cancelled")
@@ -261,7 +284,7 @@ def process(root, target, source, options, *, recovered=None, repaired=None, can
         box = (alpha.point([0] * 128 + [255] * 128) if use_box else alpha).getbbox()
         if not box or not (crop[0] < box[0] and crop[1] < box[1] and crop[2] > box[2] and crop[3] > box[3]):
             raise ValueError(f"Frame {index + 1} is empty or touches the crop boundary")
-        for size in SIZES:
+        for size in render_sizes:
             frame = sample.sample(image, size, crop)[0] if use_box else direct.resize_frame(image, crop, size)
             direct.check_silhouette(frame)
             by_size[size].append(frame)
@@ -273,7 +296,8 @@ def process(root, target, source, options, *, recovered=None, repaired=None, can
         [master] = verified(root, [source["provenance"]["master"]])
         by_size[128], motion = tail_sway.retarget(read_png(master).convert("RGBA"), by_size[128], options["tail_sway"])
     if motion is not None:
-        by_size[256] = [frame.resize((256, 256), Image.Resampling.NEAREST) for frame in by_size[128]]
+        if 256 in sizes:
+            by_size[256] = [frame.resize((256, 256), Image.Resampling.NEAREST) for frame in by_size[128]]
         for frame in by_size[128]:
             direct.check_silhouette(frame)
     boundaries = [0]
@@ -286,7 +310,8 @@ def process(root, target, source, options, *, recovered=None, repaired=None, can
         boundaries.append(round(pts * 1000))
     preview_ms = [b - a for a, b in zip(boundaries, boundaries[1:])]
     variants = []
-    for size, frames in by_size.items():
+    for size in sizes:
+        frames = by_size[size]
         destination = target / str(size)
         evidence = None
         if regions:

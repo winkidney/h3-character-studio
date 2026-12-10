@@ -24,9 +24,8 @@ def basic_motion_workspace(store, locale, *, global_prompt=None, recipe=None):
         nodes.append(motion.node(store, dict(id=project.uid(), name=zh if locale == "zh-CN" else en,
                                              common=dict(action=kind, seed="" if kind in ("walk", "run") else "41", steps=40, frames=56, fps=24),
                                              directions=directions, overrides={}, prompt_layer=layer, loop=True), editing=True))
-    recipes = {node["id"]: recipe or {"edge": "0.08"} for node in nodes}
     return dict(action_nodes=nodes, global_prompt=motion.prompt_layer(global_prompt or {}),
-                canvas_draft=canvas.workspace(store, {"recipes": recipes}, nodes))
+                canvas_draft=canvas.with_action_recipe(store, nodes, recipe or {"edge": "0.08"}))
 
 
 class Catalog:
@@ -42,7 +41,8 @@ class Catalog:
         self.entries = {entry["id"]: entry for entry in data["presets"]}
 
     def choices(self):
-        return [{"id": key, "name": entry["name"], "animated_preview": bool(entry.get("preview"))}
+        return [{"id": key, "name": entry["name"], "animated_preview": bool(entry.get("preview")),
+                 "authored_default": entry.get("authored_default", False)}
                 for key, entry in self.entries.items()]
 
     @staticmethod
@@ -123,6 +123,5 @@ class Catalog:
         workspace = {"action_nodes": nodes, "identity": refs["design"]["id"], "preset": key,
                      "global_prompt": motion.prompt_layer(entry.get("global_prompt", {}))}
         if recipe := entry.get("pixel_recipe"):
-            recipes = {node["id"]: recipe for node in nodes}
-            workspace["canvas_draft"] = canvas.workspace(store, {"recipes": recipes}, nodes)
+            workspace["canvas_draft"] = canvas.with_action_recipe(store, nodes, recipe)
         store.save_workspace(workspace)

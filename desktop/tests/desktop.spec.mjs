@@ -218,7 +218,7 @@ test('installed canvas keeps a chosen raw version, previews a finish, and export
   }
 });
 
-test('three bundled presets, Mini rails, direction overrides and saved card layout',async({},testInfo)=>{
+test('bundled presets, Mini rails, direction overrides and saved card layout',async({},testInfo)=>{
   const root=await mkdtemp(path.join(tmpdir(),'h3-canvas-presets-'));
   const data=path.join(root,'studio');
   await preset(data);
@@ -227,7 +227,7 @@ test('three bundled presets, Mini rails, direction overrides and saved card layo
     app=await launch(data);
     let page=await app.firstWindow();
     const presets=page.getByRole('button',{name:/8 views/});
-    await expect(presets).toHaveCount(3);
+    await expect(presets).toHaveCount(5);
     const previewImages=['A-Cheng','Moon Charm Girl'].map(title=>presets.filter({hasText:title}).locator('img'));
     const expectArtAboveTitle=async()=>{
       for(const button of await presets.all()){
@@ -484,6 +484,85 @@ test('prompt layers stay synchronized without moving the canvas or leaking into 
     const reopened=(await state(page)).project;
     expect(reopened.global_prompt).toEqual(saved.global_prompt);
     expect(reopened.action_nodes).toEqual(saved.action_nodes);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('processes, previews and exports a native 64 px sprite without changing the legacy default',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-canvas-64-'));
+  const data=path.join(root,'studio');
+  const target=path.join(root,'project');
+  const folder=path.join(root,'exports');
+  await mkdir(target);
+  await mkdir(folder);
+  await preset(data);
+  let app;
+  try {
+    app=await launch(data);
+    const page=await app.firstWindow();
+    await pickFolder(app,target);
+    await page.getByLabel('Motion template',{exact:true}).selectOption('original');
+    await page.getByRole('button',{name:'New blank project'}).click();
+    await expect(card(page,'design')).toBeVisible();
+    const files=['000','001'].map(i=>fileURLToPath(new URL('./fixtures/walk-S/'+i+'.png',import.meta.url)));
+    await picks(app,files);
+    await page.getByRole('button',{name:'Import original PNG frames',exact:true}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'Choose ordered PNG files'}).click();
+    await expect.poll(async()=>(await state(page)).project.sources.length).toBe(1);
+    const source=(await state(page)).project.sources[0];
+    const finishId='pixel-'+source.id;
+    const panel=card(page,finishId);
+    await jump(page,finishId);
+    await panel.getByRole('button',{name:'Use this version'}).click();
+    await panel.getByRole('button',{name:'Render pixel version'}).click();
+    await expect.poll(async()=>(await state(page)).project.renders.length).toBe(1);
+    const [old]=(await state(page)).project.renders;
+    expect(old.variants.map(v=>v.size)).toEqual([128,256]);
+
+    await jump(page,'export');
+    const output=card(page,'export');
+    let editor=await parameters(page,output);
+    await editor.getByRole('checkbox',{name:'64 × 64'}).check();
+    await editor.getByRole('checkbox',{name:'128 × 128'}).uncheck();
+    await editor.getByRole('checkbox',{name:'256 × 256'}).uncheck();
+    await closeEditor(editor);
+    await expect(output.getByText(/Some versions lack 64/)).toBeVisible();
+    await expect(output.getByRole('button',{name:/^Export all latest/})).toBeDisabled();
+
+    await jump(page,finishId);
+    editor=await parameters(page,panel);
+    const sizes=editor.getByRole('group',{name:'Pixel output sizes'});
+    await sizes.getByRole('checkbox',{name:'64 × 64'}).check();
+    await sizes.getByRole('checkbox',{name:'128 × 128'}).uncheck();
+    await sizes.getByRole('checkbox',{name:'256 × 256'}).uncheck();
+    await closeEditor(editor);
+    await panel.getByRole('button',{name:'Render pixel version'}).click();
+    await expect.poll(async()=>(await state(page)).project.renders.length).toBe(2);
+    const newRender=(await state(page)).project.renders.find(r=>r.id!==old.id);
+    expect(newRender.variants.map(v=>v.size)).toEqual([64]);
+    await panel.getByRole('button',{name:'Enlarge preview'}).last().click();
+    const preview=page.getByRole('dialog');
+    const sprite=preview.getByRole('img',{name:'Rendered sprite frame'});
+    await expect.poll(()=>sprite.evaluate(img=>[img.naturalWidth,img.naturalHeight])).toEqual([64,64]);
+    await page.keyboard.press('Escape');
+    await expect(preview).toBeHidden();
+
+    await jump(page,'export');
+    await pickFolder(app,folder);
+    await output.getByRole('button',{name:/^Export all latest/}).click();
+    await expect(page.getByRole('status').filter({hasText:'Saved to'})).toBeVisible();
+    const [bundle]=await readdir(folder);
+    const payload=JSON.parse(await readFile(path.join(folder,bundle,'character.json'),'utf8'));
+    const [variant]=payload.clips[0].variants;
+    expect(payload.sizes).toEqual([64]);
+    expect(variant.pivot).toEqual([32,60]);
+    expect(variant.durations_ms).toEqual([42,41]);
+    expect(variant.preview).toMatch(/\/64\/preview\.webp$/);
+    const first=await readFile(path.join(folder,bundle,variant.frames[0].path));
+    expect([first.readUInt32BE(16),first.readUInt32BE(20),first[25]]).toEqual([64,64,6]);
+    expect((await state(page)).project.jobs.some(job=>job.kind==='h3')).toBe(false);
   } finally {
     await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});
@@ -887,6 +966,79 @@ test('offline bundle is reviewed before import and foreign weights are refused',
   }
 });
 
+test('recommended Gatekeeper templates keep their own eight directions and default sizes',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-gatekeeper-templates-'));
+  const profile=path.join(root,'profile');
+  await preset(profile,'zh-CN');
+  let app;
+  try {
+    app=await launch(profile);
+    const page=await app.firstWindow();
+    for(const [i,[id,name,sizes]] of [
+      ['gatekeeper-pixel64','守门人 · 64*64 真像素生成',[64]],
+      ['gatekeeper-original','守门人 · 原始头身',[128,256]]
+    ].entries()){
+      const dest=path.join(root,id);
+      await mkdir(dest);
+      await pickFolder(app,dest);
+      if(i)await page.getByRole('button',{name:'新建项目',exact:true}).click();
+      await expect(page.getByLabel('动作模板',{exact:true})).toHaveValue('recommended');
+      await page.getByRole('button',{name:/完整人设/}).filter({hasText:name}).click();
+      await expect.poll(async()=>(await state(page)).project?.preset).toBe(id);
+      const snapshot=(await state(page)).project;
+      expect(snapshot.name).toBe(name);
+      expect(Object.keys(snapshot.masters)).toHaveLength(8);
+      expect(snapshot.identity).toBeTruthy();
+      expect(snapshot.action_nodes.map(n=>[n.name,n.directions.length,n.common.steps])).toEqual([['01 探路 · 果断快步',8,40]]);
+      expect(snapshot.canvas_draft.export_sizes).toEqual(sizes);
+    }
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+for(const [id,title,sizes] of [
+  ['gatekeeper-pixel64-v1','Dungeon Gatekeeper · 64×64 True Pixel Generation',[64]],
+  ['gatekeeper-original-v1','Dungeon Gatekeeper · Original Proportions',[128,256]]
+]){
+  test(`offline Gatekeeper sample opens and exports eight walk loops · ${id}`,async()=>{
+    test.setTimeout(180_000);
+    const root=await mkdtemp(path.join(tmpdir(),'h3-gatekeeper-offline-'));
+    const profile=path.join(root,'profile');
+    let app;
+    try {
+      await preset(profile);
+      app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+      const page=await app.firstWindow();
+      await page.getByRole('button',{name:`Open the ${title} sample`,exact:true}).click();
+      await expect.poll(async()=>{
+        const s=await state(page);
+        return {id:s.project?.sample,renders:s.project?.renders.length};
+      },{timeout:100_000}).toEqual({id,renders:8});
+      const s=await state(page);
+      expect(s.h3?.phase).not.toBe('ready');
+      expect(s.project.canvas_draft.export_sizes).toEqual(sizes);
+      expect(s.project.jobs.map(j=>[j.kind,j.state])).toEqual(Array.from({length:8},()=>['pixels','done']));
+      expect(s.project.renders.map(r=>r.variants.map(v=>v.size))).toEqual(Array.from({length:8},()=>sizes));
+      const guide=page.getByRole('complementary',{name:'Next step'});
+      await guide.getByRole('button',{name:'Show',exact:true}).click();
+      const dest=path.join(root,'export');
+      await mkdir(dest);
+      await pickFolder(app,dest);
+      await card(page,'export').getByRole('button',{name:'Export all latest · 8',exact:true}).click();
+      await expect(page.getByRole('status').filter({hasText:'Saved to'})).toBeVisible();
+      const [folder]=await readdir(dest);
+      const manifest=JSON.parse(await readFile(path.join(dest,folder,'character.json'),'utf8'));
+      expect(manifest.clips.map(c=>c.direction).sort()).toEqual(['E','N','NE','NW','S','SE','SW','W']);
+      for(const c of manifest.clips)expect(c.variants.map(v=>v.size)).toEqual(sizes);
+    } finally {
+      await cleanupDesktop(app);
+      await rm(root,{recursive:true,force:true,maxRetries:3});
+    }
+  });
+}
+
 test('start cards lead into the sample, the guide follows its progress and reset keeps a backup', async () => {
   const root=await mkdtemp(path.join(tmpdir(),'h3-onboarding-'));
   const profile=path.join(root,'profile');
@@ -896,7 +1048,7 @@ test('start cards lead into the sample, the guide follows its progress and reset
     app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
     const page=await app.firstWindow();
     await expect(page.getByRole('button',{name:'Get H3 ready',exact:true})).toBeVisible();
-    await expect(page.getByText('Generating needs H3',{exact:true})).toHaveCount(3);
+    await expect(page.getByText('Generating needs H3',{exact:true})).toHaveCount(5);
     await page.getByRole('button',{name:'Open the DeepSeek Whale Girl sample',exact:true}).click();
     const guide=page.getByRole('complementary',{name:'Next step'});
     await expect(guide).toBeVisible();

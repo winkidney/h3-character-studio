@@ -55,7 +55,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   const [closing,setClosing]=useState(false);
   const [edits,setEdits]=useState<{key:string;value:Workspace}>();
   const [tasks,setTasks]=useState(false);
-  const [basicTemplate,setBasicTemplate]=useState(true);
+  const [template,setTemplate]=useState<'recommended'|'basic'|'original'>('recommended');
   const [projectDialog,setProjectDialog]=useState<'new'|'open'>();
   const [settingsSection,setSettingsSection]=useState<'appearance'|'h3'>();
   const [setupNotice,setSetupNotice]=useState<{error:boolean;issue:Issue}>();
@@ -166,7 +166,9 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   };
   const pickProject=async(kind:'new'|'open',preset?:string)=>{
     const [path]=await window.studio.choose('folder');
-    if(path)await changeProject('project.'+kind,{path,...(preset?{preset}:{}),...(kind==='new'&&basicTemplate?{template:'basic'}:{})});
+    const authored=state?.presets.find(p=>p.id===preset)?.authored_default;
+    const basic=template==='basic'||(template==='recommended'&&!authored);
+    if(path)await changeProject('project.'+kind,{path,...(preset?{preset}:{}),...(kind==='new'&&basic?{template:'basic'}:{})});
   };
   const queue=async(rows:MotionSubmission[])=>{
     if(workspace&&await run('h3.enqueueNodes',{workspace,actions:rows}))setEdits(current=>current?.value===draft?undefined:current);
@@ -175,7 +177,8 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   const openH3Settings=()=>setSettingsSection('h3');
   const alert=preferenceError?{error:true,issue:{key:'error.preferences'}}:notice;
   const presets=<><label className="project-template">{t('welcome.motionTemplate')}
-    <NativeSelect aria-label={t('welcome.motionTemplate')} value={basicTemplate?'basic':'original'} onChange={e=>setBasicTemplate(e.target.value==='basic')}>
+    <NativeSelect aria-label={t('welcome.motionTemplate')} value={template} onChange={e=>setTemplate(e.target.value as typeof template)}>
+      <option value="recommended">{t('welcome.recommendedMotions')}</option>
       <option value="basic">{t('welcome.basicMotions')}</option>
       <option value="original">{t('welcome.authoredMotions')}</option>
     </NativeSelect>
@@ -222,7 +225,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
     {!project||!workspace?<main className="welcome">
       <header className="welcome-heading"><div className="eyebrow">{t('welcome.eyebrow')}</div>
         <h1>{t('welcome.heading')}</h1><p>{t('start.description')}</p></header>
-      <StartCards state={state} busy={busy} ownLabel={t(basicTemplate?'welcome.ownReferences':'welcome.blank')} onSample={id=>void changeProject('project.sample',{id})} onSetup={openH3Settings}
+      <StartCards state={state} busy={busy} ownLabel={t(template==='original'?'welcome.blank':'welcome.ownReferences')} onSample={id=>void changeProject('project.sample',{id})} onSetup={openH3Settings}
         onOwn={()=>void pickProject('new')}/>
       <section className="welcome-presets" aria-label={t('welcome.presets')}>
         <h2>{t('start.presetsTitle')}</h2><p className="muted">{t('start.presetsBody')}</p>
@@ -243,7 +246,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       {projectDialog&&<DialogContent className={projectDialog==='new'?'preset-dialog':'recent-dialog'}>
         <DialogHeader><DialogTitle>{t(projectDialog==='new'?'shell.new':'shell.open')}</DialogTitle>
           <DialogDescription>{t(projectDialog==='new'?'welcome.simpleDescription':'welcome.recent')}</DialogDescription></DialogHeader>
-        {projectDialog==='new'?<>{presets}<Button variant="outline" onClick={()=>void pickProject('new')}>{t(basicTemplate?'welcome.ownReferences':'welcome.blank')}</Button></>:
+        {projectDialog==='new'?<>{presets}<Button variant="outline" onClick={()=>void pickProject('new')}>{t(template==='original'?'welcome.blank':'welcome.ownReferences')}</Button></>:
           <><div className="recent">{recent}</div><Button variant="outline" onClick={()=>void pickProject('open')}><FolderOpenIcon/>{t('edit.browse')}</Button></>}
       </DialogContent>}
     </Dialog>

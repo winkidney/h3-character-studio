@@ -83,6 +83,25 @@ class ExportTests(unittest.TestCase):
             self.export(formats=["gif"])
         self.assertEqual(list(self.out.iterdir()), [])
 
+    def test_64_variant_exports_with_its_own_grid_and_timing(self):
+        source = self.p.artifact(self.renders[0]["source"], "source")
+        render = pixels.process(self.p.root, self.p.owned("runs", project.uid()), source, {"sizes": [64]})
+        self.renders = [self.p.put("render", render)]
+        result = self.export(sizes=[64], zip=True)
+        target = Path(result["folder"])
+        [clip] = json.loads((target / "character.json").read_text(encoding="utf-8"))["clips"]
+        [variant] = clip["variants"]
+        self.assertEqual((variant["size"], variant["pivot"], variant["durations_ms"]), (64, [32, 60], [83, 42, 125]))
+        with Image.open(target / variant["preview"]) as preview:
+            self.assertEqual(preview.size, (64, 64))
+        with zipfile.ZipFile(result["zip"]) as bundle:
+            self.assertIsNone(bundle.testzip())
+
+    def test_requesting_64_from_an_old_render_is_not_silently_ignored(self):
+        with self.assertRaisesRegex(ValueError, "Reprocess.*64"):
+            self.export(sizes=[64, 128])
+        self.assertEqual(list(self.out.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()

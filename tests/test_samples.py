@@ -131,6 +131,39 @@ class SampleBundleTest(unittest.TestCase):
             raw = next(s for s in p.items("source") if "sample_recipe" not in s["provenance"])
             self.studio.sample_recipe(p, raw["id"])
 
+    def test_bundled_size_recipe_sets_export_and_survives_reopen(self):
+        with zipfile.ZipFile(self.zip) as bundle:
+            files = {name: bundle.read(name) for name in bundle.namelist() if name != "sample.json"}
+        self.meta["pixel_recipe"] = {"sizes": [64], "finish": True}
+        self.meta["clips"][0]["pixel_options"] = {"sizes": [64], "edge_finish": True}
+        self.meta["clips"][0]["recipe"]["pixel_options"] = {"max_edge_fit_error": 0.08}
+        samples.build_zip(self.zip, self.meta, files)
+        self.write_index()
+        self.studio.samples = samples.Samples(self.folder, Path(self.temp.name) / "home")
+        self.studio.open_sample("acheng-test")
+        p = self.studio.active
+        job = next(j for j in p.snapshot()["jobs"] if j["label"] == "walk-S")
+        self.assertEqual(p.job(job["id"])["spec"]["options"], {"sizes": [64], "edge_finish": True})
+        source = next(row for row in p.items("source") if row["label"] == "walk-S")
+        replay = self.studio.sample_recipe(p, source["id"])
+        self.assertEqual(replay["pixel_options"]["max_edge_fit_error"], 0.08)
+        self.studio.open(p.root)
+        draft = p.get("canvas_draft")
+        self.assertEqual(draft["export_sizes"], [64])
+        self.assertEqual(draft["recipes"][p.get("action_nodes")[0]["id"]], {"sizes": [64], "finish": True})
+
+    def test_external_matte_can_replay_h3_without_queueing_toonout(self):
+        self.studio.open_sample("acheng-test")
+        p = self.studio.active
+        source = next(row for row in p.items("source") if row["label"] == "walk-S")
+        self.meta["clips"][0]["recipe"]["auto_pixels"] = False
+        with patch.object(self.studio.samples, "meta", return_value=self.meta):
+            replay = self.studio.sample_recipe(p, source["id"])
+        self.assertFalse(replay["auto_pixels"])
+        self.assertNotIn("pixel_options", replay)
+        self.assertEqual((replay["direction"], replay["settings"]["steps"]), ("S", 40))
+        self.assertIn(prompts.WALK_BODY, replay["final_prompt"])
+
     def test_changed_zip_or_frame_is_refused_before_anything_is_created(self):
         with zipfile.ZipFile(self.zip, "a") as bundle:
             bundle.writestr("extra.txt", "x")

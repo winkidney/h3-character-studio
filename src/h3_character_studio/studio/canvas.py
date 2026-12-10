@@ -2,6 +2,12 @@
 import json
 
 from .project import assert_id
+from .pixels import DEFAULT_SIZES, SIZES, validate_sizes
+
+
+def with_action_recipe(project, actions, recipe):
+    return workspace(project, {"recipes": {node["id"]: recipe for node in actions},
+                               "export_sizes": recipe.get("sizes", list(DEFAULT_SIZES))}, actions)
 
 
 def workspace(project, data, actions):
@@ -10,11 +16,11 @@ def workspace(project, data, actions):
     allowed = {action["id"] for action in actions}
     recipes = data.get("recipes", {})
     inputs = data.get("inputs", {})
-    sizes = data.get("export_sizes", [128, 256])
+    sizes = data.get("export_sizes", list(DEFAULT_SIZES))
     ids = data.get("export_ids", [])
     if not isinstance(recipes, dict) or not isinstance(inputs, dict) or len(inputs) > 2048:
         raise ValueError("Invalid branch settings")
-    reusable = {"loop", "finish", "edge", "repair", "pivot", "regions"}
+    reusable = {"loop", "finish", "edge", "repair", "pivot", "regions", "sizes"}
     if any(not isinstance(row, dict) or row.keys() - reusable for row in recipes.values()):
         raise ValueError("An action recipe cannot contain settings for a specific source")
     kept = {}
@@ -25,6 +31,8 @@ def workspace(project, data, actions):
         if "repair" in row and (not isinstance(row["repair"], dict)
                 or any(not isinstance(value, str) for value in row["repair"].values())):
             raise ValueError("Invalid editable edge repair settings")
+        if "sizes" in row:
+            row = {**row, "sizes": list(validate_sizes(row["sizes"]))}
         if id not in allowed:
             try:
                 source = project.artifact(assert_id(id), "source")
@@ -43,10 +51,10 @@ def workspace(project, data, actions):
         if branch != (action_id if action_id in allowed else source_id):
             raise ValueError("The raw version does not belong to this branch")
         bindings[branch] = source_id
-    if (not isinstance(sizes, list) or len(sizes) > 2 or any(type(n) is not int or n not in (128, 256) for n in sizes)
+    if (not isinstance(sizes, list) or len(sizes) > len(SIZES)
             or not isinstance(ids, list) or len(ids) > 2048):
         raise ValueError("Invalid export selection")
     for id in ids:
         project.artifact(assert_id(id), "render")
     return dict(recipes=kept, inputs=bindings,
-                export_sizes=sorted(set(sizes)), export_ids=list(dict.fromkeys(ids)))
+                export_sizes=list(validate_sizes(sizes, allow_empty=True)), export_ids=list(dict.fromkeys(ids)))

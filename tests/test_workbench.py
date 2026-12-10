@@ -104,6 +104,43 @@ class WorkbenchTest(unittest.TestCase):
         self.assertEqual({row["id"]: row["direction"] for row in self.studio.presets.action_templates()},
                          {"eat-rice": "SE", "wear-basin": "SW"})
 
+    def test_gatekeeper_presets_keep_proportions_and_size_specific_export_defaults(self):
+        defaults = {p["id"]: p["authored_default"] for p in self.studio.presets.choices()}
+        self.assertFalse(defaults["acheng"])
+        for key, sizes in (("gatekeeper-pixel64", [64]), ("gatekeeper-original", [128, 256])):
+            with self.subTest(preset=key):
+                self.assertTrue(defaults[key])
+                p = self.create(key)
+                [action] = p.get("action_nodes")
+                draft = p.get("canvas_draft")
+                self.assertEqual(draft["export_sizes"], sizes)
+                self.assertEqual(draft["recipes"][action["id"]], {"sizes": sizes, "finish": True, "edge": "0.08"})
+                self.assertTrue(action["loop"])
+                self.assertEqual(action["common"]["action"], "walk")
+                assets = self.studio.presets.verify(key)
+                options = pixels.options_from_draft("toonout", draft["recipes"][action["id"]])
+                takes = motion.compile_node(p, action, pixel_options=options)
+                self.assertEqual({s["direction"] for s in takes}, set(prompts.DIRECTION_TEXT))
+                for spec in takes:
+                    d = spec["direction"]
+                    self.assertEqual(spec["settings"]["steps"], 40)
+                    self.assertEqual((spec["settings"]["width"], spec["settings"]["height"]), (768, 768))
+                    self.assertEqual((spec["settings"]["frames"], spec["settings"]["fps"]), (56, 24))
+                    self.assertEqual(spec["pixel_options"]["sizes"], sizes)
+                    self.assertEqual(spec["identity_reference"]["sha256"], assets["design"][1]["sha256"])
+                    self.assertEqual(spec["generation_reference"]["sha256"], assets[d][1]["sha256"])
+                    self.assertIn(action["overrides"][d]["prompt_layer"]["direction_detail"], spec["final_prompt"])
+                    with Image.open(assets[d][0]) as direction:
+                        self.assertEqual((direction.mode, direction.size), ("RGBA", (1024, 1024)))
+                        if sizes == [64]:
+                            native = assets[d][0].parent / "native" / f"{d}.png"
+                            self.assertEqual(core.digest(native), assets[d][1]["source"]["sha256"])
+                            with Image.open(native) as image:
+                                self.assertEqual((image.mode, image.size), ("RGBA", (64, 64)))
+                                self.assertEqual(image.resize((1024, 1024), Image.Resampling.NEAREST).tobytes(), direction.tobytes())
+                if sizes == [64]:
+                    self.assertIn("64*64 真像素生成", p.get("name"))
+
     def test_unknown_template_leaves_new_project_folder_empty(self):
         folder = self.temp / "project"
         folder.mkdir()

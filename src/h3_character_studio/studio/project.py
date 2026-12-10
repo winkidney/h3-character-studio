@@ -17,7 +17,7 @@ from .. import core, reference, workflow
 from .install import read_json
 from .messages import Notice
 from .aw.chroma import DEFAULT_MAX_EDGE_FIT_ERROR
-from .pixels import freeze_options, read_png, relative
+from .pixels import DEFAULT_SIZES, SIZES, freeze_options, read_png, relative, validate_sizes
 
 EXPORT_FORMATS = ("frames", "atlas", "webp")
 
@@ -393,11 +393,10 @@ class Project:
             raise ValueError("Only project-owned preview images can be opened")
         return str(path)
 
-    def export(self, folder, ids, sizes=(128, 256), formats=EXPORT_FORMATS, *, archive=False, metadata=None,
+    def export(self, folder, ids, sizes=DEFAULT_SIZES, formats=EXPORT_FORMATS, *, archive=False, metadata=None,
                progress=lambda _: None, cancelled=lambda: False):
         """Copy chosen renders into a new folder. ``metadata(render)`` returns each clip's provenance, or None."""
-        if not isinstance(sizes, (list, tuple)) or not sizes or any(type(s) is not int or s not in (128, 256) for s in sizes):
-            raise ValueError("Choose 128 px, 256 px or both export sizes")
+        sizes = validate_sizes(sizes)
         if not isinstance(formats, (list, tuple)) or not formats or any(f not in EXPORT_FORMATS for f in formats):
             raise ValueError("Choose PNG frames, the atlas, the animated WebP or several of them")
         folder = Path(folder).resolve(strict=True)
@@ -425,6 +424,8 @@ class Project:
                 progress({"key": "progress.export", "values": {"count": done, "total": len(ids)}})
                 assert_id(id)
                 render = self.artifact(id, "render")
+                if 64 in sizes and not any(variant["size"] == 64 for variant in render["variants"]):
+                    raise Notice("error.exportNeeds64", "Reprocess this version with 64 × 64 selected before exporting")
                 clip = {k: render[k] for k in ("id", "label", "direction", "visual_approval")}
                 # Readable folder names; the render id breaks ties so two takes never share a folder.
                 base = re.sub(r"[^\w-]+", "-", f'{render["label"]}-{render["direction"]}', flags=re.UNICODE).strip("-")[:60] or id
@@ -432,7 +433,7 @@ class Project:
                 names.add(folder_name)
                 clip["folder"], clip["variants"] = folder_name, []
                 for variant in render["variants"]:
-                    if type(variant["size"]) is not int or variant["size"] not in (128, 256):
+                    if type(variant["size"]) is not int or variant["size"] not in SIZES:
                         raise ValueError("Unknown export size")
                     if variant["size"] not in sizes:
                         continue

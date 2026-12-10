@@ -57,6 +57,44 @@
         "path": "moon-v1.webp",
         "sha256": "b973b1fd1dca886e6994d6983138b5277b95c3663b731e979e4362696b8c4cce"
       }
+    },
+    {
+      "id": "gatekeeper-pixel64-v1",
+      "preset": "gatekeeper-pixel64",
+      "name": {
+        "en": "Dungeon Gatekeeper · 64×64 True Pixel Generation",
+        "zh-CN": "守门人 · 64*64 真像素生成"
+      },
+      "summary": {
+        "en": "Eight-direction brisk walk · 64×64",
+        "zh-CN": "八向果断快步循环 · 64×64"
+      },
+      "zip": "gatekeeper-pixel64-v1.zip",
+      "sha256": "4b2f01afd3097f7079da55f181b4537cfd3f1adf88b78d94aabb15e0133f0ba5",
+      "size": 41981771,
+      "preview": {
+        "path": "gatekeeper-pixel64-v1.webp",
+        "sha256": "30d1a571c5c681abdbea851e5d841a3f438b9e3b62d2248d392af66c80490748"
+      }
+    },
+    {
+      "id": "gatekeeper-original-v1",
+      "preset": "gatekeeper-original",
+      "name": {
+        "en": "Dungeon Gatekeeper · Original Proportions",
+        "zh-CN": "守门人 · 原始头身"
+      },
+      "summary": {
+        "en": "Eight-direction brisk walk · 128×128 / 256×256",
+        "zh-CN": "八向果断快步循环 · 128×128 / 256×256"
+      },
+      "zip": "gatekeeper-original-v1.zip",
+      "sha256": "1ac502ac0838a5462badbff5ba1163e5407e716b307d206bf01800fd63eb48cb",
+      "size": 39895238,
+      "preview": {
+        "path": "gatekeeper-original-v1.webp",
+        "sha256": "d37c7b7290288ec12939e33acac4f68d09193daf3a4b47e50b53e0d3c93f4310"
+      }
     }
   ]
 }

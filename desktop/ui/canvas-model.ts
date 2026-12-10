@@ -1,4 +1,4 @@
-import {isDirectionalMotion} from './types';
+import {defaultSpriteSizes, isDirectionalMotion, spriteSizes, type ExportSize} from './types';
 import type {Message} from './i18n';
 import type {ActionNode, CanvasDraft, Direction, Job, JobState, MotionOptions, PixelSettings, Project, PromptLayer, Source, State} from './types';
 
@@ -10,7 +10,7 @@ const active=new Set<JobState>(['queued','running','cancelling','reconcile','unk
 export const taskActive=(job:Job)=>active.has(job.state);
 
 export function canvasDraft(saved:Partial<CanvasDraft>):CanvasDraft {
-  return {recipes:saved.recipes??{},inputs:saved.inputs??{},export_ids:saved.export_ids??[],export_sizes:saved.export_sizes??[128,256]};
+  return {recipes:saved.recipes??{},inputs:saved.inputs??{},export_ids:saved.export_ids??[],export_sizes:saved.export_sizes??[...defaultSpriteSizes]};
 }
 
 export function branchFor(source:Source, actions:ActionNode[]) {
@@ -81,7 +81,7 @@ const integerList=(text:string)=>text.split(',').map(x=>/^[-+]?\d+$/.test(x.trim
 const integerIn=(value:unknown,min:number,max:number):value is number=>
   typeof value==='number'&&Number.isInteger(value)&&value>=min&&value<=max;
 
-function validRegions(value:string) {
+function validRegions(value:string, sizes:readonly ExportSize[]) {
   try{
     const parsed=JSON.parse(value);
     if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||
@@ -90,14 +90,17 @@ function validRegions(value:string) {
     if(!Array.isArray(canvas)||canvas.length!==2||!canvas.every(n=>integerIn(n,1,2048))||
       !Array.isArray(rectangles)||rectangles.length<1||rectangles.length>32)return false;
     const [w,h]=canvas;
-    if(margin!==undefined&&(!integerIn(margin,0,16)||canvas.some(n=>margin*128%n!==0)))return false;
-    return rectangles.every(box=>Array.isArray(box)&&box.length===4&&box.every((n,i)=>integerIn(n,0,canvas[i%2])&&n*128%canvas[i%2]===0)
+    if(margin!==undefined&&(!integerIn(margin,0,16)||sizes.some(s=>canvas.some(n=>margin*s%n!==0))))return false;
+    return rectangles.every(box=>Array.isArray(box)&&box.length===4&&box.every((n,i)=>
+      integerIn(n,0,canvas[i%2])&&sizes.every(s=>n*s%canvas[i%2]===0))
       &&box[0]<box[2]&&box[1]<box[3]&&box[2]<=w&&box[3]<=h);
   }catch{return false;}
 }
 
 export function pixelIssue(settings:PixelSettings, state:State, mode:Source['mode'], source?:Source):Message|undefined {
   const invalid={key:'board.pixelInvalid'};
+  const sizes:readonly ExportSize[]=settings.sizes??defaultSpriteSizes;
+  if(!sizes.length||sizes.some(size=>!spriteSizes.includes(size)))return invalid;
   const params=state.pixel_options;
   if(mode==='toonout'){
     const edge=settings.edge??String(params.max_edge_fit_error.default);
@@ -114,9 +117,9 @@ export function pixelIssue(settings:PixelSettings, state:State, mode:Source['mod
   }
   if(settings.pivot?.trim()){
     const pivot=integerList(settings.pivot);
-    if(pivot.length!==2||pivot.some(n=>!between(n,0,255)||n%2!==0))return invalid;
+    if(pivot.length!==2||pivot.some(n=>!between(n,0,255)||n%(sizes.includes(64)?4:2)!==0))return invalid;
   }
-  if(settings.regions?.trim()&&!validRegions(settings.regions))return invalid;
+  if(settings.regions?.trim()&&!validRegions(settings.regions,sizes))return invalid;
   if(!source)return undefined;
   const count=source.frames.length;
   const start=settings.start?.trim()?integerList(settings.start)[0]:0;
