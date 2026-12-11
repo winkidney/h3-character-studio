@@ -1,11 +1,9 @@
 import {useState} from 'react';
-import {CheckIcon, CrosshairIcon, PlayIcon, RotateCcwIcon, XIcon} from 'lucide-react';
+import {CheckIcon, CrosshairIcon, RotateCcwIcon, XIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {useI18n} from './i18n';
 import {taskActive} from './canvas-model';
-import {presetAsset, type Project, type State} from './types';
-
-export const sampleAsset=(id:string)=>'studio-asset://sample/preview?'+new URLSearchParams({id});
+import type {Project, State} from './types';
 
 type Step={id:'references'|'raw'|'pixels'|'export'; done:boolean};
 
@@ -62,28 +60,11 @@ export function NextStep({project,state,references,onJump,onH3Settings,onImport,
   </aside>;
 }
 
-export function StartCards({state,busy,ownLabel,onSample,onSetup,onOwn}:{state?:State;busy:boolean;ownLabel:string;
-  onSample:(id:string)=>void;onSetup:()=>void;onOwn:()=>void}) {
-  const {t,locale}=useI18n();
+export function StartCards({state,busy,ownLabel,onSetup,onOwn}:{state?:State;busy:boolean;ownLabel:string;
+  onSetup:()=>void;onOwn:()=>void}) {
+  const {t}=useI18n();
   const phase=state?.h3?.phase??'checking';
   return <div className="start-cards">
-    <section className="start-card sample" aria-labelledby="start-sample-title">
-      <span><small className="eyebrow">{t('start.sampleEyebrow')}</small>
-        <strong id="start-sample-title">{t('start.sampleTitle')}</strong>
-        <small>{t('start.sampleBody')}</small></span>
-      <div className="start-samples">
-        {(state?.samples??[]).map(sample=><button key={sample.id} type="button" className="start-sample" disabled={busy}
-          onClick={()=>onSample(sample.id)} aria-label={t('welcome.openSample',{name:sample.name[locale]})}>
-          <picture className="start-art">
-            <source media="(prefers-reduced-motion: no-preference)" srcSet={sampleAsset(sample.id)}/>
-            <img src={presetAsset(sample.preset,'S')} alt=""/>
-          </picture>
-          <strong>{sample.name[locale]}</strong>
-          <small>{sample.summary[locale]}</small>
-          <span className="start-cta"><PlayIcon/>{t('welcome.sample')}</span>
-        </button>)}
-      </div>
-    </section>
     <button type="button" className="start-card" onClick={onSetup} data-phase={phase}
       aria-label={t(phase==='ready'?'start.setupReady':'start.setupTitle')} aria-describedby="start-setup-body">
       <span><small className="eyebrow">{t('start.setupEyebrow')}</small>

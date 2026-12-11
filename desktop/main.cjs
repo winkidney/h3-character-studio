@@ -14,6 +14,7 @@ const ops = new Set([
   'native.open', 'native.resume', 'models.select', 'models.download', 'pack.install', 'runtime.select', 'runtime.auto',
   'bundle.inspect', 'bundle.install', 'h3.prepare', 'setup.cancel', 'setup.sources', 'source.matte_export', 'source.matte_import',
   'matting.update',
+  'library.refresh', 'library.open', 'library.export', 'library.cancel',
 ]);
 
 protocol.registerSchemesAsPrivileged([{scheme: 'studio-asset', privileges: {standard: true, secure: true}},
@@ -55,6 +56,7 @@ function launchWorker() {
   const tool = process.env.H3_STUDIO_MATTING_TOOL || (app.isPackaged ? path.join(bundle, 'matting') : '');
   if (tool && existsSync(path.join(tool, 'studio-manifest.json'))) args.push('--matting-tool', tool);
   if (process.env.H3_STUDIO_MATTING_URL) args.push('--matting-url', process.env.H3_STUDIO_MATTING_URL);
+  if (process.env.H3_STUDIO_NO_ONLINE_LIBRARY === '1') args.push('--no-online-library');
   if (app.isPackaged) args.push('--runtime-pin', path.join(bundle, 'runtime-pin.txt'));
   else {
     args.push('--dev-root', repo);
@@ -111,7 +113,8 @@ function call(method, params, controlTimeout = 0) {
   const request = wireRequest(id, method, params);
   if (Buffer.byteLength(request) > maxRequest) return Promise.reject(new StudioError('error.requestTooLarge'));
   const timeout = controlTimeout || (/^(models\.|pack\.|bundle\.install$|h3\.prepare$)/.test(method) ? 12 * 60 * 60 * 1000 :
-    method === 'sprites.export' ? 60 * 60 * 1000 : method.startsWith('source.matte_') ? 10 * 60 * 1000 : 1000 * 150);
+    ['sprites.export','library.open','library.export'].includes(method) ? 60 * 60 * 1000 :
+    method.startsWith('source.matte_') ? 10 * 60 * 1000 : 1000 * 150);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
@@ -242,10 +245,11 @@ function startApp() {
   protocol.handle('studio-asset', async request => {
     try {
       const url = new URL(request.url);
-      if (request.method !== 'GET' || url.pathname !== '/preview' || !['project','preset','sample'].includes(url.host)) return new Response(null, {status: 403});
+      if (request.method !== 'GET' || url.pathname !== '/preview' || !['project','preset','sample','library'].includes(url.host)) return new Response(null, {status: 403});
       const id = url.searchParams.get('id');
       const file = url.host === 'project' ? await call('asset.path', {project:id, path:url.searchParams.get('path')}) :
         url.host === 'sample' ? await call('sample.asset', {id}) :
+        url.host === 'library' ? await call('library.preview', {id, revision:Number(url.searchParams.get('revision'))}) :
         await call('preset.asset', {id, role:url.searchParams.get('role')});
       return await net.fetch(pathToFileURL(file).href);
     } catch {
@@ -272,6 +276,7 @@ function startApp() {
         for (const item of [result.folder, result.zip]) if (typeof item === 'string') revealable.add(item);
       }
       if (method === 'source.matte_export' && typeof result?.zip === 'string') revealable.add(result.zip);
+      if (method === 'library.export' && typeof result === 'string') revealable.add(result);
       if (method === 'native.open') {
         const url = new URL(result);
         const permitted = url.protocol === 'http:' && url.hostname === '127.0.0.1' && !!url.port;

@@ -1,13 +1,21 @@
 """Persistence for editable canvas settings, separate from immutable job inputs."""
 import json
 
-from .project import assert_id
+from .project import EXPORT_FORMATS, assert_id
 from .pixels import DEFAULT_SIZES, SIZES, validate_sizes
 
 
 def with_action_recipe(project, actions, recipe):
     return workspace(project, {"recipes": {node["id"]: recipe for node in actions},
                                "export_sizes": recipe.get("sizes", list(DEFAULT_SIZES))}, actions)
+
+
+def export_options(value):
+    if (not isinstance(value, dict) or not isinstance(value.get("formats"), list)
+            or any(f not in EXPORT_FORMATS for f in value["formats"])
+            or any(type(value.get(k)) is not bool for k in ("zip", "metadata"))):
+        raise ValueError("Invalid export formats")
+    return {"formats": list(dict.fromkeys(value["formats"])), "zip": value["zip"], "metadata": value["metadata"]}
 
 
 def workspace(project, data, actions):
@@ -56,5 +64,8 @@ def workspace(project, data, actions):
         raise ValueError("Invalid export selection")
     for id in ids:
         project.artifact(assert_id(id), "render")
-    return dict(recipes=kept, inputs=bindings,
-                export_sizes=list(validate_sizes(sizes, allow_empty=True)), export_ids=list(dict.fromkeys(ids)))
+    saved = dict(recipes=kept, inputs=bindings,
+                 export_sizes=list(validate_sizes(sizes, allow_empty=True)), export_ids=list(dict.fromkeys(ids)))
+    if "export_options" in data:
+        saved["export_options"] = export_options(data["export_options"])
+    return saved

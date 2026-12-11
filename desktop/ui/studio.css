@@ -151,6 +151,15 @@ textarea {resize:vertical}
 .preset-footer strong {font-size:1rem;font-weight:660}
 .preset-footer small {display:block;color:var(--muted-ink);margin-top:3px;font-size:.78rem}
 .preset-footer svg {width:16px;flex:none;color:var(--accent-ink)}
+.library-heading {display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:8px}
+.library-heading p {margin:4px 0 0;font-size:.86rem}
+.library-template {display:block;width:100%;text-align:start}
+.library-template:focus-visible {outline:2px solid var(--accent-ink);outline-offset:-2px}
+.library-card-actions {display:grid;gap:8px;padding:0 14px 14px}
+.library-card-actions select {max-width:100%}
+.library-no-art {display:grid;place-items:center;color:var(--muted-ink)}
+.library-no-art svg {width:38px;height:38px}
+.library-share {max-height:90vh;overflow:auto}
 .welcome-actions {display:flex;gap:7px;flex-wrap:wrap;margin:20px 0 14px}
 .recent {display:flex;align-items:center;gap:6px;flex-wrap:wrap;max-height:10rem;overflow:auto;border-top:1px solid var(--border);padding-top:10px}
 .recent h2 {font-size:.8rem;color:var(--muted-ink);margin-right:5px;font-weight:650}
@@ -444,7 +453,7 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 
 .project-template { margin-bottom: .65rem; display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; font-weight: 600; }
 
-.start-cards {display:grid; grid-template-columns:2fr 1fr 1fr; gap:12px; margin:4px 0 26px}
+.start-cards {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:4px 0 26px}
 .start-card {display:flex; flex-direction:column; gap:8px; text-align:start; border:1px solid var(--border); border-radius:10px;
   padding:14px; background:var(--panel); color:var(--foreground); cursor:pointer; min-width:0}
 .start-card:hover:not(:disabled) {border-color:var(--accent-ink)}

@@ -24,7 +24,7 @@ async function launch(data,env=process.env) {
     .catch(error=>{if(error.code!=='EEXIST')throw error;});
   const executablePath = process.env.H3_TEST_EXECUTABLE;
   const app=await electron.launch({args:[...(executablePath?[]:['.']),`--user-data-dir=${data}`,...headless],
-    ...(executablePath?{executablePath}:{}),env:withoutWayland(env),timeout:45_000});
+    ...(executablePath?{executablePath}:{}),env:withoutWayland({...env,H3_STUDIO_NO_ONLINE_LIBRARY:'1'}),timeout:45_000});
   await expect.poll(()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0]?.isVisible())).toBe(true);
   app.context().setDefaultTimeout(25_000);
   return app;
@@ -1172,6 +1172,84 @@ test('matting update stays pending when Settings is closed and reopened',async()
     await expect(settings.getByText('v0.3.0',{exact:true})).toBeVisible();
     await expect(check).toBeEnabled();
   });
+});
+
+test('built-in project covers show the still when animation is missing or cannot load',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-library-cover-'));
+  let app;
+  try {
+    await preset(root);
+    app=await launch(root);
+    const page=await app.firstWindow();
+    const cdp=await page.context().newCDPSession(page);
+    await cdp.send('Network.enable');
+    await cdp.send('Network.setCacheDisabled',{cacheDisabled:true});
+    const cover=id=>page.locator('[data-library-id="'+id+'"] .preset-art img');
+    const loaded=async(id,role)=>{
+      await expect.poll(()=>cover(id).evaluate(img=>[
+        new URL(img.currentSrc||img.src).searchParams.get('role'),img.complete&&img.naturalWidth>0,
+      ]),{timeout:5000}).toEqual([role,true]);
+    };
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await loaded('deepseek','S');
+    await loaded('acheng','preview');
+    await expect(page.locator('[data-library-id=deepseek] picture source')).toHaveCount(0);
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await loaded('deepseek','S');
+    await loaded('acheng','S');
+
+    // Return a network failure for the configured WebP and a real PNG for its still fallback.
+    await app.evaluate(({protocol,net},png)=>{
+      protocol.unhandle('studio-asset');
+      protocol.handle('studio-asset',request=>{
+        const url=new URL(request.url);
+        return url.searchParams.get('id')==='acheng'&&url.searchParams.get('role')==='S'?
+          net.fetch(png):new Response(null,{status:404});
+      });
+    },new URL('./fixtures/walk-S/000.png',import.meta.url).href);
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.reload();
+    await loaded('acheng','S');
+    await expect(page.locator('[data-library-id=acheng] picture source')).toHaveCount(0);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('a built-in project has both library actions and can export a local template share',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-project-share-'));
+  const profile=path.join(root,'profile'), target=path.join(root,'project'), output=path.join(root,'exports');
+  await Promise.all([preset(profile),mkdir(target),mkdir(output)]);
+  let app;
+  try {
+    app=await launch(profile);
+    const page=await app.firstWindow();
+    const library=page.getByRole('region',{name:'Project library'});
+    const card=library.locator('[data-library-id=gatekeeper-pixel64]');
+    await expect(card).toHaveCount(1);
+    await expect(card.getByRole('button',{name:/Open the .* sample/})).toBeVisible();
+    await pickFolder(app,target);
+    await card.getByRole('button',{name:'Use as template',exact:true}).click();
+    const share=page.getByRole('button',{name:'Share project',exact:true});
+    await share.click();
+    const dialog=page.getByRole('dialog',{name:'Share project',exact:true});
+    await dialog.getByLabel('Library ID',{exact:true}).fill('desktop-share-test');
+    await dialog.getByLabel('Credit',{exact:true}).fill('Test studio');
+    await dialog.getByLabel('Sharing terms',{exact:true}).fill('Test fixture');
+    await expect(dialog.getByLabel('Contents')).toHaveValue('template');
+    await pickFolder(app,output);
+    await dialog.getByRole('button',{name:'Export share package',exact:true}).click();
+    await expect(dialog).toBeHidden();
+    const packageBytes=await readFile(path.join(output,'desktop-share-test-r1.h3share.zip'));
+    expect(packageBytes.subarray(0, 4)).toEqual(Buffer.from([0x50,0x4b,0x03,0x04]));
+    expect(packageBytes.includes(Buffer.from('definition.zip'))).toBe(true);
+    expect(packageBytes.includes(Buffer.from('results.zip'))).toBe(false);
+    await expect(page.getByText(/Saved share package to/)).toBeVisible();
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
 });
 
 test('recommended Gatekeeper templates keep their own eight directions and default sizes',async()=>{

@@ -10,7 +10,8 @@ const active=new Set<JobState>(['queued','running','cancelling','reconcile','unk
 export const taskActive=(job:Job)=>active.has(job.state);
 
 export function canvasDraft(saved:Partial<CanvasDraft>):CanvasDraft {
-  return {recipes:saved.recipes??{},inputs:saved.inputs??{},export_ids:saved.export_ids??[],export_sizes:saved.export_sizes??[...defaultSpriteSizes]};
+  return {recipes:saved.recipes??{},inputs:saved.inputs??{},export_ids:saved.export_ids??[],
+    export_sizes:saved.export_sizes??[...defaultSpriteSizes],...(saved.export_options?{export_options:saved.export_options}:{})};
 }
 
 export function branchFor(source:Source, actions:ActionNode[]) {

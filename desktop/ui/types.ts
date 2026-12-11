@@ -12,7 +12,7 @@ export type Version = {number: number; created: number};
 export type Source = {id: string; label: string; size: [number, number]; direction: Direction; frames: Frame[];
   version: Version;
   mode: 'rgba' | 'toonout'; provenance: {provider: string; sample?: boolean; action?: Motion;
-    action_id?: string; name?: string; loop?: boolean; sample_recipe?: string; master?: Pick<Image, 'sha256'>;
+    action_id?: string; name?: string; loop?: boolean; sample_recipe?: string; shared_recipe?: object; master?: Pick<Image, 'sha256'>;
     background?: string; branch?: string; derived_from?: string; tool?: {name: string; version?: string}}};
 export type Variant = {size: number; pivot: [number, number]; atlas: string; preview: string; frames: Frame[]};
 export type FinishingMode = 'nearest'|'box-only'|'green-repair'|'magenta-repair';
@@ -52,11 +52,19 @@ export type PixelRecipe = Omit<PixelSettings,'start'|'stop'|'crop'|'durations'>;
 export const spriteSizes=[64,128,256] as const;
 export const defaultSpriteSizes=[128,256] as const;
 export type ExportSize = typeof spriteSizes[number];
-export type CanvasDraft = {recipes:Record<string,PixelRecipe>; inputs:Record<string,string>; export_ids:string[]; export_sizes:ExportSize[]};
+export type ExportOptions = {formats:('frames'|'atlas'|'webp')[]; zip:boolean; metadata:boolean};
+export type CanvasDraft = {recipes:Record<string,PixelRecipe>; inputs:Record<string,string>; export_ids:string[]; export_sizes:ExportSize[];
+  export_options?:ExportOptions};
 export type Workspace = {name:string; action_nodes:ActionNode[]; global_prompt:PromptLayer; pixel_draft:PixelDraft; canvas_draft:CanvasDraft};
 export type MotionSubmission = {id:string; directions?:Direction[]; process:boolean};
 export type Preset = {id:string; animated_preview?:boolean; authored_default?:boolean; name:Record<Preferences['locale'],string>};
 export type SampleChoice = {id:string; preset:string; name:Record<Preferences['locale'],string>; summary:Record<Preferences['locale'],string>};
+export type LibraryVersion = {id:string; revision:number; name:Record<Preferences['locale'],string>;
+  summary?:Record<Preferences['locale'],string>|null; location:'builtin'|'online'; compatible:boolean; min_studio?:string;
+  author?:string; license?:string; preview:boolean; authored:boolean; listed?:boolean; example:boolean;
+  template_cached:boolean; example_cached:boolean; template_bytes?:number; example_bytes?:number};
+export type LibraryState = {items:{id:string;versions:LibraryVersion[]}[]; status:'idle'|'refreshing'|'ready'|'offline';
+  progress?:SetupProgress|null};
 export type ActionTemplate = Preset & {direction:Direction;settings:Partial<MotionCommon>;prompt_layer:PromptLayer;loop:boolean};
 export type JobDetails = {prompt?:string; detail:string; direction_input?:Pick<Image,'path'|'sha256'>; spec:{
   seed:string; background?:string; settings:Partial<MotionDraft>;
@@ -66,6 +74,7 @@ export type JobDetails = {prompt?:string; detail:string; direction_input?:Pick<I
 export type EditableRecipe = {draft:MotionDraft; name:string; loop:boolean; omitted_guides:number;
   prompt_layer:PromptLayer; direction_detail:string; legacy_prompt:string; legacy_full_body:boolean};
 export type Project = {id: string; root: string; name: string; sample?: string|null; draft: Template; paused: boolean; selected: string | null;
+  library_origin?:{id:string;revision:number;example:boolean}|null;
   identity: string|null; preset: string|null; action_nodes: ActionNode[]; global_prompt:PromptLayer; pixel_draft: PixelDraft; canvas_draft: Partial<CanvasDraft>;
   masters: Partial<Record<Direction,string>>; references: string[]; images: Image[]; sources: Source[]; renders: Render[];
   canvas_positions: Partial<Record<string,{x:number;y:number}>>; saved_templates: Template[]; jobs: Job[];
@@ -73,6 +82,7 @@ export type Project = {id: string; root: string; name: string; sample?: string|n
 export type H3Readiness = {phase:'checking'|'starting'|'ready'} |
   {phase:'blocked'|'failed'; issue:Issue};
 export type State = {project: Project | null; recent: string[]; presets: Preset[]; samples: SampleChoice[]; action_templates: ActionTemplate[]; directions: Record<Direction,string>;
+  library: LibraryState;
   actions: Record<Motion,string>; h3_options:MotionOptions; pixel_options: {max_edge_fit_error:NumberControl;
     edge_finish_defaults:Record<Source['mode'],boolean>; dark_edge_repair:Record<DarkEdgeParameter,NumberControl>};
   pack: {ready:boolean; platform:string; installable:boolean; local:boolean; path:string|null;

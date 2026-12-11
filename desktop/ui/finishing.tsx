@@ -14,7 +14,7 @@ import {EditorDialog} from './editor-dialog';
 import {renderTitle, sourceTitle, versionDate} from './history';
 import {pixelIssue, takeGroup} from './canvas-model';
 import {translate, useI18n, type Issue} from './i18n';
-import {defaultSpriteSizes, directions, spriteSizes, type ActionNode, type CanvasDraft, type DarkEdgeParameter, type Direction, type ExportSize, type Invoke,
+import {defaultSpriteSizes, directions, spriteSizes, type ActionNode, type CanvasDraft, type DarkEdgeParameter, type Direction, type ExportOptions, type ExportSize, type Invoke,
   type PixelEdgeFailure, type PixelRecipe, type PixelSettings, type Project, type SetupProgress, type Source, type State} from './types';
 
 function SizeChecks({sizes,edit,requireOne=false}:{sizes:readonly ExportSize[];edit:(next:ExportSize[])=>void;requireOne?:boolean}) {
@@ -187,7 +187,8 @@ export function FinishingCard({project,state,branch,actions,sources,bound,recipe
         <Button variant="outline" size="sm" disabled={candidate.id===bound?.id} onClick={bind}>
           {candidate.id===bound?.id?<CheckIcon/>:<FilmIcon/>}{t(candidate.id===bound?.id?'board.isBound':'board.useVersion')}
         </Button>
-        {candidate.provenance.sample_recipe&&<Button variant="ghost" size="sm" onClick={()=>onUseRecipe(candidate)}>{t('history.useRecipe')}</Button>}
+        {(candidate.provenance.sample_recipe||candidate.provenance.shared_recipe)&&<Button variant="ghost" size="sm"
+          onClick={()=>onUseRecipe(candidate)}>{t('history.useRecipe')}</Button>}
       </div>
       <InlinePreview project={project} picked={'source:'+candidate.id} player={branch+'/reference'}/>
       <MattePanel key={candidate.id} project={project} state={state} source={candidate} branch={branch} run={run}
@@ -232,19 +233,20 @@ export function FinishingCard({project,state,branch,actions,sources,bound,recipe
 }
 
 type ExportFormat='frames'|'atlas'|'webp';
-type ExportOptions={formats:ExportFormat[];zip:boolean;metadata:boolean};
 const exportFormats:ExportFormat[]=['frames','atlas','webp'];
 const optionsKey='h3.export.options';
 
-// Output formats are a personal habit, not project data, so they live with the app instead of the project file.
+export function preferredExportOptions():ExportOptions {
+  try {
+    const saved=JSON.parse(localStorage.getItem(optionsKey)??'null') as ExportOptions|null;
+    if(saved&&saved.formats.length&&saved.formats.every(f=>exportFormats.includes(f)))return saved;
+  } catch {/* fall back to defaults */}
+  return {formats:exportFormats,zip:false,metadata:true};
+}
+
+// Shared projects carry their export options without changing the local defaults.
 function useExportOptions():[ExportOptions,(patch:Partial<ExportOptions>)=>void] {
-  const [value,setValue]=useState<ExportOptions>(()=>{
-    try {
-      const saved=JSON.parse(localStorage.getItem(optionsKey)??'null') as ExportOptions|null;
-      if(saved&&saved.formats.length&&saved.formats.every(f=>exportFormats.includes(f)))return saved;
-    } catch {/* fall back to defaults */}
-    return {formats:exportFormats,zip:false,metadata:true};
-  });
+  const [value,setValue]=useState(preferredExportOptions);
   return [value,patch=>setValue(current=>{
     const next={...current,...patch};
     localStorage.setItem(optionsKey,JSON.stringify(next));
@@ -257,7 +259,10 @@ export function ExportCard({project,actions,draft,edit,run,background,progress,b
   progress?:SetupProgress|null;busy:boolean;
 }) {
   const {t,locale}=useI18n();
-  const [options,setOptions]=useExportOptions();
+  const [localOptions,setLocalOptions]=useExportOptions();
+  const options=draft.export_options??localOptions;
+  const setOptions=(patch:Partial<ExportOptions>)=>draft.export_options?
+    edit({export_options:{...options,...patch}}):setLocalOptions(patch);
   const selected=draft.export_ids, sizes=draft.export_sizes;
   const renders=project.renders.slice().sort((a,b)=>b.version.created-a.version.created||b.id.localeCompare(a.id));
   const sourceById=new Map(project.sources.map(s=>[s.id,s]));

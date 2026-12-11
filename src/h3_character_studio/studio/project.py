@@ -73,7 +73,7 @@ class Project:
         with self.transaction() as db:
             db.executemany("INSERT OR IGNORE INTO project VALUES (?,?)", (
                 ("branches", "[]"), ("masters_by_design", "{}"), ("identity", json.dumps(self.get("selected"))),
-                ("preset", "null"), ("action_nodes", "null"), ("pixel_draft", "{}"),
+                ("preset", "null"), ("library_origin", "null"), ("action_nodes", "null"), ("pixel_draft", "{}"),
                 ("canvas_draft", "{}"), ("canvas_positions", "{}"), ("global_prompt", "{}"),
                 ("action_migration_archive", "{}"),
             ))
