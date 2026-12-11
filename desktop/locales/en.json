@@ -533,6 +533,8 @@
   "board.taskAll": "All tasks",
   "board.taskFilter": "Filter tasks",
   "board.tuning": "Tuning · {version}",
+  "board.pickedNotBound": "You are looking at “{picked}”, but pixel rendering still uses “{bound}”. Click “Use this version” first to render the version you picked.",
+  "board.newerRaw": "A newer raw clip “{newer}” is available; pixel rendering still uses “{bound}”. Pick the newer one above and click “Use this version” to render it.",
   "board.useVersion": "Use this version",
   "board.waitForRaw": "Configure now, choose footage when it is ready.",
   "board.olderTasks": "Load older tasks",

@@ -162,11 +162,14 @@ export function FinishingCard({project,state,branch,actions,sources,bound,recipe
     if(!versions.has(key))versions.set(key,source.id);
   }
   const latest=new Set(versions.values());
+  // Render always uses the bound version; say so when the picker or a newer take suggests otherwise.
+  const pickedOther=!!bound&&!!candidate&&candidate.id!==bound.id;
+  const newer=bound&&!latest.has(bound.id)?sources.find(s=>s.id===versions.get(takeGroup(bound,actions))):undefined;
   const mode=bound?.mode??sources[0]?.mode??'toonout';
   const latestJob=bound&&project.jobs.find(j=>j.kind==='pixels'&&j.source===bound.id);
   const sourceValue:PixelSettings={loop:bound?.provenance.loop??loop,...recipe,...overrides};
   const issue=pixelIssue(bound?sourceValue:recipe,state,mode,bound);
-  const canRun=!!bound&&!issue&&!busy&&(mode==='rgba'||(state.pack.ready&&state.models.ready&&!state.native_active));
+  const canRun=!!bound&&!pickedOther&&!issue&&!busy&&(mode==='rgba'||(state.pack.ready&&state.models.ready&&!state.native_active));
   const failedId=mode==='toonout'&&latestJob?.state==='failed'?latestJob.id:undefined;
   useEffect(()=>{
     if(!failedId)return;
@@ -207,6 +210,9 @@ export function FinishingCard({project,state,branch,actions,sources,bound,recipe
         onImported={id=>{setRaw(id);onBind(id);}}/>
     </div>:<div className="card-hint"><FilmIcon size={16}/><small>{t('board.waitForRaw')}</small></div>}
     {issue&&<small className="card-issue">{translate(t,issue)}</small>}
+    {bound&&(pickedOther||newer)&&<p className="card-issue" data-testid="bound-version">
+      {pickedOther?t('board.pickedNotBound',{picked:sourceTitle(t,candidate),bound:sourceTitle(t,bound)})
+        :t('board.newerRaw',{newer:sourceTitle(t,newer!),bound:sourceTitle(t,bound)})}</p>}
     {lastFailure?<p className="card-issue">{t('pixel.edgeFailure',{frame:lastFailure.frame+1,x:lastFailure.x,y:lastFailure.y,
       error:lastFailure.fit_error.toFixed(5),limit:lastFailure.limit})}</p>
       :latestJob?.state==='failed'&&latestJob.issue&&<IssueText issue={latestJob.issue}/>}

@@ -1608,7 +1608,7 @@ test('start cards lead into the sample, the guide follows its progress and reset
   }
 });
 
-test('opaque sample clip explains both matting paths and round-trips through an external tool', async () => {
+test('opaque sample clip explains both matting paths and round-trips through an external tool', async ({},testInfo) => {
   const root=await mkdtemp(path.join(tmpdir(),'h3-matte-'));
   const profile=path.join(root,'profile');
   let app;
@@ -1660,6 +1660,15 @@ test('opaque sample clip explains both matting paths and round-trips through an 
     await panel.getByRole('button',{name:'Render pixel version'}).click();
     await expect.poll(async()=>(await state(page)).project.renders.some(r=>r.source===derived.id),{timeout:60_000}).toBe(true);
 
+    // Looking at another version must not silently render the bound one.
+    const bound=panel.getByTestId('bound-version');
+    await expect(bound).toHaveCount(0);
+    await panel.getByLabel('Raw version',{exact:true}).selectOption(raw.id);
+    await expect(bound).toContainText('but pixel rendering still uses');
+    await expect(panel.getByRole('button',{name:'Render pixel version'})).toBeDisabled();
+    await panel.getByRole('button',{name:'Use this version'}).click();
+    await expect(bound).toContainText('A newer raw clip');
+    await page.screenshot({path:testInfo.outputPath('bound-version.png'),animations:'disabled'});
   } finally {
     await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});

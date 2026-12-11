@@ -533,6 +533,8 @@
   "board.taskAll": "全部任务",
   "board.taskFilter": "筛选任务",
   "board.tuning": "微调 · {version}",
+  "board.pickedNotBound": "正在查看的是「{picked}」，但像素加工仍使用「{bound}」。要加工所选版本，请先点「使用这版」。",
+  "board.newerRaw": "已有更新的原片「{newer}」，像素加工仍使用「{bound}」。要加工新原片，请在上方选中它并点「使用这版」。",
   "board.useVersion": "使用这版",
   "board.waitForRaw": "现在可以配置，等原片产生后再选择版本。",
   "board.olderTasks": "加载更早的任务",
