@@ -4,12 +4,14 @@ import {ArrowDownRightIcon, FilmIcon, ImagesIcon, ListChecksIcon, LockKeyholeIco
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogClose, DialogTrigger} from '@/components/ui/dialog';
 import {Canvas, type CardFocus, type CardLink, type CardSpec} from './canvas';
-import {actionIssue, branchFor, branchSources, designId, exportId, firstActionId, pixelId, pixelIssue, selectedDirections, taskActive} from './canvas-model';
+import {actionIssue, branchFor, branchSources, designId, exportId, exportPicks, firstActionId, pinRender, pixelId, pixelIssue, rawChoice,
+  renderGroup, renderOrder, selectedDirections, takeGroup, taskActive} from './canvas-model';
 import {InlinePreview, PlaybackProvider, PreviewContent} from './clip-preview';
 import {ExportCard, FinishingCard, SourceImport} from './finishing';
 import {EditorDialog} from './editor-dialog';
+import {Blocked, blockTitle, type Block} from './blocked';
 import {FrozenDetails, renderTitle, sourceTitle} from './history';
-import {translate, useI18n} from './i18n';
+import {explain, useI18n} from './i18n';
 import {directionImage, ReferenceCard} from './inputs';
 import {MotionEditor} from './motion-editor';
 import {TaskCenter} from './queue';
@@ -22,14 +24,20 @@ const uid=()=> 'r-'+crypto.randomUUID().replaceAll('-','');
 const sharedPixel:PixelSettings={};
 const independentMotions=['idle-breathe','idle-look','idle-tail','dance','custom'] as const;
 
-function AddMotion({templates,disabled,offerWalk,add}:{
-  templates:ActionTemplate[];disabled:boolean;offerWalk:boolean;add:(kind:Motion,template?:ActionTemplate)=>void;
+// Stays clickable when blocked: the dialog then says why no motion can be added.
+function AddMotion({templates,block,offerWalk,add}:{
+  templates:ActionTemplate[];block?:Block;offerWalk:boolean;add:(kind:Motion,template?:ActionTemplate)=>void;
 }) {
   const {t,locale}=useI18n();
   const offered:readonly Motion[]=offerWalk?['walk','run',...independentMotions]:['run',...independentMotions];
-  return <Dialog>
-    <DialogTrigger asChild><Button variant="outline" size="sm" disabled={disabled}><PlusIcon/>{t('action.new')}</Button></DialogTrigger>
+  const [open,setOpen]=useState(false);
+  // The fix jumps to another card, so the dialog closes first or it would cover that card.
+  const fix=block?.fix&&{...block.fix,run:()=>{setOpen(false);block.fix!.run();}};
+  return <Dialog open={open} onOpenChange={setOpen}>
+    <DialogTrigger asChild><Button variant="outline" size="sm" data-blocked={block?'true':undefined}
+      title={blockTitle(t,block)}><PlusIcon/>{t('action.new')}</Button></DialogTrigger>
     <EditorDialog title={t('action.new')} description={t('motionCard.addHelp')}>
+      {block?<Blocked block={{...block,fix}} testId="add-motion-blocked"/>:
       <div className="motion-template-list">
         {offered.map(kind=><DialogClose key={kind} asChild>
           <Button variant="outline" onClick={()=>add(kind)}>{t(`motion.${kind}`)}</Button>
@@ -39,7 +47,7 @@ function AddMotion({templates,disabled,offerWalk,add}:{
             {template.name[locale]}<span className="editor-tag">{template.direction}</span>
           </Button>
         </DialogClose>)}
-      </div>
+      </div>}
     </EditorDialog>
   </Dialog>;
 }
@@ -62,14 +70,21 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
   const branches=branchSources(project,actions);
   const readyDirections=directions.filter(d=>!!project.masters[d]);
   const canAdd=!!readyDirections.length&&actions.length<32;
+  const jumpTo=(id:string)=>setFocus(current=>({id,seq:(current?.seq??0)+1}));
+  const addBlock:Block|undefined=!readyDirections.length?{reason:{key:'board.needReference'},
+      fix:{label:t('board.toReferences'),run:()=>jumpTo(designId)}}
+    :actions.length>=32?{reason:{key:'board.motionLimit',values:{max:32}}}:undefined;
   const needsWalk=!actions.some(row=>row.common.action==='walk');
   const jump=(id:string)=>setFocus(current=>({id,seq:(current?.seq??0)+1}));
   const editCanvas=(edit:(value:CanvasDraft)=>CanvasDraft)=>update(current=>({...current,canvas_draft:edit(current.canvas_draft)}));
-  const bind=(branch:string,source:string)=>editCanvas(value=>({...value,inputs:{...value.inputs,[branch]:source}}));
-  const addExport=(id:string)=>{
-    editCanvas(value=>({...value,export_ids:value.export_ids.includes(id)?value.export_ids:[...value.export_ids,id]}));
-    jump(exportId);
-  };
+  // Picking a raw version pins it; null follows the newest again.
+  const pin=(branch:string,source:string|null)=>editCanvas(value=>{
+    const inputs={...value.inputs};
+    if(source)inputs[branch]=source;else delete inputs[branch];
+    return {...value,inputs};
+  });
+  const picks=exportPicks(project,actions,canvas);
+  const sourceById=new Map(project.sources.map(source=>[source.id,source]));
   const addAction=(kind:Motion,template?:ActionTemplate,copy?:ActionNode)=>{
     if(!canAdd)return;
     const {direction:_,view_id:__,prompt:___,prompt_mode:____,...defaults}=state.h3_options.defaults;
@@ -127,7 +142,7 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
   let index=0, hasPixel=false, readyPixel=false;
   if(!actions.length){
     card({id:firstActionId,kind:'motion',title:t('stage.actions'),position:{x:382,y:0},state:canAdd?'draft':'locked',
-      body:canAdd?<div className="locked-card"><AddMotion templates={state.action_templates} offerWalk disabled={false} add={addAction}/></div>:locked(t('board.needReference'))});
+      body:canAdd?<div className="locked-card"><AddMotion templates={state.action_templates} offerWalk add={addAction}/></div>:locked(t('board.needReference'))});
     links.push({from:designId,to:firstActionId,locked:!canAdd});
   }
   for(const [id,sources] of branches){
@@ -135,11 +150,17 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
     if(action&&!readyDirections.length&&!sources.length&&id!==actions[0].id)continue;
     const y=index++*440, recipe=canvas.recipes[id]??sharedPixel;
     const issue=action&&actionIssue(action,project,state.h3_options,global);
+    // Ready when some chosen direction can be generated; the motion card names what blocks the rest.
     const configured=action&&selectedDirections(action,project)
       .some(d=>!actionIssue(action,project,state.h3_options,global,[d]));
-    const bound=sources.find(source=>source.id===canvas.inputs[id]);
-    const mode=bound?.mode??sources[0]?.mode??'toonout';
-    const recipeReady=!pixelIssue(recipe,state,mode);
+    const {source:current,pinned}=rawChoice(id,sources,canvas.inputs);
+    const mode=current?.mode??'toonout';
+    const overrides=current?workspace.pixel_draft[current.id]??sharedPixel:sharedPixel;
+    const loop=action?.loop??sources[0]?.provenance.loop??true;
+    // The card's state follows the settings its render button would use.
+    const recipeReady=!pixelIssue(current?{loop:current.provenance.loop??loop,...recipe,...overrides}:recipe,state,mode,current);
+    const group=current&&takeGroup(current,actions);
+    const groupRenders=group?project.renders.filter(r=>renderGroup(r,sourceById,actions)===group).sort(renderOrder):[];
     if(action){
       const open=!!readyDirections.length||sources.length>0;
       const latest=sources[0];
@@ -149,9 +170,10 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
         badge:active?t('board.activeBadge',{count:active}):undefined,
         body:open?<>
           <MotionEditor node={action} onChange={edit=>update(current=>({...current,action_nodes:current.action_nodes.map(row=>row.id===id?edit(row):row)}))}
-            onDuplicate={canAdd?()=>addAction(action.common.action,undefined,action):undefined} onRemove={()=>removeAction(id)} onQueue={row=>queue([row])}
-            project={project} state={state} global={global} recipeReady={!pixelIssue(recipe,state,'toonout')} busy={busy} run={run}
-            onH3Settings={onH3Settings}/>
+            onDuplicate={{run:canAdd?()=>addAction(action.common.action,undefined,action):undefined,block:addBlock}}
+            onRemove={()=>removeAction(id)} onQueue={row=>queue([row])}
+            project={project} state={state} global={global} recipeIssue={pixelIssue(recipe,state,'toonout')} busy={busy} run={run}
+            onH3Settings={onH3Settings} onFinishing={()=>jump(pixelId(id))} onReferences={()=>jump(designId)}/>
           {latest&&<InlinePreview project={project} picked={'source:'+latest.id} player={id+'/motion'}>
             <Button size="icon-sm" variant="ghost" aria-label={t('history.process')} title={t('history.process')} onClick={()=>jump(pixelId(id))}><ArrowDownRightIcon/></Button>
           </InlinePreview>}
@@ -163,25 +185,26 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
     const name=action?.name||sources[0]?.label||t('pixel.imported');
     card({id:pixelId(id),kind:'pixels',title:t('board.finishTitle',{name}),position:{x:764,y},
       state:!open?'locked':recipeReady?'ready':'draft',
-      body:open?<FinishingCard project={project} state={state} branch={id} actions={actions} sources={sources} bound={bound} recipe={recipe}
-        overrides={bound?workspace.pixel_draft[bound.id]??sharedPixel:sharedPixel}
+      body:open?<FinishingCard project={project} state={state} branch={id} actions={actions} sources={sources} current={current} pinned={pinned}
+        renders={groupRenders} pick={picks.find(p=>p.group===group)} recipe={recipe} overrides={overrides}
         onRecipe={patch=>editCanvas(value=>({...value,recipes:{...value.recipes,[id]:{...value.recipes[id],...patch}}}))}
-        onVersion={patch=>{if(!bound)return;update(current=>{
-          const pixel_draft={...current.pixel_draft};
-          if(patch)pixel_draft[bound.id]={...pixel_draft[bound.id],...patch};
-          else delete pixel_draft[bound.id];
-          return {...current,pixel_draft};
+        onVersion={patch=>{if(!current)return;update(previous=>{
+          const pixel_draft={...previous.pixel_draft};
+          if(patch)pixel_draft[current.id]={...pixel_draft[current.id],...patch};
+          else delete pixel_draft[current.id];
+          return {...previous,pixel_draft};
         });}}
-        onBind={source=>bind(id,source)} onExport={addExport} onUseRecipe={(source:Source)=>void useRecipe({source:source.id})}
-        run={run} busy={busy} loop={action?.loop??sources[0]?.provenance.loop??true}/>:
-        locked(issue?translate(t,issue):t('board.needAction'))});
+        onPin={source=>pin(id,source)} onPinRender={render=>{if(group)editCanvas(value=>pinRender(value,project,actions,group,render));}}
+        onUseRecipe={(source:Source)=>void useRecipe({source:source.id})} onH3Settings={onH3Settings}
+        run={run} busy={busy} loop={loop}/>:
+        locked(issue?explain(t,issue):t('board.needAction'))});
     if(action)links.push({from:id,to:pixelId(id),locked:!open});
     if(open){hasPixel=true;readyPixel ||= recipeReady;finishLinks.push(id);}
   }
   if(hasPixel||project.renders.length>0){
     const open=readyPixel||project.renders.length>0;
     card({id:exportId,kind:'output',title:t('board.projectExport'),position:{x:1146,y:0},state:open?'ready':'locked',
-      body:open?<ExportCard project={project} actions={actions} draft={canvas} edit={patch=>editCanvas(value=>({...value,...patch}))} run={run}
+      body:open?<ExportCard project={project} actions={actions} draft={canvas} edit={patch=>editCanvas(value=>({...value,...patch}))}
         background={background} progress={state.export_progress} busy={busy}/>:
         locked(t('board.needPixel'))});
     for(const id of finishLinks)links.push({from:pixelId(id),to:exportId,locked:!open});
@@ -212,7 +235,7 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
         </div>
       </Rail>
       <Canvas cards={cards} links={links} focus={focus} move={(id,position)=>void run('project.position',{id,...position,canvas:true})}
-        dark={dark} add={<AddMotion templates={state.action_templates} disabled={!canAdd} offerWalk={needsWalk} add={addAction}/>} onImport={()=>setImporting(true)}
+        dark={dark} add={<AddMotion templates={state.action_templates} block={addBlock} offerWalk={needsWalk} add={addAction}/>} onImport={()=>setImporting(true)}
         guide={<NextStep key={project.id} project={project} state={state} references={readyDirections.length} onJump={jump}
           onH3Settings={onH3Settings} onImport={()=>setImporting(true)} onResetSample={onResetSample}
           targets={{references:designId,raw:actions[0]?.id??firstActionId,

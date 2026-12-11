@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { crc32 } from 'node:zlib';
+import { crc32, deflateSync } from 'node:zlib';
 
 // Stay inside Xvfb on Linux: under a Wayland session Electron would otherwise open real windows.
 const headless=process.platform==='linux'?['--ozone-platform=x11']:[];
@@ -41,6 +41,31 @@ async function picks(app, files) {
   },files);
 }
 const pickFolder=(app,folder)=>picks(app,[folder]);
+
+// Minimal PNG writer for generated test images: pixel(x,y) returns [r,g,b] or [r,g,b,a].
+function png(width,height,pixel,alpha=false) {
+  const channels=alpha?4:3, rows=[];
+  for(let y=0;y<height;y++){
+    const row=Buffer.alloc(1+width*channels);
+    for(let x=0;x<width;x++)row.set(pixel(x,y).slice(0,channels),1+x*channels);
+    rows.push(row);
+  }
+  const chunk=(type,data)=>{
+    const head=Buffer.alloc(8);
+    head.writeUInt32BE(data.length);
+    head.write(type,4,'latin1');
+    const tail=Buffer.alloc(4);
+    tail.writeUInt32BE(crc32(Buffer.concat([head.subarray(4),data])));
+    return Buffer.concat([head,data,tail]);
+  };
+  const header=Buffer.alloc(13);
+  header.writeUInt32BE(width);
+  header.writeUInt32BE(height,4);
+  header.set([8,alpha?6:2,0,0,0],8);
+  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',header),
+    chunk('IDAT',deflateSync(Buffer.concat(rows))),chunk('IEND',Buffer.alloc(0))]);
+}
+
 // The ToonOut foreground of the sample's opaque walk-S take, as unpacked on first open.
 async function sampleForeground(data,id='deepseek-v1',clip='walk-S') {
   const base=path.join(data,'workshop','sample-cache',id);
@@ -95,7 +120,7 @@ async function cleanupDesktop(app) {
   await app.close().catch(()=>{});
 }
 
-test('installed canvas keeps a chosen raw version, previews a finish, and exports one size', async ({}, testInfo) => {
+test('installed canvas applies version choices at once and exports what the cards show', async ({}, testInfo) => {
   const root=await mkdtemp(path.join(tmpdir(),'h3-canvas-sample-'));
   const data=path.join(root,'studio data');
   const folder=path.join(root,'匯出 folder');
@@ -127,26 +152,46 @@ test('installed canvas keeps a chosen raw version, previews a finish, and export
     await jump(page,finishId);
     const panel=card(page,finishId);
     const version=panel.getByLabel('Raw version',{exact:true});
-    const apply=panel.getByRole('button',{name:'Use this version',exact:true});
-    await expect(panel.getByRole('button',{name:'Render pixel version'})).toBeDisabled();
+    const render=panel.getByRole('button',{name:'Render pixel version'});
+    // No confirmation step: the card follows the newest raw clip and renders it right away.
+    await expect(version).toHaveValue('');
+    await expect(render).toBeEnabled();
     await version.selectOption(south.id);
-    await apply.click();
-    await expect(panel.getByRole('button',{name:'In use',exact:true})).toBeDisabled();
+    await expect(version).toHaveValue(south.id);
     await version.selectOption(north.id);
     let editor=await parameters(page,panel);
-    await expect(editor.getByText(/Tuning · .*S.*Take/)).toBeVisible();
+    await expect(editor.getByText(/Tuning · .*N.*Take/)).toBeVisible();
     await closeEditor(editor);
     await version.selectOption(south.id);
     await expect(panel.getByLabel('Maximum edge fit error')).toHaveCount(0);
     editor=await parameters(page,panel);
     await editor.getByLabel('First frame (zero-based)').fill('2');
     await editor.getByLabel('End frame (exclusive)').fill('8');
+    // Optional fields say so; a bad value is explained under the field and blocks rendering with a way back.
+    await editor.locator('summary').filter({hasText:'Advanced finishing'}).first().click();
+    const crop=editor.getByLabel('Square source crop',{exact:true});
+    await expect(editor.locator('.field-need.optional').first()).toBeVisible();
+    await crop.fill('1,2');
+    await expect(crop).toHaveAttribute('aria-invalid','true');
+    await expect(editor.locator('.field-error').first()).toContainText('x0,y0,x1,y1');
     await closeEditor(editor);
-    await panel.getByRole('button',{name:'Render pixel version'}).click();
+    const blocked=panel.getByTestId('render-blocked');
+    await expect(blocked).toContainText('Square source crop:');
+    await expect(render).toBeDisabled();
+    await blocked.getByRole('button',{name:'Open parameters'}).click();
+    editor=page.getByRole('dialog');
+    await editor.getByLabel('Square source crop',{exact:true}).fill('');
+    await closeEditor(editor);
+    await expect(blocked).toHaveCount(0);
+    await render.click();
     await expect.poll(async()=>(await state(page)).project.renders.length).toBe(before.renders.length+1);
     const result=(await state(page)).project.renders.find(r=>r.source===south.id&&r.version.number===2);
     expect(result).toBeTruthy();
-    await panel.getByLabel('Finished version',{exact:true}).selectOption(result.id);
+    const older=before.renders.find(r=>r.source===south.id);
+    const finished=panel.getByLabel('Finished version',{exact:true});
+    // The finished version follows the newest render of the shown take until one is chosen.
+    await expect(finished).toHaveValue('');
+    await expect(finished.locator('option:checked')).toHaveText(/Finish v2/);
     await panel.getByRole('button',{name:'Enlarge preview'}).last().click();
     const dialog=page.getByRole('dialog');
     const sprite=dialog.getByRole('img',{name:'Rendered sprite frame'});
@@ -164,26 +209,38 @@ test('installed canvas keeps a chosen raw version, previews a finish, and export
 
     const output=card(page,'export');
     await jump(page,'export');
-    await output.getByRole('button',{name:'Select latest versions'}).click();
     editor=await parameters(page,output);
-    // Every finished version is listed; only the newest of each clip is preselected.
-    await expect(editor.locator('.export-list').getByRole('checkbox')).toHaveCount(before.renders.length+1);
-    await expect(editor.locator('.export-list').getByRole('checkbox',{checked:true})).toHaveCount(before.renders.length);
     await editor.getByRole('checkbox',{name:'128 × 128'}).uncheck();
+    // The last size cannot be cleared; the dialog says why.
+    await expect(editor.getByRole('checkbox',{name:'256 × 256'})).toBeDisabled();
+    await expect(editor.getByText('At least one must stay selected.').first()).toBeVisible();
     await closeEditor(editor);
-    await output.getByRole('button',{name:'Clear',exact:true}).click();
-    await jump(page,finishId);
-    await panel.getByRole('button',{name:'Add this finish to export'}).click();
+    // One row per take group, each the version its finishing card shows; leaving the north walk out skips it.
+    const groups=before.renders.length;
+    await output.locator('details.export-picks > summary').click();
+    await expect(output.locator('.export-row')).toHaveCount(groups);
+    await output.locator(`.export-row[data-group="${walk.id}/N"]`).getByRole('checkbox').uncheck();
+    await expect(output.getByRole('button',{name:`Export finished versions · ${groups-1}`})).toBeEnabled();
     await pickFolder(app,folder);
-    await output.getByRole('button',{name:/^Export selected/}).click();
-    await expect(page.getByRole('status').filter({hasText:'Saved to'})).toBeVisible();
+    await output.getByRole('button',{name:`Export finished versions · ${groups-1}`}).click();
+    await expect(page.getByRole('status').filter({hasText:'Saved to'})).toBeVisible({timeout:60_000});
     const [dir]=await readdir(folder);
     const manifest=JSON.parse(await readFile(path.join(folder,dir,'character.json'),'utf8'));
-    expect(manifest.clips).toHaveLength(1);
-    expect(manifest.clips[0].variants.map(v=>v.size)).toEqual([256]);
-    expect(manifest.clips[0].variants[0].frames[0].source_index).toBe(2);
-    expect(manifest.clips[0].variants[0].frames[0].duration).toBe(south.frames[2].duration);
+    expect(manifest.clips).toHaveLength(groups-1);
+    const ids=manifest.clips.map(c=>c.id);
+    expect(ids).toContain(result.id);
+    expect(ids).not.toContain(older.id);
+    expect(ids).not.toContain(before.renders.find(r=>r.source===north.id).id);
+    const southClip=manifest.clips.find(c=>c.id===result.id);
+    expect(southClip.variants.map(v=>v.size)).toEqual([256]);
+    expect(southClip.variants[0].frames[0].source_index).toBe(2);
+    expect(southClip.variants[0].frames[0].duration).toBe(south.frames[2].duration);
     await page.getByRole('button',{name:'Dismiss notice'}).click();
+
+    // Choosing an older finish pins it for export at once.
+    await jump(page,finishId);
+    await finished.selectOption(older.id);
+    await expect(output.locator(`.export-row[data-group="${walk.id}/S"]`)).toContainText('pinned');
 
     await page.getByRole('button',{name:/^Task queue ·/}).click();
     const tasks=page.getByRole('complementary',{name:'Task queue',exact:true});
@@ -208,10 +265,12 @@ test('installed canvas keeps a chosen raw version, previews a finish, and export
     expect(saved.renders).toHaveLength(before.renders.length+1);
     expect(saved.pixel_draft[south.id]).toMatchObject({start:'2',stop:'8'});
     expect(saved.canvas_draft.inputs[walk.id]).toBe(south.id);
-    expect(saved.canvas_draft.export_ids).toEqual([result.id]);
+    expect(saved.canvas_draft.export_ids).toEqual([older.id]);
+    expect(saved.canvas_draft.export_skip).toEqual([walk.id+'/N']);
     expect(saved.canvas_draft.export_sizes).toEqual([256]);
     await jump(page,finishId);
     await expect(card(page,finishId).getByLabel('Raw version',{exact:true})).toHaveValue(south.id);
+    await expect(card(page,finishId).getByLabel('Finished version',{exact:true})).toHaveValue(older.id);
   } finally {
     await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});
@@ -441,7 +500,8 @@ test('prompt layers stay synchronized without moving the canvas or leaking into 
         await expect.poll(()=>app.evaluate(()=>rawExitMessage)).toContain('RAW edit has an error');
         await expect(raw).toHaveValue(text);
       }
-      await dialog.getByRole('button',{name:'Restore last valid edit'}).click();
+      // The banner at the top offers the same restore, so the fix is reachable with Advanced collapsed.
+      await dialog.getByRole('status').getByRole('button',{name:'Restore last valid edit'}).click();
       await expect(raw).toHaveValue(/步声轻/);
     }
     await dialog.getByRole('button',{name:/^Direction note · North/}).click();
@@ -515,7 +575,6 @@ test('processes, previews and exports a native 64 px sprite without changing the
     const finishId='pixel-'+source.id;
     const panel=card(page,finishId);
     await jump(page,finishId);
-    await panel.getByRole('button',{name:'Use this version'}).click();
     await panel.getByRole('button',{name:'Render pixel version'}).click();
     await expect.poll(async()=>(await state(page)).project.renders.length).toBe(1);
     const [old]=(await state(page)).project.renders;
@@ -531,8 +590,11 @@ test('processes, previews and exports a native 64 px sprite without changing the
     await editor.getByRole('checkbox',{name:'128 × 128'}).uncheck();
     await editor.getByRole('checkbox',{name:'256 × 256'}).uncheck();
     await closeEditor(editor);
-    await expect(output.getByText(/Some versions lack 64/)).toBeVisible();
-    await expect(output.getByRole('button',{name:/^Export all latest/})).toBeDisabled();
+    // The disabled button says why, and the fix opens the export parameters.
+    await expect(output.getByTestId('export-blocked')).toContainText(/Some versions lack 64/);
+    await expect(output.getByRole('button',{name:'Export finished versions · 1'})).toBeDisabled();
+    await output.getByTestId('export-blocked').getByRole('button',{name:'Open parameters'}).click();
+    await closeEditor(page.getByRole('dialog'));
 
     await jump(page,finishId);
     editor=await parameters(page,panel);
@@ -553,8 +615,9 @@ test('processes, previews and exports a native 64 px sprite without changing the
     await expect(preview).toBeHidden();
 
     await jump(page,'export');
+    await expect(output.getByTestId('export-blocked')).toHaveCount(0);
     await pickFolder(app,folder);
-    await output.getByRole('button',{name:/^Export all latest/}).click();
+    await output.getByRole('button',{name:'Export finished versions · 1'}).click();
     await expect(page.getByRole('status').filter({hasText:'Saved to'})).toBeVisible();
     const [bundle]=await readdir(folder);
     const payload=JSON.parse(await readFile(path.join(folder,bundle,'character.json'),'utf8'));
@@ -591,6 +654,12 @@ test('one direction unlocks the same card, and external PNGs can start independe
     await expect(motion).toHaveAttribute('data-state','locked');
     await expect(card(page,'pixel-'+walk.id)).toHaveCount(0);
     await expect(card(page,'export')).toHaveCount(0);
+    // Add motion stays clickable and explains what unlocks it; the fix closes the dialog and shows the card.
+    await page.locator('.flow-tools').getByRole('button',{name:'Add motion',exact:true}).click();
+    const adding=page.getByRole('dialog');
+    await expect(adding.getByTestId('add-motion-blocked')).toContainText('Add a direction reference');
+    await adding.getByRole('button',{name:'Go to the reference card'}).click();
+    await expect(adding).toBeHidden();
 
     const files=['000','001'].map(i=>fileURLToPath(new URL('./fixtures/walk-S/'+i+'.png',import.meta.url)));
     await picks(app,files);
@@ -601,7 +670,6 @@ test('one direction unlocks the same card, and external PNGs can start independe
     const external='pixel-'+imported.id;
     await jump(page,external);
     await expect(card(page,external)).toHaveAttribute('data-state','ready');
-    await card(page,external).getByRole('button',{name:'Use this version'}).click();
     await card(page,external).getByRole('button',{name:'Render pixel version'}).click();
     await expect.poll(async()=>(await state(page)).project.renders.length).toBe(1);
     const result=(await state(page)).project.renders[0];
@@ -617,23 +685,20 @@ test('one direction unlocks the same card, and external PNGs can start independe
     expect(next.label).toBe(imported.label);
     const second='pixel-'+next.id;
     await jump(page,second);
-    await card(page,second).getByRole('button',{name:'Use this version'}).click();
     await card(page,second).getByRole('button',{name:'Render pixel version'}).click();
     await expect.poll(async()=>(await state(page)).project.renders.length).toBe(2);
     await jump(page,'export');
     const output=card(page,'export');
-    const ready=await parameters(page,output);
-    await expect(ready.locator('.export-list').getByRole('checkbox')).toHaveCount(2);
-    await closeEditor(ready);
-    await output.getByRole('button',{name:'Select latest versions'}).click();
+    await output.locator('details.export-picks > summary').click();
+    await expect(output.locator('.export-row')).toHaveCount(2);
+    await expect(output.locator('.export-row').getByRole('checkbox',{checked:true})).toHaveCount(2);
     const exporting=await parameters(page,output);
-    await expect(exporting.locator('.export-list').getByRole('checkbox',{checked:true})).toHaveCount(2);
     await exporting.getByRole('checkbox',{name:'256 × 256'}).uncheck();
     await closeEditor(exporting);
     const folder=path.join(root,'128-only');
     await mkdir(folder);
     await pickFolder(app,folder);
-    await output.getByRole('button',{name:/^Export selected/}).click();
+    await output.getByRole('button',{name:'Export finished versions · 2'}).click();
     await expect(page.getByRole('status').filter({hasText:'Saved to'})).toBeVisible();
     const [bundle]=await readdir(folder);
     const payload=JSON.parse(await readFile(path.join(folder,bundle,'character.json'),'utf8'));
@@ -798,6 +863,90 @@ test('busy close can be aborted, then stops the owned service even with its nati
     if(application)await application.close().catch(()=>{});
     for(const {server} of [owned,external]){server.closeAllConnections();server.close();}
     await rm(data,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('reference import names image problems and fixes a solid background only after confirmation',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-image-check-'));
+  const target=path.join(root,'project');
+  await mkdir(target);
+  // A brown figure on the light cyan of the tester's husky image, and a busy background nothing can remove.
+  const inside=(x,y)=>x>=80&&x<240&&y>=40&&y<300;
+  const solid=path.join(root,'solid.png'), busy=path.join(root,'busy.png');
+  await writeFile(solid,png(320,340,(x,y)=>inside(x,y)?[110,70,40]:[180,229,234]));
+  await writeFile(busy,png(320,340,(x,y)=>[(x*37+y*11)%256,(x*7+y*29)%256,(x*y)%256]));
+  let app;
+  try {
+    app=await launch(path.join(root,'studio'));
+    const page=await app.firstWindow();
+    await pickFolder(app,target);
+    await page.getByRole('button',{name:'Use my character images'}).click();
+    const design=card(page,'design');
+    await expect(design).toBeVisible();
+
+    await picks(app,[busy]);
+    await design.getByRole('button',{name:'East',exact:true}).click();
+    await design.getByRole('button',{name:'Import E master PNG'}).click();
+    const check=page.getByTestId('image-check');
+    await expect(check.getByText(/has no transparent background, and its background is not one solid color/)).toBeVisible();
+    await expect(check.getByText(/Use a PNG with a transparent background/)).toBeVisible();
+    await expect(check.getByRole('button',{name:'Import as it is'})).toHaveCount(0);
+    await expect(check.getByRole('button',{name:'Fix and import'})).toHaveCount(0);
+    await page.screenshot({path:testInfo.outputPath('image-check-blocked.png'),animations:'disabled'});
+    await check.getByRole('button',{name:'Choose another image'}).click();
+    await expect(check).toBeHidden();
+    expect((await state(page)).project.masters?.E).toBeUndefined();
+
+    await picks(app,[solid]);
+    await design.getByRole('button',{name:'South',exact:true}).click();
+    await design.getByRole('button',{name:'Import S master PNG'}).click();
+    await expect(check.getByText(/background is the solid color #B4E5EA/)).toBeVisible();
+    const fixed=check.getByRole('img',{name:'After automatic fixes'});
+    await expect.poll(()=>fixed.evaluate(img=>img.naturalWidth)).toBeGreaterThan(0);
+    await page.screenshot({path:testInfo.outputPath('image-check-fixable.png'),animations:'disabled'});
+    await check.getByRole('button',{name:'Fix and import'}).click();
+    await expect(check).toBeHidden();
+    await expect.poll(async()=>Object.keys((await state(page)).project.masters??{})).toContain('S');
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('a failed pixel render explains which frame edge touches the crop',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-crop-failure-'));
+  const data=path.join(root,'studio');
+  const target=path.join(root,'project');
+  await mkdir(target);
+  await preset(data);
+  // Like a matting result that left the figure running into the right border of every frame.
+  const files=[];
+  for(const i of [0,1]){
+    const file=path.join(root,`frame-${i}.png`);
+    await writeFile(file,png(256,256,(x,y)=>x>=120+i&&y>=60&&y<220?[90,60,30,255]:[0,0,0,0],true));
+    files.push(file);
+  }
+  let app;
+  try {
+    app=await launch(data);
+    const page=await app.firstWindow();
+    await pickFolder(app,target);
+    await page.getByLabel('Motion template',{exact:true}).selectOption('original');
+    await page.getByRole('button',{name:'New blank project'}).click();
+    await expect(card(page,'design')).toBeVisible();
+    await picks(app,files);
+    await page.getByRole('button',{name:'Import original PNG frames',exact:true}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'Choose ordered PNG files'}).click();
+    await expect.poll(async()=>(await state(page)).project.sources.length).toBe(1);
+    const source=(await state(page)).project.sources[0];
+    const panel=card(page,'pixel-'+source.id);
+    await jump(page,'pixel-'+source.id);
+    await panel.getByRole('button',{name:'Render pixel version'}).click();
+    await expect(page.getByText('In frame 1 the character touches the right edge of the crop',{exact:false}).first()).toBeVisible();
+    await page.screenshot({path:testInfo.outputPath('crop-failure.png'),animations:'disabled'});
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
   }
 });
 
@@ -1428,7 +1577,7 @@ for(const [id,title,sizes] of [
       const dest=path.join(root,'export');
       await mkdir(dest);
       await pickFolder(app,dest);
-      await card(page,'export').getByRole('button',{name:'Export all latest · 8',exact:true}).click();
+      await card(page,'export').getByRole('button',{name:'Export finished versions · 8',exact:true}).click();
       await expect(page.getByRole('status').filter({hasText:'Saved to'})).toBeVisible();
       const [folder]=await readdir(dest);
       const manifest=JSON.parse(await readFile(path.join(dest,folder,'character.json'),'utf8'));
@@ -1462,7 +1611,7 @@ test('start cards lead into the sample, the guide follows its progress and reset
     await expect(motion.getByRole('button',{name:'Generate',exact:true})).toHaveAttribute('title',/H3/);
 
     const output=card(page,'export');
-    const exportAll=output.getByRole('button',{name:/^Export all latest · \d+$/});
+    const exportAll=output.getByRole('button',{name:/^Export finished versions · \d+$/});
     await expect(exportAll).toHaveText(/· 19$/);
     const folder=path.join(root,'exports');
     await mkdir(folder);
@@ -1498,7 +1647,7 @@ test('start cards lead into the sample, the guide follows its progress and reset
   }
 });
 
-test('opaque sample clip explains both matting paths and round-trips through an external tool', async () => {
+test('opaque sample clip explains both matting paths and round-trips through an external tool', async ({},testInfo) => {
   const root=await mkdtemp(path.join(tmpdir(),'h3-matte-'));
   const profile=path.join(root,'profile');
   let app;
@@ -1542,13 +1691,31 @@ test('opaque sample clip explains both matting paths and round-trips through an 
     await expect(page.getByRole('status').filter({hasText:'Imported the matting result'})).toBeVisible();
     const derived=(await state(page)).project.sources.find(s=>s.provenance.derived_from===raw.id);
     expect(derived).toMatchObject({mode:'rgba',direction:raw.direction,provenance:{provider:'external-matte',branch:raw.id}});
-    await expect(panel.getByRole('button',{name:'In use',exact:true})).toBeVisible();
+    // Following the newest raw clip, the card switches to the matted version by itself.
+    const version=panel.getByLabel('Raw version',{exact:true});
+    await expect(version).toHaveValue('');
     await expect(panel.getByText('Matted outside Studio',{exact:true})).toBeVisible();
-    await expect(panel.getByLabel('Raw version',{exact:true}).locator('option:checked')).toHaveText(/Matted externally/);
+    await expect(version.locator('option:checked')).toHaveText(/Automatic · newest raw clip .*Matted externally/);
     await panel.getByRole('button',{name:'Compare with the raw frames'}).click();
     await expect(panel.locator('.matte-compare .clip-strip')).toHaveCount(2);
     await panel.getByRole('button',{name:'Render pixel version'}).click();
     await expect.poll(async()=>(await state(page)).project.renders.some(r=>r.source===derived.id),{timeout:60_000}).toBe(true);
+
+    // Picking the older clip pins it: rendering uses exactly what the card shows.
+    const pinned=panel.getByTestId('raw-pinned');
+    await expect(pinned).toHaveCount(0);
+    await version.selectOption(raw.id);
+    await expect(pinned).toContainText('A newer raw clip');
+    await page.screenshot({path:testInfo.outputPath('pinned-version.png'),animations:'disabled'});
+    await expect(version).toHaveValue(raw.id);
+    // The opaque clip needs ToonOut, which this profile lacks: the card says so next to the disabled button.
+    await expect(panel.getByRole('button',{name:'Render pixel version'})).toBeDisabled();
+    const blocked=panel.getByTestId('render-blocked');
+    await expect(blocked).toContainText('Choose or install a local H3 runtime');
+    await expect(blocked.getByRole('button',{name:'Open H3 settings'})).toBeVisible();
+    await pinned.getByRole('button',{name:'Use the newest'}).click();
+    await expect(version).toHaveValue('');
+    await expect(pinned).toHaveCount(0);
   } finally {
     await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});
@@ -1641,7 +1808,7 @@ test('the embedded matting workshop gets the raw frames and its result becomes a
     const derived=(await state(page)).project.sources.find(s=>s.provenance.derived_from===raw.id);
     // Tool identity comes from the verified manifest, not from what the page claims.
     expect(derived.provenance.tool).toEqual({name:'fake-workshop',version:'9.9.9'});
-    await expect(panel.getByRole('button',{name:'In use',exact:true})).toBeVisible();
+    await expect(panel.getByLabel('Raw version',{exact:true})).toHaveValue('');
     await expect(panel.getByText('Matted outside Studio with fake-workshop 9.9.9')).toBeVisible();
     expect(await readdir(path.join(profile,'workshop','tools','matting'))).toEqual(['9.9.9']);
     expect((await state(page)).matting).toMatchObject({url:'https://127.0.0.1:9/studio-manifest.json',error:'matting.offline',version:'9.9.9'});

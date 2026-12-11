@@ -11,7 +11,7 @@ const offlineDownloads = 'https://slassgear.com/downloads/#h3-character-studio';
 
 const ops = new Set([
   'state', 'project.open', 'project.new', 'project.sample', 'project.save', 'project.position',
-  'image.import', 'image.identity', 'image.master', 'h3.enqueueNodes', 'h3.recipe', 'h3.details', 'h3.previewPrompt', 'h3.check', 'source.import',
+  'image.check', 'image.import', 'image.identity', 'image.master', 'h3.enqueueNodes', 'h3.recipe', 'h3.details', 'h3.previewPrompt', 'h3.check', 'source.import',
   'pixels.enqueue', 'pixels.edge_failure', 'sprites.export', 'queue.pause', 'queue.cancel', 'queue.retry', 'queue.history',
   'native.open', 'native.resume', 'models.select', 'models.download', 'pack.install', 'runtime.select', 'runtime.auto',
   'bundle.inspect', 'bundle.install', 'h3.prepare', 'setup.cancel', 'setup.sources', 'source.matte_export', 'source.matte_import',
@@ -247,10 +247,11 @@ function startApp() {
   protocol.handle('studio-asset', async request => {
     try {
       const url = new URL(request.url);
-      if (request.method !== 'GET' || url.pathname !== '/preview' || !['project','preset','sample','library'].includes(url.host)) return new Response(null, {status: 403});
+      if (request.method !== 'GET' || url.pathname !== '/preview' || !['project','preset','sample','library','intake'].includes(url.host)) return new Response(null, {status: 403});
       const id = url.searchParams.get('id');
       const file = url.host === 'project' ? await call('asset.path', {project:id, path:url.searchParams.get('path')}) :
         url.host === 'sample' ? await call('sample.asset', {id}) :
+        url.host === 'intake' ? await call('intake.asset', {id, kind:url.searchParams.get('kind')}) :
         url.host === 'library' ? await call('library.preview', {id, revision:Number(url.searchParams.get('revision'))}) :
         await call('preset.asset', {id, role:url.searchParams.get('role')});
       return await net.fetch(pathToFileURL(file).href);

@@ -4,17 +4,25 @@ import zh from '../locales/zh-CN.json';
 import type {Image, Job, Source, Template} from './types';
 
 export type MessageKey = keyof typeof en;
-export type Values = Record<string, string | number>;
+export type Values = Record<string, string | number | string[]>;
 export type Translator = (key: MessageKey, values?: Values) => string;
 export type Message = {key: string; values?: Values};
 export type Issue = Message & {detail?: string};
+// A problem with one named field reads "Field: problem".
+export type Problem = Message & {field?: string; label?: MessageKey};
 export type Locale = 'en' | 'zh-CN';
 export type Theme = 'system' | 'light' | 'dark';
 export type Preferences = {locale: Locale; theme: Theme};
 
 const catalogs: Record<Locale, typeof en> = {en, 'zh-CN': zh};
+// List values (canvas sides, colors) read as one phrase; side names are translated.
+const listValue = (locale: Locale, name: string, items: string[]) => items
+  .map(item => name === 'sides' ? catalogs[locale][`side.${item}` as MessageKey] ?? item : item).join(locale === 'zh-CN' ? '、' : ', ');
 const makeTranslator = (locale: Locale): Translator => (key, values) => catalogs[locale][key]
-  .replace(/\{(\w+)\}/g, (_, name: string) => String(values?.[name] ?? `{${name}}`));
+  .replace(/\{(\w+)\}/g, (_, name: string) => {
+    const value = values?.[name];
+    return value === undefined ? `{${name}}` : Array.isArray(value) ? listValue(locale, name, value) : String(value);
+  });
 const translators = {en: makeTranslator('en'), 'zh-CN': makeTranslator('zh-CN')};
 const I18n = createContext({locale: 'en' as Locale, t: translators.en});
 
@@ -26,6 +34,8 @@ export const useI18n = () => useContext(I18n);
 export const knownMessage = (key: string): key is MessageKey => Object.hasOwn(en, key);
 export const translate = (t: Translator, message: Message) =>
   t(knownMessage(message.key) ? message.key : 'error.operation', message.values);
+export const explain = (t: Translator, problem: Problem) => problem.label
+  ? t('board.fieldIssue', {field: t(problem.label), problem: translate(t, problem)}) : translate(t, problem);
 
 export function templateTitle(t: Translator, template: Template, builtIn: boolean) {
   const key = `template.${template.id}`;

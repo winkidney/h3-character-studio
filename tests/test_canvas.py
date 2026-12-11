@@ -101,6 +101,26 @@ class CanvasTest(unittest.TestCase):
         self.assertEqual(canvas["inputs"], {old: old, external_id: external_id})
         self.assertEqual(self.p.artifact(render["id"], "render")["source"], old)
 
+    def test_an_imported_clip_can_be_pinned_to_its_matted_version(self):
+        raw, original = self.source()
+        self.p.put("source", raw, original)
+        matted, derived = self.source()
+        matted["provenance"].update(branch=original, derived_from=original, provider="external-matte")
+        self.p.put("source", matted, derived)
+        canvas = self.studio.workspace(self.p, self.workspace(inputs={original: derived}))["canvas_draft"]
+        self.assertEqual(canvas["inputs"], {original: derived})
+        with self.assertRaisesRegex(ValueError, "does not belong"):
+            self.studio.workspace(self.p, self.workspace(inputs={derived: original}))
+
+    def test_groups_left_out_of_export_are_kept_and_checked(self):
+        skip = [self.id + "/S", self.id]
+        canvas = self.studio.workspace(self.p, self.workspace(export_skip=skip + [self.id]))["canvas_draft"]
+        self.assertEqual(canvas["export_skip"], skip)
+        self.assertNotIn("export_skip", self.studio.workspace(self.p, self.workspace())["canvas_draft"])
+        for bad in (["walk"], [self.id + "/UP"], "r-1", [1]):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "Invalid export selection"):
+                self.studio.workspace(self.p, self.workspace(export_skip=bad))
+
     def test_invalid_reusable_recipe_is_rejected_before_generation(self):
         draft = self.workspace(recipes={self.id: {"pivot": "131,240"}})
         with self.assertRaisesRegex(ValueError, "even pivot"):

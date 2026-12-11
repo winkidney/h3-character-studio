@@ -196,15 +196,19 @@ class Project:
             raise ValueError("Approve a candidate for this design version and direction")
         for letter, master in self.get("masters").items():
             if letter != direction and self.artifact(master, "image")["provenance"].get("source_sha256") == asset["sha256"]:
-                raise ValueError("Use a different source image for each direction")
+                raise Notice("master.sameSource", "Use a different source image for each direction",
+                             {"direction": direction, "other": letter})
         original = core.contained(self.root, asset["path"])
         if core.digest(original) != asset["sha256"]:
             raise ValueError("Direction master input no longer matches its recorded PNG")
         image = read_png(original).convert("RGBA")
         alpha = image.getchannel("A").point(lambda a: 255 if a >= 128 else 0)
         box = alpha.getbbox()
-        if box is None or alpha.getextrema() != (0, 255):
-            raise ValueError("Direction masters need a visible figure and real transparency")
+        size = {"width": image.width, "height": image.height}
+        if box is None:
+            raise Notice("master.empty", "Direction masters need a visible figure", size)
+        if alpha.getextrema() != (0, 255):
+            raise Notice("master.opaque", "Direction masters need real transparency", size)
         if preserve_canvas and (image.width != image.height or image.width < 128
                 or image.getchannel("A").tobytes() != alpha.tobytes()
                 or box[0] == 0 or box[1] == 0 or box[2] == image.width or box[3] == image.height):
@@ -224,7 +228,9 @@ class Project:
             padded.paste(clipped, (2, 2))
             prepared = destination / "prepared-input.png"
             padded.save(prepared)
-            reference.normalize(prepared, output, root_x=padded.width // 2, height=600, ground=720)
+            # Wide figures (side-view animals) are fitted by width too, so they keep a clear margin.
+            height = reference.master_height(padded.width, padded.height)
+            reference.normalize(prepared, output, root_x=padded.width // 2, height=height, ground=720)
         record = self.put("image", dict(path=relative(self.root, output), sha256=core.digest(output), label=direction + " master",
                          provenance={"provider": "approved-master", "source": asset["id"], "direction": direction,
                                      "design": scope, "source_sha256": asset["sha256"],
@@ -331,7 +337,12 @@ class Project:
     def task_summary(row, version):
         row = dict(row)
         spec = json.loads(row.pop("spec"))
-        row.pop("result", None)
+        result = row.pop("result", None)
+        if row["state"] == "failed" and result:
+            # A failed job may carry a localized reason; the English detail stays as diagnostics.
+            issue = json.loads(result).get("issue")
+            if issue:
+                row["issue"] = issue
         row["version"] = version
         row["label"] = spec.get("label", row["kind"])
         for key in ("action", "direction", "action_id", "name"):

@@ -6,6 +6,7 @@ import {NativeSelect} from '@/components/ui/native-select';
 import {taskActive} from './canvas-model';
 import {cropNumber, takeNumber, versionDate} from './history';
 import {clipTitle, jobTitle, translate, useI18n} from './i18n';
+import {IssueText} from './issue';
 import type {Invoke, Job, Project, State} from './types';
 
 export function TaskCounter({project,open,toggle}:{project:Project;open:boolean;toggle:()=>void}) {
@@ -95,13 +96,15 @@ export function TaskCenter({project,state,run,locate,details,recipe,busy,actionI
           :job.edge_finish?'pixel.boxSampling':'pixel.finish.nearest')}</small>}
         {job.max_edge_fit_error!==undefined&&<small>{t('pixel.edgeFitUsed',{limit:job.max_edge_fit_error})}</small>}
         {job.progress&&<small>{translate(t,job.progress)}</small>}
+        {job.issue&&<IssueText issue={job.issue}/>}
         {job.detail&&<details className="diagnostics"><summary>{t('error.details')}</summary><p>{job.detail}</p></details>}
         <div className="inline task-actions">
           {(output||source||job.action_id&&actionIds.has(job.action_id))&&<Button size="sm" variant="ghost" onClick={()=>locate(job)}><LocateFixedIcon/>{t('board.locateTask')}</Button>}
           {job.kind==='h3'&&<Button size="sm" variant="ghost" onClick={()=>details(job)}>{t('history.details')}</Button>}
           {job.kind==='h3'&&canRecipe&&<Button size="sm" variant="ghost" onClick={()=>recipe(job)}>{t('history.useRecipe')}</Button>}
           {['queued','running','reconcile'].includes(job.state)&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>void run('queue.cancel',{id:job.id})}>{t('queue.cancel')}</Button>}
-          {job.kind!=='image'&&['failed','cancelled','interrupted','unknown'].includes(job.state)&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>void run('queue.retry',{id:job.id})}>{t(job.state==='unknown'?'queue.find':'queue.retry')}</Button>}
+          {job.kind!=='image'&&['failed','cancelled','interrupted','unknown'].includes(job.state)&&<Button variant="outline" size="sm" disabled={busy}
+            title={job.state==='unknown'?undefined:t('queue.retryHelp')} onClick={()=>void run('queue.retry',{id:job.id})}>{t(job.state==='unknown'?'queue.find':'queue.retry')}</Button>}
         </div>
       </article>;
     }):<p className="muted">{t('queue.empty')}</p>}

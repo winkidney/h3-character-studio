@@ -16,13 +16,13 @@ import traceback
 import urllib.error
 
 from .. import core, generation, workflow
-from . import bundle, canvas, edge_worker, install, library, matte_exchange, matting_tool, motion, pixels, presets, project, runtime, samples, shares
+from . import bundle, canvas, edge_worker, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, runtime, samples, shares
 from .aw import chroma, dark_edges
 from .messages import Notice, Progress
 from .process_tree import OwnedTree
 
 
-BACKGROUND_READS = {"state", "asset.path", "preset.asset", "sample.asset", "matting.path", "project.position", "pixels.edge_failure", "h3.details",
+BACKGROUND_READS = {"state", "asset.path", "intake.asset", "preset.asset", "sample.asset", "matting.path", "project.position", "pixels.edge_failure", "h3.details",
                     "h3.previewPrompt", "queue.history", "library.refresh", "library.preview"}
 
 
@@ -494,6 +494,39 @@ class Studio:
                     native_active=native_active,
                     legacy_shutdown_failed=self.runtime.legacy_shutdown_failed())
 
+    def check_image(self, path, role):
+        """Describe a chosen PNG before import; previews live in the Studio home, never in a project."""
+        if role not in ("master", "identity", "reference", "motion-reference") or not isinstance(path, str):
+            raise ValueError("Choose an image role")
+        image = pixels.read_png(path)
+        report = intake.assess(image, role)
+        root = self.home / "intake"
+        root.mkdir(parents=True, exist_ok=True)
+        for old in sorted(root.iterdir(), key=lambda f: f.stat().st_mtime)[:-7]:
+            shutil.rmtree(old, ignore_errors=True)
+        report["id"] = project.uid()
+        folder = root / report["id"]
+        folder.mkdir()
+        image.convert("RGBA").save(folder / "original.png")
+        if report["fixes"]:
+            intake.apply(image, report["fixes"]).save(folder / "fixed.png")
+        return report
+
+    def import_checked(self, p, args, provenance):
+        """Import the chosen PNG, or a fixed copy of it when the user confirmed fixes."""
+        fixes = args.get("fixes") or []
+        if not fixes:
+            return p.import_png(args["path"], provenance=provenance)
+        source = Path(args["path"])
+        staged = self.home / "intake" / f"import-{project.uid()}.png"
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            intake.apply(pixels.read_png(source), fixes).save(staged)
+            return p.import_png(staged, name=source.stem, provenance={
+                **provenance, "intake": {"source_sha256": core.digest(source), "fixes": fixes}})
+        finally:
+            staged.unlink(missing_ok=True)
+
     def attach_reference(self, p, asset):
         with p.lock:
             p.set("references", p.get("references") + [asset["id"]])
@@ -583,6 +616,13 @@ class Studio:
             return self.current()
         if method == "sample.asset":
             return self.sample_preview(args.get("id"))
+        if method == "image.check":
+            return self.check_image(args.get("path"), args.get("role"))
+        if method == "intake.asset":
+            folder = self.home / "intake" / project.assert_id(args.get("id"))
+            if args.get("kind") not in ("original", "fixed") or not (folder / f'{args["kind"]}.png').is_file():
+                raise ValueError("Unknown image check preview")
+            return str(folder / f'{args["kind"]}.png')
         if method == "preset.asset":
             return str(self.presets.asset(args["id"], args["role"])[0])
         if method == "asset.path":
@@ -762,9 +802,9 @@ class Studio:
         elif method == "image.import":
             role = args.get("role")
             if role == "motion-reference":
-                image = p.import_png(args["path"], provenance={"provider": "motion-reference"})
+                image = self.import_checked(p, args, {"provider": "motion-reference"})
                 return {"image": image["id"]}
-            image = p.import_png(args["path"])
+            image = self.import_checked(p, args, {"provider": "imported-png"})
             if role == "reference":
                 self.attach_reference(p, image)
             elif role == "identity":
@@ -1060,8 +1100,8 @@ class Studio:
                         proc.wait()
         if proc.returncode:
             failure = target / "quality-failure.json"
-            message = install.read_json(failure).get("error", "") if failure.exists() else ""
-            raise ValueError(message or f"{title} could not process the foreground. See {stage}.log in the task folder.")
+            report = install.read_json(failure) if failure.is_file() else {}
+            raise pixels.failure_notice(report, title, f"{title} could not process the foreground. See {stage}.log in the task folder.")
 
     def execute(self, p, task):
         id, spec, kind = task["id"], task["spec"], task["kind"]
@@ -1126,6 +1166,8 @@ class Studio:
         except (InterruptedError, TimeoutError) as error:
             state = "cancelled" if p.job(id)["state"] == "cancelling" else "interrupted"
             p.update(id, state, str(error))
+        except Notice as error:
+            p.update(id, "failed", str(error), result={"issue": {"key": error.key, "values": error.values or {}}})
         except Exception as error:
             p.update(id, "failed", str(error))
             traceback.print_exc(file=sys.stderr)

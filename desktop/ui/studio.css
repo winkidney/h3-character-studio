@@ -235,6 +235,9 @@ textarea {resize:vertical}
 .card-body details[open] summary {margin-bottom:6px}
 summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .card-issue,.card-body .card-issue {display:block; padding:5px 7px; border-radius:4px; background:var(--alert-fill); color:var(--alert-ink)}
+.issue-swatches {display:flex; flex-wrap:wrap; gap:3px; margin-top:5px}
+.issue-swatches span {width:14px; height:14px; border-radius:3px; box-shadow:inset 0 0 0 1px rgb(0 0 0 / 25%)}
+.issue-title {margin:0}
 .locked-card,.card-hint,.clip-empty {display:flex; align-items:center; gap:8px; min-height:36px; color:var(--muted-ink); font-size:.84rem}
 .locked-card svg,.card-hint svg,.clip-empty svg {flex:none}
 .locked-card p {margin:0}
@@ -245,6 +248,20 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
   --xy-controls-button-color:var(--foreground); --xy-controls-button-color-hover:var(--foreground); --xy-controls-button-border-color:var(--border)}
 .inspector-field {display:grid; align-items:start; gap:4px; margin:6px 0; min-width:0}
 .inspector-field label {font-size:.81rem; color:var(--foreground)}
+/* Still clickable: it opens a dialog that explains what unlocks it. */
+[data-blocked=true] {opacity:.6}
+.field-label {display:flex; align-items:baseline; gap:6px; min-width:0}
+.field-label .field-need {margin-left:0}
+.field-need {margin-left:6px; padding:0 5px; border-radius:3px; font-size:.68rem; font-weight:560; vertical-align:1px}
+.field-need.required {background:var(--alert-fill); color:var(--alert-ink)}
+.field-need.optional {background:color-mix(in oklch,var(--muted-ink) 14%,transparent); color:var(--muted-ink)}
+.field-hint {color:var(--muted-ink); font-size:.75rem; line-height:1.35}
+.field-error {color:var(--alert-ink); font-size:.75rem; line-height:1.35}
+.inspector-field[data-invalid] :is(input,textarea,select) {border-color:var(--alert-ink)}
+.blocked-hint {display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin:0; font-size:.77rem; line-height:1.35; color:var(--muted-ink)}
+.blocked-hint>svg {flex:none; width:14px; height:14px}
+.blocked-hint>span {flex:1 1 12em; min-width:0; overflow-wrap:anywhere}
+.blocked-hint [data-slot=button] {height:auto; padding:0}
 .notice {background:var(--alert-fill); color:var(--alert-ink); padding:8px 9px; border-radius:6px; display:block}
 .reference-editor,.finishing-card,.export-editor,.motion-editor {display:grid; gap:8px; min-width:0}
 .reference-editor > .inspector-field,.motion-editor > .inspector-field {margin:0}
@@ -355,6 +372,7 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .export-list {display:grid;max-height:212px;overflow:auto;scrollbar-width:thin}
 .export-row {padding:5px 2px;align-items:flex-start!important;border-bottom:1px solid var(--border);min-width:0}
 .export-row span {overflow-wrap:anywhere;min-width:0}
+.export-row small {display:block;color:var(--muted-ink);font-size:.72rem}
 @media(max-width:1160px) {
   .topbar {grid-template-columns:190px minmax(0,1fr) auto}
   .flow-locate>svg {display:none}
@@ -553,3 +571,13 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .matte-compare > div { display: grid; gap: 4px; min-width: 0; }
 .matte-files > summary { font-size: 12px; cursor: pointer; color: var(--muted-ink); }
 .matte-files[open] { display: grid; gap: 6px; }
+.image-check {max-width:min(720px,calc(100vw - 32px))}
+.image-check-previews {display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px}
+.image-check-previews figure {margin:0; display:grid; gap:4px}
+.image-check-previews img {width:100%; max-height:260px; object-fit:contain; border-radius:6px; image-rendering:pixelated}
+.image-check-previews figcaption {font-size:12px; color:var(--muted-ink)}
+.image-check-issues {display:grid; gap:6px; margin:0; padding:0; list-style:none; font-size:13px}
+.image-check-issues li {display:flex; gap:8px; align-items:flex-start; padding:6px 8px; border-radius:6px; background:var(--checker-a)}
+.image-check-issues li[data-severity=blocking],.image-check-issues li[data-severity=warn] {background:var(--alert-fill); color:var(--alert-ink)}
+.image-check-issues svg {flex:none; width:16px; height:16px; margin-top:1px}
+.image-check-requirements {margin:0; font-size:13px}

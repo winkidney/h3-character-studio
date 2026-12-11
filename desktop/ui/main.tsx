@@ -8,6 +8,7 @@ import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} fro
 import logo from '../branding/copper-courier.png';
 import {canvasDraft} from './canvas-model';
 import {Language, translate, useI18n, type Issue, type Preferences} from './i18n';
+import {IssueText} from './issue';
 import {TaskCounter} from './queue';
 import {H3Status, Settings} from './settings';
 import {Workbench} from './workbench';
@@ -246,10 +247,10 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       <div className="project-title" title={workspace?.name}>{workspace?.name||t('shell.start')}
         {draft&&<span className="unsaved-mark" title={t('edit.unsaved')}>●</span>}</div>
       <nav className="top-actions" aria-label={t('shell.nav')}>
-        <Button variant="ghost" size="sm" disabled={libraryPending} onClick={()=>setProjectDialog('new')}><PlusIcon/>{t('shell.new')}</Button>
-        <Button variant="ghost" size="sm" disabled={libraryPending} onClick={()=>state?.recent.length?setProjectDialog('open'):void pickProject('open')}><FolderOpenIcon/>{t('shell.open')}</Button>
-        {project&&<Button variant="outline" size="sm" disabled={!draft||busy} onClick={()=>void save()} title="Ctrl+S"><SaveIcon/>{t('edit.save')}</Button>}
-        {project&&<Button variant="outline" size="sm" disabled={busy||libraryPending} onClick={()=>setShareOpen(true)}>
+        <Button variant="ghost" size="sm" disabled={libraryPending} title={libraryPending?t('library.busy'):undefined} onClick={()=>setProjectDialog('new')}><PlusIcon/>{t('shell.new')}</Button>
+        <Button variant="ghost" size="sm" disabled={libraryPending} title={libraryPending?t('library.busy'):undefined} onClick={()=>state?.recent.length?setProjectDialog('open'):void pickProject('open')}><FolderOpenIcon/>{t('shell.open')}</Button>
+        {project&&<Button variant="outline" size="sm" disabled={!draft||busy} onClick={()=>void save()} title={draft?'Ctrl+S':t('edit.noChanges')}><SaveIcon/>{t('edit.save')}</Button>}
+        {project&&<Button variant="outline" size="sm" disabled={busy||libraryPending} title={libraryPending?t('library.busy'):undefined} onClick={()=>setShareOpen(true)}>
           <PackageIcon/>{t('library.share')}</Button>}
         {project&&<TaskCounter project={project} open={tasks} toggle={toggleTasks}/>}
         <H3Status state={state} setupPending={pendingBackground.setup} onOpen={openH3Settings}/>
@@ -261,7 +262,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       </nav>
     </header>
     {alert&&<Alert className="banner" variant={alert.error?'destructive':'default'} role={alert.error?'alert':'status'}>
-      <AlertTitle>{translate(t,alert.issue)}</AlertTitle>
+      <AlertTitle>{Array.isArray(alert.issue.values?.colors)?<IssueText issue={alert.issue} className="issue-title"/>:translate(t,alert.issue)}</AlertTitle>
       {(alert.warning||alert.issue.detail)&&<AlertDescription>
         {alert.warning&&<p>{translate(t,alert.warning)}</p>}
         {(alert.issue.detail||alert.warning?.detail)&&<details className="diagnostics">
@@ -292,7 +293,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       {projectDialog&&<DialogContent className={projectDialog==='new'?'preset-dialog':'recent-dialog'}>
         <DialogHeader><DialogTitle>{t(projectDialog==='new'?'shell.new':'shell.open')}</DialogTitle>
           <DialogDescription>{t(projectDialog==='new'?'welcome.simpleDescription':'welcome.recent')}</DialogDescription></DialogHeader>
-        {projectDialog==='new'?<>{gallery}<Button variant="outline" disabled={libraryPending} onClick={()=>void pickProject('new')}>{t(template==='original'?'welcome.blank':'welcome.ownReferences')}</Button></>:
+        {projectDialog==='new'?<>{gallery}<Button variant="outline" disabled={libraryPending} title={libraryPending?t('library.busy'):undefined} onClick={()=>void pickProject('new')}>{t(template==='original'?'welcome.blank':'welcome.ownReferences')}</Button></>:
           <><div className="recent">{recent}</div><Button variant="outline" onClick={()=>void pickProject('open')}><FolderOpenIcon/>{t('edit.browse')}</Button></>}
       </DialogContent>}
     </Dialog>

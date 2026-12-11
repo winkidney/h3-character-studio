@@ -1,0 +1,75 @@
+import {useRef, useState} from 'react';
+import {CircleAlertIcon, InfoIcon, WandSparklesIcon} from 'lucide-react';
+import {Button} from '@/components/ui/button';
+import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';
+import {knownMessage, useI18n, type Values} from './i18n';
+import type {Invoke} from './types';
+
+type Severity = 'blocking'|'fixable'|'warn'|'info';
+export type ImageCheck = {id:string; size:[number,number]; fixes:string[]; needs_fix?:boolean;
+  issues:{code:string; severity:Severity; values:Values}[]};
+type Pending = {path:string; params:Record<string,unknown>; check:ImageCheck; done:(value:unknown)=>void};
+
+const preview = (id:string, kind:'original'|'fixed') => 'studio-asset://intake/preview?' + new URLSearchParams({id, kind});
+const fileName = (path:string) => path.split(/[\\/]/).pop() ?? path;
+
+/**
+ * Choose a PNG, check it, and import it. Problems open a dialog that names each
+ * one with advice; fixes run only after the user confirms them.
+ */
+export function useImageImport(run:Invoke) {
+  const {t}=useI18n();
+  const [pending,setPending]=useState<Pending>();
+  const busy=useRef(false);
+  const pick=async(params:Record<string,unknown>&{role:string})=>{
+    if(busy.current)return undefined;
+    const [path]=await window.studio.choose('png');
+    if(!path)return undefined;
+    const check=await run('image.check',{path,role:params.role}) as ImageCheck|undefined;
+    if(!check)return undefined;
+    if(check.issues.every(issue=>issue.severity==='info'))return run('image.import',{path,...params});
+    return new Promise(done=>setPending({path,params,check,done}));
+  };
+  const finish=async(fixes?:string[])=>{
+    if(!pending)return;
+    const {path,params,done}=pending;
+    setPending(undefined);
+    if(!fixes){done(undefined);return;}
+    busy.current=true;
+    try {done(await run('image.import',{path,...params,...(fixes.length?{fixes}:{})}));}
+    finally {busy.current=false;}
+  };
+  const check=pending?.check;
+  const blocked=!!check?.issues.some(issue=>issue.severity==='blocking');
+  const label=(code:string,values:Values)=>{
+    const key=`intake.${code}`;
+    return knownMessage(key)?t(key,values):code;
+  };
+  const dialog=<Dialog open={!!pending} onOpenChange={open=>{if(!open)void finish();}}>
+    {pending&&check&&<DialogContent className="image-check" data-testid="image-check">
+      <DialogHeader>
+        <DialogTitle>{t('intake.title')}</DialogTitle>
+        <DialogDescription>{fileName(pending.path)} · {check.size[0]} × {check.size[1]}</DialogDescription>
+      </DialogHeader>
+      <div className="image-check-previews">
+        <figure><img className="checker" src={preview(check.id,'original')} alt={t('intake.original')}/><figcaption>{t('intake.original')}</figcaption></figure>
+        {check.fixes.length>0&&<figure><img className="checker" src={preview(check.id,'fixed')} alt={t('intake.fixed')}/>
+          <figcaption>{t('intake.fixed')}</figcaption></figure>}
+      </div>
+      <ul className="image-check-issues">
+        {check.issues.map(issue=><li key={issue.code} data-severity={issue.severity}>
+          {issue.severity==='fixable'?<WandSparklesIcon/>:issue.severity==='info'?<InfoIcon/>:<CircleAlertIcon/>}
+          <span>{label(issue.code,issue.values)}</span>
+        </li>)}
+      </ul>
+      {blocked&&<p className="image-check-requirements">{t('intake.requirements')}</p>}
+      {!blocked&&check.needs_fix&&<p className="image-check-requirements">{t('intake.masterNeedsFix')}</p>}
+      <DialogFooter>
+        <Button variant="ghost" onClick={()=>void finish()}>{t('intake.cancel')}</Button>
+        {!blocked&&!check.needs_fix&&<Button variant="outline" onClick={()=>void finish([])}>{t('intake.importOriginal')}</Button>}
+        {!blocked&&check.fixes.length>0&&<Button onClick={()=>void finish(check.fixes)}><WandSparklesIcon/>{t('intake.importFixed')}</Button>}
+      </DialogFooter>
+    </DialogContent>}
+  </Dialog>;
+  return {pick,dialog};
+}

@@ -103,6 +103,24 @@ class MatteExchangeTests(unittest.TestCase):
         render = pixels.process(self.p.root, self.p.owned("runs", project.uid()), derived, {})
         self.assertTrue(render["variants"])
 
+    def test_import_removes_unkeyed_strips_at_frame_edges(self):
+        zipped = self.matted(self.temp)
+        folder = self.temp / "residue"
+        with zipfile.ZipFile(zipped) as bundle:
+            bundle.extractall(folder)
+        frame = folder / "frames" / "frame_002.png"
+        image = np.array(Image.open(frame))
+        image[200:256, 0:4] = (0, 200, 0, 255)  # a leftover green strip on the left border
+        Image.fromarray(image).save(frame)
+        result = self.call("source.matte_import", source=self.source["id"], path=str(folder))
+        derived = self.p.artifact(result["source"], "source")
+        self.assertEqual(derived["provenance"]["cleaned_edge_frames"], [1])
+        cleaned = np.array(Image.open(self.p.root / derived["frames"][1]["path"]))
+        self.assertFalse(cleaned[200:256, 0:4, 3].any())
+        self.assertTrue(cleaned[100, 100, 3])
+        render = pixels.process(self.p.root, self.p.owned("runs", project.uid()), derived, {})
+        self.assertTrue(render["variants"])
+
     def test_import_folder_without_manifest_uses_natural_order(self):
         folder = self.temp / "loose"
         with zipfile.ZipFile(self.matted(self.temp, with_info=False)) as bundle:
