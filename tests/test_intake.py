@@ -1,4 +1,8 @@
 """Reference image checks name each problem and fix only what the user confirms."""
+import importlib.util
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,6 +28,33 @@ def codes(report):
 
 
 class AssessTests(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("cv2"), "compares with OpenCV")
+    def test_component_labels_match_opencv(self):
+        import cv2
+        rng = np.random.default_rng(7)
+        for density, connectivity in ((.3, 8), (.55, 4), (.05, 8), (0, 8), (1, 4)):
+            with self.subTest(density=density, connectivity=connectivity):
+                mask = rng.random((61, 83)) < density
+                count, labels, stats, centers = intake.connected(mask, connectivity)
+                want = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=connectivity)
+                self.assertEqual(count, want[0])
+                # Same regions; OpenCV may number them in another order.
+                pairs = dict(zip(labels.ravel(), want[1].ravel()))
+                self.assertEqual(len(set(pairs.values())), len(pairs))
+                np.testing.assert_array_equal(np.vectorize(pairs.get, otypes=[np.int32])(labels), want[1])
+                order = [pairs[i] for i in range(1, count)]
+                # OpenCV fills the background box with sentinels when there is no background.
+                np.testing.assert_array_equal(stats[1:], want[2][order])
+                self.assertEqual(stats[0, 4], want[2][0, 4])
+                np.testing.assert_allclose(centers[1:], want[3][order])
+
+    def test_studio_worker_does_not_need_opencv(self):
+        # The packaged CPU environment has numpy and Pillow only.
+        code = "import sys; sys.modules['cv2'] = None; import h3_character_studio.studio.worker"
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                                env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")})
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+
     def test_a_clean_cutout_only_gets_advice(self):
         self.assertEqual(codes(intake.assess(dog(box=(80, 60, 460, 360)), "master")), {"wide": "info"})
 
@@ -83,25 +114,25 @@ class EdgeResidueTests(unittest.TestCase):
 
 class ImportWithFixesTests(unittest.TestCase):
     def test_fixed_import_keeps_the_original_and_records_the_fixes(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            path = root / "husky.png"
-            dog(background=(180, 230, 235, 255)).save(path)
-            before = core.digest(path)
-            studio = worker.Studio.__new__(worker.Studio)
-            studio.home = root / "home"
-            report = studio.check_image(str(path), "master")
-            self.assertTrue((studio.home / "intake" / report["id"] / "fixed.png").is_file())
-            (root / "project").mkdir()
-            p = project.Project(root / "project", create=True, name="Dogs")
-            self.addCleanup(p.db.close)
-            image = studio.import_checked(p, {"path": str(path), "fixes": report["fixes"]}, {"provider": "imported-png"})
-            self.assertEqual(core.digest(path), before)
-            self.assertEqual(report["fixes"], ["background", "crop"])
-            self.assertEqual(image["provenance"]["intake"], {"source_sha256": before, "fixes": report["fixes"]})
-            self.assertEqual(image["label"], "husky")
-            master = p.accept_master(image["id"], "E")
-            self.assertEqual(master["provenance"]["source"], image["id"])
+        directory = self.enterContext(tempfile.TemporaryDirectory())  # removed after the project closes
+        root = Path(directory)
+        path = root / "husky.png"
+        dog(background=(180, 230, 235, 255)).save(path)
+        before = core.digest(path)
+        studio = worker.Studio.__new__(worker.Studio)
+        studio.home = root / "home"
+        report = studio.check_image(str(path), "master")
+        self.assertTrue((studio.home / "intake" / report["id"] / "fixed.png").is_file())
+        (root / "project").mkdir()
+        p = project.Project(root / "project", create=True, name="Dogs")
+        self.addCleanup(p.close)
+        image = studio.import_checked(p, {"path": str(path), "fixes": report["fixes"]}, {"provider": "imported-png"})
+        self.assertEqual(core.digest(path), before)
+        self.assertEqual(report["fixes"], ["background", "crop"])
+        self.assertEqual(image["provenance"]["intake"], {"source_sha256": before, "fixes": report["fixes"]})
+        self.assertEqual(image["label"], "husky")
+        master = p.accept_master(image["id"], "E")
+        self.assertEqual(master["provenance"]["source"], image["id"])
 
 
 if __name__ == "__main__":
