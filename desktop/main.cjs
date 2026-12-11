@@ -7,6 +7,8 @@ const { pathToFileURL } = require('node:url');
 const { preferences } = require('./preferences.cjs');
 const { mattingTool } = require('./matting-window.cjs');
 
+const offlineDownloads = 'https://slassgear.com/downloads/#h3-character-studio';
+
 const ops = new Set([
   'state', 'project.open', 'project.new', 'project.sample', 'project.save', 'project.position',
   'image.import', 'image.identity', 'image.master', 'h3.enqueueNodes', 'h3.recipe', 'h3.details', 'h3.previewPrompt', 'h3.check', 'source.import',
@@ -304,6 +306,12 @@ function startApp() {
     checkSender(event);
     if (typeof target !== 'string' || !revealable.has(target)) return false;
     shell.showItemInFolder(target);
+    return true;
+  });
+  ipcMain.handle('studio:offline-downloads', async event => {
+    checkSender(event);
+    if (exitFlow) return false;
+    await shell.openExternal(offlineDownloads);
     return true;
   });
   ipcMain.handle('studio:confirm-edits', async event => {

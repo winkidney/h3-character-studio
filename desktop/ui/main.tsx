@@ -102,11 +102,17 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
 
   const run:Invoke=async(method,params={})=>{
     const silent=method==='project.position';
+    const setupControl=['models.select','runtime.select','runtime.auto','h3.check'].includes(method);
+    const failed=(issue:Issue)=>{
+      if(issue.key==='exit.wait')return;
+      if(setupControl)setNotice({error:true,issue,scope:'setup'});
+      else showError(issue);
+    };
     if(closing||(currentCommand.current&&!silent))return;
     if(!silent){currentCommand.current=true;++epoch.current;setBusy(true);setNotice(undefined);}
     try {
       const response=await window.studio.call<unknown>(method,{project:project?.id,locale,...params});
-      if(!response.ok){if(!silent)showError(response.issue);return;}
+      if(!response.ok){if(!silent)failed(response.issue);return;}
       const value=response.result;
       if(silent)return value;
       if(value&&typeof value==='object'&&'presets' in value)setState(value as State);
@@ -121,7 +127,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       }
       if(method==='source.matte_import')setNotice({error:false,issue:{key:'matte.imported'}});
       return value;
-    } catch(error){if(!silent)showError({key:'error.operation',detail:String(error)});}
+    } catch(error){if(!silent)failed({key:'error.operation',detail:String(error)});}
     finally{if(!silent){currentCommand.current=false;setBusy(false);}}
   };
 
@@ -217,7 +223,8 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   };
   const toggleTasks=()=>setTasks(value=>!value);
   const openH3Settings=()=>setSettingsSection('h3');
-  const alert:Feedback|undefined=preferenceError?{error:true,issue:{key:'error.preferences'}}:notice;
+  const alert:Feedback|undefined=preferenceError?{error:true,issue:{key:'error.preferences'}}:
+    settingsSection==='h3'&&notice?.scope==='setup'?undefined:notice;
   const templateMode=<label className="project-template">{t('welcome.motionTemplate')}
     <NativeSelect aria-label={t('welcome.motionTemplate')} value={template} onChange={e=>setTemplate(e.target.value as typeof template)}>
       <option value="recommended">{t('welcome.recommendedMotions')}</option>
@@ -249,7 +256,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
         <Settings preferences={preferences} setPreferences={updatePreferences} state={state} run={run} background={background}
           setupNotice={notice?.scope==='setup'?notice:undefined} mattingIssue={notice?.scope==='matting'?notice.issue:undefined}
           setupPending={pendingBackground.setup} mattingPending={pendingBackground.matting}
-          section={settingsSection} onOpenChange={open=>setSettingsSection(open?'appearance':undefined)}
+          section={settingsSection} onSectionChange={setSettingsSection}
           trigger={<Button variant="outline" size="sm"><Settings2Icon/>{t('shell.settings')}</Button>}/>
       </nav>
     </header>

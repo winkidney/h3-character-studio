@@ -1,10 +1,11 @@
-import {useState} from 'react';
-import {CheckIcon, CircleAlertIcon, CircleDashedIcon, DownloadIcon, FolderOpenIcon, PackageOpenIcon} from 'lucide-react';
+import {useEffect, useRef, useState} from 'react';
+import {DownloadIcon, ExternalLinkIcon, PackageOpenIcon, Settings2Icon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {RadioGroup, RadioGroupItem} from '@/components/ui/radio-group';
-import {translate, useI18n, type Translator} from './i18n';
+import {version as studioVersion} from '../package.json';
+import {translate, useI18n, type Issue, type Translator} from './i18n';
+import {AdvancedResources} from './setup-options';
 import type {BundleReport, Invoke, SetupNotice, SetupProgress, State} from './types';
 
 // Pinned runtime packs are about this size; the exact parts come from the release manifest.
@@ -37,143 +38,228 @@ export function ProgressLine({progress,onCancel}:{progress:SetupProgress;onCance
   </div>;
 }
 
-type Row = {label:string; done:boolean; detail?:string; failed?:boolean};
-
-function Checklist({rows}:{rows:Row[]}) {
-  return <ol className="setup-checklist">{rows.map(row=><li key={row.label} data-done={row.done} data-failed={!!row.failed}>
-    {row.done?<CheckIcon aria-hidden/>:row.failed?<CircleAlertIcon aria-hidden/>:<CircleDashedIcon aria-hidden/>}
-    <span><strong>{row.label}</strong>{row.detail&&<small>{row.detail}</small>}</span>
-  </li>)}</ol>;
+export function h3DisplayPhase(state:State|undefined,pending:boolean) {
+  return pending||state?.setup_progress?'preparing':state?.h3?.phase??'checking';
 }
 
-/** One place that answers "what is missing and how do I get it", for both online and offline users. */
-export function SetupGuide({state,background,notice,pending=false}:{state:State;background:Invoke;notice?:SetupNotice;pending?:boolean}) {
+type BundleMode = 'copy'|'reference';
+type AdvancedGroup = 'runtime'|'models';
+
+export function SetupGuide({state,run,background,notice,pending=false}:{state:State;run:Invoke;background:Invoke;
+  notice?:SetupNotice;pending?:boolean}) {
   const {t}=useI18n();
   const [report,setReport]=useState<BundleReport>();
-  const [mode,setMode]=useState<'copy'|'reference'>('copy');
-  const h3=state.h3;
-  const missing=state.models.files.filter(file=>file.status!=='found');
+  const [mode,setMode]=useState<BundleMode>('copy');
+  const [inspecting,setInspecting]=useState(false);
+  const [pickerIssue,setPickerIssue]=useState<Issue>();
+  const inspection=useRef(false);
+  const advanced=useRef<HTMLDetailsElement>(null);
   const progress=state.setup_progress;
-  const busy=pending||!!progress;
-  const runtimeNeeded=!state.pack.ready;
-  const canDownloadRuntime=state.pack.installable;
-  const downloadBytes=state.models.missing_bytes+(runtimeNeeded&&canDownloadRuntime?RUNTIME_BYTES:0);
-  const rows:Row[]=[
-    {label:t('setup.runtimeStep'),done:state.pack.ready,
-      detail:state.pack.ready?undefined:t(canDownloadRuntime?'setup.runtimeMissingSize':'setup.runtimeLocalOnly',{size:formatBytes(RUNTIME_BYTES)})},
-    {label:t('setup.modelsStep'),done:state.models.ready,
-      detail:state.models.ready?undefined:t('setup.modelsMissingSize',{count:missing.length,size:formatBytes(state.models.missing_bytes)})},
-    {label:t('setup.serviceStep'),done:h3?.phase==='ready',failed:h3?.phase==='failed',
-      detail:h3?.phase==='ready'?undefined:t(`h3Setup.${h3?.phase??'checking'}`)},
-  ];
-  const inspectBundle=async(path:string)=>{
-    const result=await background('bundle.inspect',{path}) as BundleReport|undefined;
-    if(result){setReport(result);setMode(result.can_reference&&result.reference_active?'reference':'copy');}
+  const phase=h3DisplayPhase(state,pending);
+  const busy=phase==='preparing';
+  const issue=state.h3&&'issue' in state.h3?state.h3.issue:undefined;
+  const showIssue=phase==='failed'||(phase==='blocked'&&issue?.key==='h3Setup.invalidRuntime');
+  const feedback=pickerIssue?{error:true,issue:pickerIssue}:notice;
+  const openAdvanced=(group:AdvancedGroup)=>{
+    const panel=advanced.current;
+    if(!panel)return;
+    panel.open=true;
+    panel.querySelector<HTMLElement>(`#setup-${group}`)?.focus();
   };
-  const chooseBundle=async()=>{
-    const [path]=await window.studio.choose('bundle');
-    if(path)await inspectBundle(path);
+  const inspectBundle=async(path?:string)=>{
+    if(busy||inspection.current)return;
+    inspection.current=true;
+    setInspecting(true);
+    setPickerIssue(undefined);
+    try {
+      const picked=path??(await window.studio.choose('bundle'))[0];
+      if(!picked)return;
+      const result=await background('bundle.inspect',{path:picked}) as BundleReport|undefined;
+      setReport(result);
+      if(result){
+        const useReference=path&&path===report?.path?mode==='reference':result.reference_active;
+        setMode(result.can_reference&&useReference?'reference':'copy');
+      }
+    } catch(error) {
+      setPickerIssue({key:'error.operation',detail:String(error)});
+    } finally {
+      inspection.current=false;
+      setInspecting(false);
+    }
   };
   const importBundle=async()=>{
     if(!report)return;
     if(await background('bundle.install',{path:report.path,mode,expected_target:report.target_root}))setReport(undefined);
   };
-  const freeShort=state.models.free_bytes!==null&&state.models.free_bytes<state.models.missing_bytes;
-  return <section className="setup-guide" aria-labelledby="setup-guide-title">
-    <div className="eyebrow">{t('setup.eyebrow')}</div>
-    <h3 id="setup-guide-title">{t(h3?.phase==='ready'?'setup.readyTitle':'setup.title')}</h3>
-    <Checklist rows={rows}/>
-    {progress&&<ProgressLine progress={progress} onCancel={()=>void window.studio.call('setup.cancel')}/>}
-    {notice&&!busy&&<div className="notice" role={notice.error?'alert':'status'}><span>{translate(t,notice.issue)}</span>
-      {notice.warning&&<p>{translate(t,notice.warning)}</p>}
-      {(notice.issue.detail||notice.warning?.detail)&&<details className="diagnostics">
-        <summary>{t('error.details')}</summary><p>{notice.issue.detail??notice.warning?.detail}</p></details>}</div>}
-    {!report&&<div className="setup-paths">
-      {h3?.phase!=='ready'&&<article>
-        <DownloadIcon aria-hidden/>
-        <h4>{t('setup.onlineTitle')}</h4>
-        <p>{t('setup.onlineBody',{size:formatBytes(downloadBytes)})}</p>
-        <p className="muted">{t('setup.modelFolder')} <code>{state.models.selected_root}</code>
-          {state.models.free_bytes!==null&&<> · {t('setup.free',{size:formatBytes(state.models.free_bytes)})}</>}</p>
-        {freeShort&&<p className="notice">{t('setup.noSpace')}</p>}
-        <Button disabled={busy||(!canDownloadRuntime&&state.models.ready)||!state.models.selectable}
-          onClick={()=>void background('h3.prepare')}>{t('setup.onlineAction')}</Button>
-      </article>}
-      <article>
-        <PackageOpenIcon aria-hidden/>
-        <h4>{t('setup.bundleTitle')}</h4>
-        <p>{t('setup.bundleBody')}</p>
-        <Button variant="outline" disabled={busy} onClick={()=>void chooseBundle()}>{t('setup.bundleAction')}</Button>
-      </article>
-      {h3?.phase!=='ready'&&<article>
-        <FolderOpenIcon aria-hidden/>
-        <h4>{t('setup.existingTitle')}</h4>
-        <p>{t('setup.existingBody')}</p>
-        <pre className="model-layout">{'diffusion_models/\ntext_encoders/\nvae/\ntoonout/toonout.pth'}</pre>
-      </article>}
-    </div>}
-    {report&&<BundleReview report={report} mode={mode} setMode={setMode} busy={busy} configurable={state.models.selectable}
-      targetRoot={state.models.root} onReview={()=>void inspectBundle(report.path)}
-      onImport={()=>void importBundle()} onClose={()=>setReport(undefined)}/>}
-    {h3?.phase!=='ready'&&<Sources state={state} background={background} busy={busy}/>}
+  return <section className="setup-guide" aria-labelledby="setup-guide-title" data-phase={phase}>
+    <div className="setup-heading">
+      <h3 id="setup-guide-title">{t(phase==='ready'?'setup.readyTitle':'setup.title')}</h3>
+      {phase!=='ready'&&!busy&&<span className="setup-phase" role="status">{t(`h3Setup.${phase}`)}</span>}
+    </div>
+    {showIssue&&issue&&<SetupFeedback feedback={{error:true,issue}}/>}
+    {state.legacy_shutdown_failed&&<p className="notice" role="alert">{t('error.legacyBusy')}</p>}
+    {!busy&&feedback&&<SetupFeedback feedback={feedback}/>}
+    {busy?<ProgressLine progress={progress??{key:'h3Setup.preparing',cancellable:false}}
+      onCancel={()=>void window.studio.call('setup.cancel')}/>:
+      report?<BundleReview report={report} mode={mode} setMode={setMode} busy={inspecting} state={state}
+        onReview={()=>void inspectBundle(report.path)} onChoose={()=>void inspectBundle()}
+        onImport={()=>void importBundle()} onClose={()=>setReport(undefined)} onModelSettings={()=>openAdvanced('models')}/>:
+        <SetupEntry state={state} phase={phase} inspecting={inspecting} onChoose={()=>void inspectBundle()}
+          onOnline={()=>void background('h3.prepare')} onRetry={()=>void run('h3.check')} openAdvanced={openAdvanced}/>}
+    {inspecting&&<p role="status" className="setup-inspecting">{t('setup.inspecting')}</p>}
+    <details ref={advanced} className="setup-disclosure setup-advanced" hidden={busy}>
+      <summary><Settings2Icon aria-hidden/>{t('setup.advanced')}</summary>
+      <AdvancedResources state={state} run={run} background={background} busy={busy||inspecting}/>
+    </details>
   </section>;
 }
 
-function BundleReview({report,mode,setMode,busy,configurable,targetRoot,onReview,onImport,onClose}:{report:BundleReport;mode:'copy'|'reference';
-  setMode:(mode:'copy'|'reference')=>void;busy:boolean;configurable:boolean;targetRoot:string;onReview:()=>void;onImport:()=>void;onClose:()=>void}) {
+function SetupFeedback({feedback}:{feedback:SetupNotice}) {
   const {t}=useI18n();
-  const runtime=report.runtime;
-  const space=report.free_bytes===null||report.free_bytes>=report.copy_required_bytes;
-  const hasModels=report.models.some(row=>row.included);
-  const targetChanged=mode==='copy'&&hasModels&&targetRoot!==report.target_root;
-  const blocked=mode==='reference'?(!report.can_reference||!configurable):targetChanged||!space;
-  const runtimeText=!runtime.included?t('bundle.notIncluded'):runtime.installed?t('bundle.alreadyInstalled')
-    :runtime.skipped?t('bundle.runtimeSkipped'):runtime.issue?translate(t,runtime.issue):formatBytes(runtime.size??0);
-  return <div className="bundle-review">
-    <h4>{report.name}</h4>
-    <ul>
-      <li><span>{t('setup.runtimeStep')}</span><b data-issue={!!runtime.issue}>{runtimeText}</b></li>
-      {report.models.map(row=><li key={row.id}><span>{row.id}</span><b data-issue={!!row.issue}>
-        {row.issue?translate(t,row.issue):!row.included?(row.present?t('bundle.alreadyPresent'):t('bundle.notIncluded'))
-          :row.present?t('bundle.alreadyPresent'):formatBytes(row.size)}</b></li>)}
-    </ul>
-    {hasModels&&<RadioGroup value={mode} disabled={busy} onValueChange={value=>setMode(value as 'copy'|'reference')}
-      className="bundle-mode" aria-label={t('bundle.mode')}>
-      <Label htmlFor="bundle-copy"><RadioGroupItem id="bundle-copy" value="copy"/>
-        <span><strong>{t('bundle.copy')}</strong><small>{t('bundle.copyHelp',{size:formatBytes(report.copy_bytes),required:formatBytes(report.copy_required_bytes),
-          free:report.free_bytes===null?'—':formatBytes(report.free_bytes)})}</small><code>{report.target_root}</code></span></Label>
-      <Label htmlFor="bundle-reference" data-disabled={!report.can_reference}>
-        <RadioGroupItem id="bundle-reference" value="reference" disabled={!report.can_reference}/>
-        <span><strong>{t('bundle.reference')}</strong><small>{t(report.can_reference?'bundle.referenceHelp':'bundle.referenceIncomplete')}</small></span></Label>
-    </RadioGroup>}
-    {mode==='copy'&&(targetChanged||!space)&&<div className="notice inline wrap">
-      <span>{t(targetChanged?'bundle.targetChanged':'setup.noSpace')}</span>
-      <Button size="sm" variant="outline" disabled={busy} onClick={onReview}>{t('bundle.reviewAgain')}</Button>
-    </div>}
-    {mode==='reference'&&!configurable&&!busy&&<p className="notice">{t('h3Setup.configurationBusy')}</p>}
-    <div className="inline wrap">
-      <Button disabled={busy||!report.ready||blocked} onClick={onImport}>{t('bundle.import')}</Button>
-      <Button variant="ghost" disabled={busy} onClick={onClose}>{t('edit.cancel')}</Button>
-    </div>
+  const {error,issue,warning}=feedback;
+  return <div className="notice setup-feedback" role={error?'alert':'status'}>
+    <span>{translate(t,issue)}</span>
+    {warning&&<p>{translate(t,warning)}</p>}
+    {(issue.detail||warning?.detail)&&<details className="diagnostics">
+      <summary>{t('error.details')}</summary><p>{issue.detail??warning?.detail}</p>
+    </details>}
   </div>;
 }
 
-function Sources({state,background,busy}:{state:State;background:Invoke;busy:boolean}) {
+function SetupEntry({state,phase,inspecting,onChoose,onOnline,onRetry,openAdvanced}:{state:State;
+  phase:ReturnType<typeof h3DisplayPhase>;inspecting:boolean;onChoose:()=>void;onOnline:()=>void;onRetry:()=>void;
+  openAdvanced:(group:AdvancedGroup)=>void}) {
   const {t}=useI18n();
-  const [models,setModels]=useState(state.sources.models??'');
-  const [runtime,setRuntime]=useState(state.sources.runtime??'');
-  return <details className="download-sources">
-    <summary>{t('setup.sources')}</summary>
-    <p className="muted">{t('setup.sourcesHelp')}</p>
-    <Label>{t('setup.modelSource')}<Input value={models} placeholder={state.sources.default_models}
-      onChange={event=>setModels(event.target.value)}/></Label>
-    {state.pack.installable&&<Label>{t('setup.runtimeSource')}<Input value={runtime} placeholder={state.sources.default_runtime}
-      onChange={event=>setRuntime(event.target.value)}/></Label>}
+  const [helpError,setHelpError]=useState(false);
+  const missingRuntime=!state.pack.ready, missingModels=!state.models.ready;
+  const readyFiles=!missingRuntime&&!missingModels;
+  const needLocalRuntime=missingRuntime&&state.pack.local&&!state.pack.installable;
+  const downloadBytes=state.models.missing_bytes+(missingRuntime&&state.pack.installable?RUNTIME_BYTES:0);
+  const freeShort=state.models.free_bytes!==null&&state.models.free_bytes<state.models.missing_bytes;
+  const canDownload=downloadBytes>0&&!state.models.files.some(model=>model.status==='unreadable');
+  const platform=state.pack.platform.startsWith('windows-')?'Windows x64':'Linux x64';
+  const getBundle=async()=>{
+    setHelpError(false);
+    try {if(!await window.studio.openOfflineDownloads())setHelpError(true);}
+    catch {setHelpError(true);}
+  };
+  if(phase==='ready'||phase==='failed'||phase==='starting'||readyFiles)return <div className="setup-compact">
+    {phase==='ready'&&<p>{t('setup.readyBody')}</p>}
+    {phase==='starting'&&<p>{t('setup.startingBody')}</p>}
+    {phase==='blocked'&&readyFiles&&<p>{t('h3Setup.resourcesFound')}</p>}
     <div className="inline wrap">
-      <Button size="sm" variant="outline" disabled={busy}
-        onClick={()=>void background('setup.sources',{models:models.trim()||null,runtime:runtime.trim()||null})}>{t('setup.saveSources')}</Button>
-      <Button size="sm" variant="ghost" disabled={busy} onClick={()=>{setModels('');setRuntime('');
-        void background('setup.sources',{models:null,runtime:null});}}>{t('setup.defaultSources')}</Button>
+      {(phase==='failed'||phase==='blocked'&&readyFiles)&&<Button disabled={!state.models.selectable||inspecting}
+        onClick={onRetry}>{t('setup.retryStart')}</Button>}
+      <Button size="sm" variant="outline" disabled={inspecting} onClick={onChoose}>{t('setup.bundleAction')}</Button>
     </div>
-  </details>;
+  </div>;
+  return <>
+    {phase==='blocked'&&<p className="setup-missing">{t(missingRuntime&&missingModels?'setup.needBoth':
+      missingRuntime?'h3Setup.runtimeMissing':'h3Setup.modelsMissing',{count:state.models.files.filter(file=>file.status!=='found').length})}</p>}
+    <div className="setup-offline">
+      <h4><PackageOpenIcon aria-hidden/>{t('setup.bundleTitle')}</h4>
+      <ol className="setup-steps">
+        <li>{t('setup.bundlePrepare',{platform,version:studioVersion})}</li>
+        <li>{t('setup.bundleKeepTogether')}</li>
+        <li>{t('setup.bundlePickManifest')} <code>h3-offline-*.json</code></li>
+      </ol>
+      <div className="setup-entry-actions inline wrap">
+        <Button disabled={inspecting} onClick={onChoose}>{t('setup.bundleAction')}</Button>
+        <Button size="sm" variant="link" disabled={inspecting} onClick={()=>void getBundle()}>
+          {t('setup.getBundle')}<ExternalLinkIcon aria-hidden/>
+        </Button>
+      </div>
+      {helpError&&<p role="alert" className="notice">{t('setup.openDownloadsFailed')}</p>}
+    </div>
+    <div className="setup-alternatives">
+      {canDownload&&<div className="setup-online">
+        <Button size="sm" variant="outline" disabled={inspecting||!state.models.selectable}
+          onClick={onOnline}><DownloadIcon aria-hidden/>{t('setup.onlineAction')}</Button>
+        <small>{t('setup.downloadEstimate',{size:formatBytes(downloadBytes)})}</small>
+      </div>}
+      {freeShort&&<div className="inline wrap setup-space-help"><small>{t('setup.noSpace')}</small>
+        <Button size="sm" variant="link" onClick={()=>openAdvanced('models')}>{t('setup.openModelSettings')}</Button></div>}
+      {needLocalRuntime&&<Button size="sm" variant="link" className="setup-text-action" disabled={inspecting}
+        onClick={()=>openAdvanced('runtime')}>{t('setup.openRuntimeSettings')}</Button>}
+      <details className="setup-disclosure setup-bundle-help">
+        <summary>{t('setup.noMatchingBundle')}</summary>
+        <p>{t('setup.makeBundle')}</p>
+        <code className="setup-bundle-command">python desktop/package.py offline-bundle --runtime-manifest &lt;manifest&gt; --models-root &lt;models&gt; --output &lt;folder&gt;</code>
+      </details>
+    </div>
+  </>;
+}
+
+function BundleReview({report,mode,setMode,busy,state,onReview,onChoose,onImport,onClose,onModelSettings}:{report:BundleReport;
+  mode:BundleMode;setMode:(mode:BundleMode)=>void;busy:boolean;state:State;onReview:()=>void;onChoose:()=>void;
+  onImport:()=>void;onClose:()=>void;onModelSettings:()=>void}) {
+  const {t}=useI18n();
+  const title=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>title.current?.focus(),[report.path]);
+  const runtime=report.runtime;
+  const space=report.free_bytes===null||report.free_bytes>=report.copy_required_bytes;
+  const hasModels=report.models.some(row=>row.included);
+  const reference=mode==='reference';
+  const targetChanged=!reference&&hasModels&&state.models.root!==report.target_root;
+  const spaceShort=!reference&&!space;
+  const configBusy=reference&&!state.models.selectable;
+  const problem=!report.ready?runtime.issue??report.models.find(row=>row.issue)?.issue??{key:'bundle.invalid'}:
+    targetChanged?{key:'bundle.targetChanged'}:spaceShort?{key:'setup.noSpace'}:
+      configBusy?{key:'h3Setup.configurationBusy'}:null;
+  const needsReview=!report.ready||targetChanged||spaceShort;
+  const importRuntime=runtime.included&&!runtime.installed&&!runtime.skipped&&!runtime.issue;
+  const covered=(row:BundleReport['models'][number])=>row.included&&!row.issue;
+  const importWeights=report.models.filter(row=>covered(row)&&(reference||!row.present)).length;
+  const remainingWeights=report.models.filter(row=>!covered(row)&&(reference||!row.present)).length;
+  const weights=(count:number)=>t('bundle.weightCount',{count,total:report.models.length});
+  const incoming=[importRuntime&&t('setup.runtimeStep'),importWeights>0&&weights(importWeights)].filter(Boolean);
+  const remaining=[!state.pack.ready&&!importRuntime&&t('setup.runtimeStep'),remainingWeights>0&&weights(remainingWeights)].filter(Boolean);
+  const runtimeText=!runtime.included?t('bundle.notIncluded'):runtime.installed?t('bundle.alreadyInstalled')
+    :runtime.skipped?t('bundle.runtimeSkipped'):runtime.issue?translate(t,runtime.issue):formatBytes(runtime.size??0);
+  return <div className="bundle-review" role="group" aria-labelledby="bundle-review-title">
+    <div className="bundle-review-title">
+      <PackageOpenIcon aria-hidden/><h4 id="bundle-review-title" ref={title} tabIndex={-1}>{report.name}</h4>
+    </div>
+    <dl className="bundle-summary">
+      <div><dt>{t('bundle.willImport')}</dt><dd>{incoming.length?incoming.join(' · '):t('bundle.noH3Changes')}</dd></div>
+      {remaining.length>0&&<div><dt>{t('bundle.stillNeeded')}</dt><dd>{remaining.join(' · ')}</dd></div>}
+    </dl>
+    {runtime.skipped&&<p>{t('bundle.runtimeSkipped')}</p>}
+    {hasModels&&<>
+      <RadioGroup value={mode} disabled={busy} onValueChange={value=>setMode(value as BundleMode)}
+        className="bundle-mode" aria-label={t('bundle.mode')}>
+        <Label htmlFor="bundle-copy" data-selected={!reference}><RadioGroupItem id="bundle-copy" value="copy"/>
+          <span><strong>{t('bundle.copy')}</strong><small>{t('bundle.keepExisting')}</small></span></Label>
+        <Label htmlFor="bundle-reference" data-selected={reference} data-disabled={!report.can_reference}>
+          <RadioGroupItem id="bundle-reference" value="reference" disabled={!report.can_reference}/>
+          <span><strong>{t('bundle.reference')}</strong><small>{t(report.can_reference?'bundle.referenceHelp':'bundle.referenceIncomplete')}</small></span></Label>
+      </RadioGroup>
+      {!reference&&<p className="bundle-copy-target">
+        {report.copy_bytes?t('bundle.copyHelp',{size:formatBytes(report.copy_bytes),required:formatBytes(report.copy_required_bytes),
+          free:report.free_bytes===null?'—':formatBytes(report.free_bytes)}):t('bundle.noCopyNeeded')}
+        <code>{report.target_root}</code>
+      </p>}
+    </>}
+    <details className="setup-file-list bundle-file-list">
+      <summary>{t('bundle.contents')}</summary>
+      <ul>
+        <li><span>{t('setup.runtimeStep')}</span><b data-issue={!!runtime.issue}>{runtimeText}</b></li>
+        {report.models.map(row=><li key={row.id}><span>{row.id}</span><b data-issue={!!row.issue}>
+          {row.issue?translate(t,row.issue):row.present?t('bundle.alreadyPresent'):
+            row.included?formatBytes(row.size):t('bundle.notIncluded')}</b></li>)}
+      </ul>
+    </details>
+    {problem&&<div className="notice setup-feedback" role="alert">
+      {translate(t,problem)}
+      {needsReview&&<div className="inline wrap">
+        <Button size="sm" variant="outline" disabled={busy} onClick={onReview}>{t('bundle.reviewAgain')}</Button>
+        {spaceShort&&<Button size="sm" variant="link" onClick={onModelSettings}>{t('setup.openModelSettings')}</Button>}
+      </div>}
+    </div>}
+    <div className="inline wrap">
+      <Button disabled={busy||!!problem||(reference&&!report.can_reference)} onClick={onImport}>{t('bundle.import')}</Button>
+      <Button size="sm" variant="ghost" disabled={busy} onClick={onChoose}>{t('bundle.chooseAnother')}</Button>
+      <Button variant="ghost" disabled={busy} onClick={onClose}>{t('edit.cancel')}</Button>
+    </div>
+  </div>;
 }

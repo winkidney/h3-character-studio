@@ -109,6 +109,7 @@ declare global {
       call: <T=State>(method: string, params?: Record<string,unknown>) => Promise<Reply<T>>;
       choose: (kind: 'folder'|'png'|'frames'|'graph'|'runtime'|'bundle'|'matte') => Promise<string[]>;
       reveal: (path: string) => Promise<boolean>;
+      openOfflineDownloads: () => Promise<boolean>;
       matting: (project: string, source: string, label: string) =>
         Promise<{ok: true; result: {status: 'imported'|'cancelled'|'busy'; source?: string}} | {ok: false; issue: Issue}>;
       preferences: (change?: Partial<Preferences>) => Promise<Preferences>;

@@ -830,6 +830,69 @@ test('basic template starts with the first available view and supports a batch a
   }
 });
 
+for(const options of [
+  {locale:'en',theme:'light',h3:'H3 Generation',general:'General',advanced:'Advanced settings',
+    choose:'Choose offline bundle…',get:'Get an offline bundle',weights:'Choose model folder',online:'Download missing resources',
+    localRuntime:'Choose runtime folder',legacyRuntime:'Import offline manifest'},
+  {locale:'zh-CN',theme:'dark',h3:'H3 生成',general:'常规',advanced:'高级设置',
+    choose:'选择离线包…',get:'获取离线包',weights:'选择模型文件夹',online:'联网补齐缺项',
+    localRuntime:'选择运行环境文件夹',legacyRuntime:'导入离线清单'},
+]){
+  test(`offline setup starts with one visible path and keeps manual configuration folded · ${options.locale}`,async({},testInfo)=>{
+    const root=await mkdtemp(path.join(tmpdir(),'h3-setup-first-screen-'));
+    let app;
+    try {
+      await preset(root,options.locale,options.theme);
+      app=await launch(root,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+      await app.evaluate(({BrowserWindow,shell})=>{
+        BrowserWindow.getAllWindows()[0].setSize(1040,720);
+        shell.openExternal=async location=>{globalThis.offlineHelpLocation=location;};
+      });
+      const page=await app.firstWindow();
+      const status=page.locator('.h3-status');
+      await expect(status).toHaveAttribute('data-phase','blocked');
+      await status.click();
+      const settings=page.getByRole('dialog');
+      const tab=settings.getByRole('tab',{name:options.h3,exact:true});
+      const panel=settings.getByRole('tabpanel',{name:options.h3,exact:true});
+      await expect(tab).toHaveAttribute('aria-selected','true',{timeout:2500});
+      const choose=panel.getByRole('button',{name:options.choose,exact:true});
+      const get=panel.getByRole('button',{name:options.get,exact:true});
+      const advanced=panel.getByText(options.advanced,{exact:true});
+      const manual=panel.getByRole('button',{name:options.weights,exact:true});
+      const runtime=panel.getByRole('button',{name:options.localRuntime,exact:true});
+      const legacy=panel.getByRole('button',{name:options.legacyRuntime,exact:true});
+      for(const item of [choose,get,advanced,panel.getByText('h3-offline-*.json',{exact:true}),
+        panel.getByRole('button',{name:new RegExp(options.online)})]){
+        await expect(item).toBeInViewport({ratio:1});
+      }
+      await expect(manual).toBeHidden();
+      await expect(runtime).toBeHidden();
+      await expect(legacy).toBeHidden();
+      await expect(panel.getByRole('radio')).toHaveCount(0);
+      await get.click();
+      await expect.poll(()=>app.evaluate(()=>globalThis.offlineHelpLocation)).toBe('https://slassgear.com/downloads/#h3-character-studio');
+      await page.screenshot({path:testInfo.outputPath('h3-setup-first-screen.png'),animations:'disabled'});
+      await advanced.click();
+      await expect(manual).toBeVisible();
+      if(process.env.H3_TEST_EXECUTABLE){
+        await expect(legacy).toBeVisible();
+        await expect(runtime).toBeHidden();
+      }else{
+        await expect(runtime).toBeVisible();
+        await expect(legacy).toBeHidden();
+      }
+      await settings.getByRole('tab',{name:options.general,exact:true}).click();
+      await expect(choose).toBeHidden();
+      await tab.click();
+      await expect(manual).toBeHidden();
+    } finally {
+      await cleanupDesktop(app);
+      await rm(root,{recursive:true,force:true,maxRetries:3});
+    }
+  });
+}
+
 test('H3 setup shows the selected model directory and links a configured Walk to Settings',async()=>{
   const root=await mkdtemp(path.join(tmpdir(),'h3-setup-status-'));
   const profile=path.join(root,'studio');
@@ -854,12 +917,17 @@ test('H3 setup shows the selected model directory and links a configured Walk to
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await status.click();
     const settings=page.getByRole('dialog',{name:'Settings'});
-    await expect(settings.getByRole('heading',{name:/H3 runtime/i})).toBeVisible();
+    const runtime=settings.getByRole('heading',{name:'H3 runtime',exact:true});
+    await expect(runtime).toBeHidden();
+    await settings.getByText('Advanced settings',{exact:true}).click();
+    await expect(runtime).toBeVisible();
     await pickFolder(app,selected);
     await settings.getByRole('button',{name:'Choose model folder'}).click();
     await expect(settings.getByTitle(selected,{exact:true})).toBeVisible();
     await expect(settings.getByText('All weights found',{exact:true})).toBeVisible();
-    await expect(settings.getByText('Found',{exact:true})).toHaveCount(4);
+    await expect(settings.getByRole('list').getByText('Found',{exact:true})).toHaveCount(0);
+    await settings.getByText('Weight file details',{exact:true}).click();
+    await expect(settings.getByRole('list').getByText('Found',{exact:true})).toHaveCount(4);
     const actual=settings.getByText(await realpath(models),{exact:true});
     await expect(actual).toBeHidden();
     await settings.getByText('Actual location',{exact:true}).click();
@@ -874,7 +942,8 @@ test('H3 setup shows the selected model directory and links a configured Walk to
     const motion=card(page,walk.id);
     await expect(motion.getByRole('button',{name:'Generate',exact:true})).toBeDisabled();
     await motion.getByRole('button',{name:'Open H3 settings',exact:true}).click();
-    await expect(settings.getByRole('heading',{name:/H3 runtime/i})).toBeVisible();
+    await expect(settings.getByRole('tab',{name:'H3 Generation'})).toHaveAttribute('aria-selected','true');
+    await expect(runtime).toBeHidden();
   } finally {
     await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});
@@ -900,11 +969,14 @@ test('source settings can choose a runtime and return to automatic discovery wit
     const page=await app.firstWindow();
     await page.getByRole('button',{name:'H3 · Needs setup',exact:true}).click();
     const settings=page.getByRole('dialog',{name:'Settings'});
+    await expect(settings.getByRole('button',{name:'Choose runtime folder'})).toBeHidden();
+    await settings.getByRole('button',{name:'Open local runtime settings'}).click();
+    await expect(settings.getByRole('heading',{name:'H3 runtime',exact:true})).toBeFocused();
     await pickFolder(app,dir);
     await settings.getByRole('button',{name:'Choose runtime folder'}).click();
     await expect(settings.getByTitle(dir,{exact:true})).toBeVisible();
     await expect(settings.getByText('Selected manually',{exact:true})).toBeVisible();
-    await expect(settings.getByText('Missing model files (4).',{exact:true})).toBeVisible();
+    await expect(settings.locator('.setup-advanced').getByText('Missing model files (4).',{exact:true})).toBeVisible();
 
     const config=path.join(root,'shared runtime.json');
     await writeFile(config,JSON.stringify({python,comfy,birefnet}));
@@ -938,6 +1010,9 @@ test('offline bundle is reviewed before import and foreign weights are refused',
   const foreign=path.join(folder,'h3-offline-foreign.json');
   await writeFile(foreign,JSON.stringify({schema:'h3-offline-bundle',schema_version:1,
     models:[{id:vae.id,path:relative,size:vae.size,sha256:'0'.repeat(64)}]}));
+  const missing=path.join(folder,'h3-offline-missing.json');
+  await writeFile(missing,JSON.stringify({schema:'h3-offline-bundle',schema_version:1,
+    models:[{id:vae.id,path:relative,size:vae.size,sha256:vae.sha256}]}));
   let app;
   try {
     await preset(profile);
@@ -946,21 +1021,30 @@ test('offline bundle is reviewed before import and foreign weights are refused',
     await page.getByRole('button',{name:'H3 · Needs setup',exact:true}).click();
     const settings=page.getByRole('dialog',{name:'Settings'});
     const guide=settings.getByRole('region',{name:'Get H3 generation ready'});
-    await expect(guide.getByText('Download everything',{exact:true})).toBeVisible();
-    await expect(guide.getByText('4 missing',{exact:false})).toBeVisible();
+    await expect(guide.getByRole('button',{name:'Download missing resources',exact:true})).toBeVisible();
+    await expect(guide.getByText('The H3 runtime and model weights are missing.',{exact:true})).toBeVisible();
 
     await picks(app,[runtimeOnly]);
     await guide.getByRole('button',{name:'Choose offline bundle…'}).click();
     await expect(guide.getByRole('heading',{name:'h3-offline-runtime.json'})).toBeVisible();
+    await expect(guide.getByRole('radio')).toHaveCount(0);
     // A source checkout skips the runtime; the installed app checks it against its pinned release.
-    await expect(guide.getByText(process.env.H3_TEST_EXECUTABLE?'The runtime in this bundle belongs to another Studio version.':
-      'Skipped in a source checkout',{exact:true})).toBeVisible();
-    await expect(guide.getByText('Not in bundle',{exact:true})).toHaveCount(4);
+    if(process.env.H3_TEST_EXECUTABLE){
+      await expect(guide.getByRole('alert')).toContainText('The runtime in this bundle belongs to another Studio version.');
+      await expect(guide.getByRole('button',{name:'Import',exact:true})).toBeDisabled();
+    }else await expect(guide.locator('p').filter({hasText:'Skipped in a source checkout'})).toBeVisible();
+    await expect(guide.getByText('Not in bundle',{exact:true}).first()).toBeHidden();
     await guide.getByRole('button',{name:'Cancel',exact:true}).click();
     await expect(guide.getByText('Import an offline bundle',{exact:true})).toBeVisible();
 
-    await picks(app,[foreign]);
+    await picks(app,[missing]);
     await guide.getByRole('button',{name:'Choose offline bundle…'}).click();
+    await expect(guide.getByRole('alert')).toContainText('Missing or incomplete: '+path.posix.basename(relative));
+    await expect(guide.getByRole('button',{name:'Import',exact:true})).toBeDisabled();
+    await expect(guide.getByRole('button',{name:'Review again',exact:true})).toBeVisible();
+
+    await picks(app,[foreign]);
+    await guide.getByRole('button',{name:'Choose another bundle'}).click();
     await expect(guide.getByRole('alert').getByText('A weight in this bundle does not match this Studio version.')).toBeVisible();
     await expect(guide.getByRole('button',{name:'Import',exact:true})).toHaveCount(0);
   } finally {
@@ -1016,6 +1100,29 @@ async function withSetupReplies(theme, check) {
     await rm(root,{recursive:true,force:true,maxRetries:3});
   }
 }
+
+test('offline bundle review summarizes a partial import and keeps individual files folded',async({},testInfo)=>{
+  await withSetupReplies('light',async({settings,guide,initial,choose,update,calls})=>{
+    const models=initial.models.files.map((row,index)=>({id:row.id,size:row.size,included:index===0,present:index===1}));
+    const copyBytes=models[0].size;
+    await update('state',{pack:{...initial.pack,ready:false}});
+    await update('report',{models,can_reference:false,copy_bytes:copyBytes,
+      copy_required_bytes:copyBytes+64*1024**2,free_bytes:copyBytes+20e9});
+    await choose();
+    const review=guide.getByRole('group',{name:'h3-offline-test.json',exact:true});
+    await expect(guide.getByText('Will import',{exact:true})).toBeVisible({timeout:2500});
+    await expect(guide.getByText('1/4 model weights',{exact:true})).toBeVisible();
+    await expect(guide.getByText('H3 runtime · 2/4 model weights',{exact:true})).toBeVisible();
+    await expect(review.getByText(models[0].id,{exact:true})).toBeHidden();
+    await expect(guide.getByRole('radio',{name:/Use in place/})).toBeDisabled();
+    const submit=guide.getByRole('button',{name:'Import',exact:true});
+    await expect(submit).toBeEnabled();
+    expect(await calls('bundle.install')).toEqual([]);
+    await settings.screenshot({path:testInfo.outputPath('h3-setup-bundle-review.png'),animations:'disabled'});
+    await guide.getByText('Bundle contents',{exact:true}).click();
+    await expect(review.getByText(models[0].id,{exact:true})).toBeVisible();
+  });
+});
 
 for(const theme of ['light','dark']){
   test(`offline bundle has immediate visual selection and reflects the applied mode · ${theme}`,async()=>{
@@ -1077,7 +1184,7 @@ test('changing the model directory invalidates a copy preview until it is review
     await expect(submit).toBeDisabled({timeout:3500});
     await update('report',{target_root:newRoot});
     await guide.getByRole('button',{name:'Review again',exact:true}).click();
-    await expect(guide.getByText(newRoot,{exact:true})).toBeVisible();
+    await expect(guide.getByRole('group',{name:'h3-offline-test.json',exact:true}).getByText(newRoot,{exact:true})).toBeVisible();
     await submit.click();
     await expect.poll(async()=>(await calls('bundle.install')).map(call=>call.args.expected_target)).toEqual([newRoot]);
   });
@@ -1088,7 +1195,7 @@ test('offline preparation can be cancelled and never leaves a stale startup noti
     await choose();
     const submit=guide.getByRole('button',{name:'Import',exact:true});
     await submit.click();
-    await expect(submit).toBeDisabled({timeout:1500});
+    await expect(submit).toBeHidden({timeout:1500});
     await expect(header).toHaveAttribute('data-phase','preparing');
     await update('state',{setup_progress:{key:'progress.prepareDownload'}});
     const progress=guide.locator('.setup-progress');
@@ -1105,15 +1212,18 @@ test('offline preparation can be cancelled and never leaves a stale startup noti
     await update('state',{setup_progress:{key:'progress.finishBundle',cancellable:false}});
     await expect(progress).toBeVisible();
     await expect(progress.getByRole('button',{name:'Cancel',exact:true})).toHaveCount(0);
+    await settings.getByRole('button',{name:'Close settings'}).click();
+    await expect(header).toHaveAttribute('data-phase','preparing');
+    await header.click();
+    await expect(progress).toBeVisible();
     await update('state',{setup_progress:null});
     await reply('bundle.install',{ok:true,result:{runtime:false,models:{ready:true},warning:{key:'matting.badManifest'}}});
     const banner=page.locator('.banner');
     const stale=page.getByText('Setup finished. Studio is starting H3.',{exact:true});
     await expect(header).toHaveAttribute('data-phase','blocked');
-    for(const panel of [guide,banner]){
-      await expect(panel.getByText('Offline resources imported.',{exact:true})).toBeVisible();
-      await expect(panel.getByText('The workshop update is invalid and was not installed.',{exact:true})).toBeVisible();
-    }
+    await expect(guide.getByText('Offline resources imported.',{exact:true})).toBeVisible();
+    await expect(guide.getByText('The workshop update is invalid and was not installed.',{exact:true})).toBeVisible();
+    await expect(banner.getByText('Offline resources imported.',{exact:true})).toHaveCount(0);
     await expect(stale).toHaveCount(0);
     await update('state',{h3:{phase:'starting'}});
     await expect(header).toHaveAttribute('data-phase','starting');
@@ -1121,11 +1231,13 @@ test('offline preparation can be cancelled and never leaves a stale startup noti
     await update('state',{h3:{phase:'failed',issue:{key:'h3Setup.startFailed'}}});
     await expect(header).toHaveAttribute('data-phase','failed');
     await expect(settings.getByText(/H3 did not start\./)).toBeVisible();
+    await expect(guide.getByRole('button',{name:'Retry H3 startup'})).toBeVisible();
     await expect(guide.getByText('Starting',{exact:true})).toHaveCount(0);
     await update('state',{h3:{phase:'ready'}});
     await expect(guide.getByRole('heading',{name:'H3 is ready'})).toBeVisible();
     await expect(stale).toHaveCount(0);
     await settings.getByRole('button',{name:'Close settings'}).click();
+    await expect(banner.getByText('Offline resources imported.',{exact:true})).toBeVisible();
     await banner.getByRole('button',{name:'Dismiss notice'}).click();
     await header.click();
     await expect(guide.getByText('Offline resources imported.',{exact:true})).toHaveCount(0);
@@ -1138,6 +1250,7 @@ test('a delayed setup RPC snapshot cannot return H3 from Ready to Starting',asyn
     const old={...initial,h3:{phase:'starting'}};
     await update('state',old);
     await expect(header).toHaveAttribute('data-phase','starting');
+    await guide.getByText('Advanced settings',{exact:true}).click();
     await guide.getByText('Download sources (optional mirrors)',{exact:true}).click();
     await guide.getByRole('button',{name:'Save sources',exact:true}).click();
     await expect.poll(async()=>(await calls('setup.sources')).length).toBe(1);
@@ -1158,6 +1271,8 @@ test('a delayed setup RPC snapshot cannot return H3 from Ready to Starting',asyn
 
 test('matting update stays pending when Settings is closed and reopened',async()=>{
   await withSetupReplies('light',async({header,settings,initial,update,calls,reply})=>{
+    const general=settings.getByRole('tab',{name:'General',exact:true});
+    await general.click();
     const check=settings.getByRole('button',{name:'Check for updates',exact:true});
     const checking=settings.getByRole('button',{name:'Checking…',exact:true});
     await check.click();
@@ -1165,6 +1280,7 @@ test('matting update stays pending when Settings is closed and reopened',async()
     await expect(checking).toBeDisabled();
     await settings.getByRole('button',{name:'Close settings'}).click();
     await header.click();
+    await general.click();
     await expect(checking).toBeDisabled({timeout:1500});
     expect(await calls('matting.update')).toHaveLength(1);
     await update('state',{matting:{...initial.matting,checking:false,version:'0.3.0',origin:'online'}});
