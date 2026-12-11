@@ -64,14 +64,14 @@ class ToonOutPreflightTests(unittest.TestCase):
 
 class JobIssueTests(unittest.TestCase):
     def test_failed_jobs_carry_their_localized_reason(self):
-        with tempfile.TemporaryDirectory() as directory:
-            p = project.Project(Path(directory), create=True, name="Dogs")
-            self.addCleanup(p.db.close)
-            [job] = p.enqueue([("pixels", {"label": "Sit · E"}, None)])
-            p.update(job, "failed", "Frame 3 touches the crop boundary (left)",
-                     result={"issue": {"key": "pixel.touchesCrop", "values": {"frame": 3, "sides": ["left"]}}})
-            [row] = [j for j in p.snapshot()["jobs"] if j["id"] == job]
-            self.assertEqual(row["issue"], {"key": "pixel.touchesCrop", "values": {"frame": 3, "sides": ["left"]}})
+        directory = self.enterContext(tempfile.TemporaryDirectory())  # removed after the project closes
+        p = project.Project(Path(directory), create=True, name="Dogs")
+        self.addCleanup(p.close)
+        [job] = p.enqueue([("pixels", {"label": "Sit · E"}, None)])
+        p.update(job, "failed", "Frame 3 touches the crop boundary (left)",
+                 result={"issue": {"key": "pixel.touchesCrop", "values": {"frame": 3, "sides": ["left"]}}})
+        [row] = [j for j in p.snapshot()["jobs"] if j["id"] == job]
+        self.assertEqual(row["issue"], {"key": "pixel.touchesCrop", "values": {"frame": 3, "sides": ["left"]}})
 
 
 class CropEvidenceTests(unittest.TestCase):

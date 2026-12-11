@@ -3,7 +3,6 @@
 Nothing here changes a file the user chose. ``assess`` describes the image and
 ``apply`` returns a new image with the confirmed fixes, in a fixed order.
 """
-import cv2
 import numpy as np
 from PIL import Image
 
@@ -18,6 +17,64 @@ SPECK_SHARE = .005        # islands under 0.5% of the main figure are specks
 SMALL_FIGURE = 128        # px; smaller figures blur once scaled up for H3
 
 
+AREA = 4                  # column of the area in the stats ``connected`` returns
+
+
+def connected(mask, connectivity=8):
+    """Label connected regions: (count, labels, stats[x, y, w, h, area], centers), background is 0.
+
+    Same results as OpenCV's connectedComponentsWithStats, which Studio's CPU package does not ship.
+    Runs of pixels on each row are joined with the runs they touch on the row above.
+    """
+    mask = np.asarray(mask, bool)
+    height, width = mask.shape
+    edges = np.diff(np.pad(mask, ((0, 0), (1, 1))).astype(np.int8), axis=1)
+    rows, starts = np.nonzero(edges == 1)
+    ends = np.nonzero(edges == -1)[1]
+    parent = list(range(len(starts)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    reach = 1 if connectivity == 8 else 0
+    first = np.searchsorted(rows, np.arange(height + 1))
+    for row in range(1, height):
+        i, above_end, j, end = first[row - 1], first[row], first[row], first[row + 1]
+        while i < above_end and j < end:
+            if starts[i] < ends[j] + reach and starts[j] < ends[i] + reach:
+                a, b = root(i), root(j)
+                if a != b:
+                    parent[max(a, b)] = min(a, b)
+            if ends[i] < ends[j]:
+                i += 1
+            else:
+                j += 1
+    roots = np.array([root(i) for i in range(len(starts))], dtype=np.int64)
+    _, ids = np.unique(roots, return_inverse=True)
+    ids = ids.astype(np.int32) + 1
+    count = int(ids.max(initial=0)) + 1
+    lengths = ends - starts
+    labels = np.zeros(height * width, np.int32)
+    offsets = np.repeat(rows * width + starts - np.cumsum(lengths) + lengths, lengths)
+    labels[offsets + np.arange(lengths.sum())] = np.repeat(ids, lengths)
+    stats = np.zeros((count, 5), np.int64)
+    centers = np.zeros((count, 2))
+    if count > 1:
+        area = np.bincount(ids, lengths, count)
+        left = np.full(count, width); np.minimum.at(left, ids, starts)
+        right = np.zeros(count, np.int64); np.maximum.at(right, ids, ends)
+        top = np.full(count, height); np.minimum.at(top, ids, rows)
+        bottom = np.zeros(count, np.int64); np.maximum.at(bottom, ids, rows + 1)
+        stats[1:] = np.stack([left, top, right - left, bottom - top, area], axis=1)[1:]
+        centers[1:, 0] = (np.bincount(ids, (starts + ends - 1) * lengths / 2, count) / np.maximum(area, 1))[1:]
+        centers[1:, 1] = (np.bincount(ids, rows * lengths, count) / np.maximum(area, 1))[1:]
+    stats[0, 4] = height * width - stats[1:, 4].sum()
+    return count, labels.reshape(height, width), stats, centers
+
+
 def hex_color(rgb):
     return "#" + "".join(f"{int(c):02X}" for c in rgb)
 
@@ -29,8 +86,8 @@ def solid_background(rgb):
     color = np.median(border, axis=0).round().astype(np.int16)
     if (np.abs(border - color).max(axis=1) <= SOLID_TOLERANCE).mean() < SOLID_BORDER:
         return None, None
-    near = (np.abs(rgb - color).max(axis=2) <= SOLID_TOLERANCE).astype(np.uint8)
-    _, labels = cv2.connectedComponents(near, connectivity=4)
+    near = np.abs(rgb - color).max(axis=2) <= SOLID_TOLERANCE
+    _, labels, _, _ = connected(near, connectivity=4)
     edge = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
     return color, np.isin(labels, edge[edge > 0])
 
@@ -40,14 +97,14 @@ def islands(visible):
 
     Islands inside that box are details (fur tips, highlights) and are kept.
     """
-    count, labels, stats, centers = cv2.connectedComponentsWithStats(visible.astype(np.uint8), connectivity=8)
+    count, labels, stats, centers = connected(visible)
     if count <= 2:
         return labels, []
-    areas = stats[1:, cv2.CC_STAT_AREA]
+    areas = stats[1:, AREA]
     main = 1 + int(np.argmax(areas))
     x, y, w, h = stats[main, :4]
     limit = max(4, SPECK_SHARE * areas.max())
-    return labels, [i for i in range(1, count) if i != main and stats[i, cv2.CC_STAT_AREA] < limit
+    return labels, [i for i in range(1, count) if i != main and stats[i, AREA] < limit
                     and not (x <= centers[i][0] <= x + w and y <= centers[i][1] <= y + h)]
 
 
@@ -57,13 +114,13 @@ def edge_residue(visible, share=.05):
     Matting tools often leave an unkeyed strip at a frame border; it would make the
     frame touch the crop and stop pixel processing.
     """
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(visible.astype(np.uint8), connectivity=8)
+    count, labels, stats, _ = connected(visible)
     if count <= 2:
         return np.zeros_like(visible)
-    areas = stats[1:, cv2.CC_STAT_AREA]
+    areas = stats[1:, AREA]
     main = 1 + int(np.argmax(areas))
     edge = set(np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))) - {0, main}
-    return np.isin(labels, [i for i in edge if stats[i, cv2.CC_STAT_AREA] < share * areas.max()])
+    return np.isin(labels, [i for i in edge if stats[i, AREA] < share * areas.max()])
 
 
 def bounds(visible):
