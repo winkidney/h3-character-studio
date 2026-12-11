@@ -1,17 +1,18 @@
 """Lossless source, exact timeline and the pinned AW foreground/resize path."""
 from fractions import Fraction
 import json
+import math
 from pathlib import Path
 import shutil
 
 import numpy as np
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 
 from ..core import contained, digest, write_json
 from . import locomotion, tail_sway
 from .aw import chroma, dark_edges, direct, motion_constraints, sample
 from .aw.core import export_frames
-from .messages import Progress
+from .messages import Notice, Progress
 
 DEFAULT_SIZES = (128, 256)
 SIZES = (64, *DEFAULT_SIZES)
@@ -102,6 +103,37 @@ def freeze_options(source, options, *, new_job=False):
     return options
 
 
+def hex_color(rgb):
+    return "#" + "".join(f"{int(c):02X}" for c in rgb)
+
+
+def failure_notice(report, tool, fallback):
+    """Turn a foreground worker report into a Studio notice the user can act on."""
+    code, details = report.get("error_code"), report.get("details") or {}
+    values = {"tool": tool}
+    if type(report.get("frame")) is int:
+        values["frame"] = report["frame"] + 1
+    if code == "background_palette_conflict":
+        values["background"] = hex_color(details.get("background_rgb", [0, 0, 0]))
+        values["colors"] = [hex_color(c) for c in details.get("conflict_colors", [])[:12]]
+    elif code == "background_changed":
+        values["observed"] = hex_color(details["observed_rgb"]) if details.get("observed_rgb") else "?"
+    elif code == "edge_recovery_ambiguous":
+        errors = [p["fit_error"] for p in details.get("pixels", []) if type(p.get("fit_error")) in (int, float)]
+        worst = max(errors, default=0.0)
+        values.update(count=details.get("uncertain_count", len(errors)), error=f"{worst:.3f}",
+                      limit=f'{details.get("max_edge_fit_error", chroma.DEFAULT_MAX_EDGE_FIT_ERROR):g}',
+                      # Round up to the next hundredth so the suggested limit clears every reported pixel.
+                      suggest=f"{min(chroma.MAX_EDGE_FIT_ERROR, math.floor(worst * 100) / 100 + .01):.2f}")
+    if code in chroma.ERROR_CODES:
+        key = "foreground." + code
+    elif code == "worker_crashed":
+        key = "foreground.crashed"
+    else:
+        key = "foreground.frameFailed" if "frame" in values else "foreground.failed"
+    return Notice(key, report.get("error") or fallback, values)
+
+
 def edge_failure(attempt, options):
     """Return numeric context for the UI without exposing report paths."""
     target = attempt / "foreground"
@@ -126,10 +158,17 @@ def edge_failure(attempt, options):
 def read_png(path):
     path = Path(path)
     if not path.is_file() or path.stat().st_size > MAX_PNG:
-        raise ValueError("Choose a PNG smaller than 36 MiB")
-    with Image.open(path) as image:
+        raise Notice("image.fileTooLarge", "Choose a PNG smaller than 36 MiB",
+                     {"size": f"{path.stat().st_size / 2**20:.1f}" if path.is_file() else "?", "limit": MAX_PNG // 2**20})
+    try:
+        opened = Image.open(path)
+    except (UnidentifiedImageError, OSError) as error:
+        raise Notice("image.unreadable", f"Cannot read this image: {error}", {"name": path.name}) from error
+    with opened as image:
         if image.format != "PNG" or getattr(image, "n_frames", 1) != 1 or max(image.size) > 4096:
-            raise ValueError("Expected one still PNG at most 4096×4096")
+            raise Notice("image.unsupported", "Expected one still PNG at most 4096×4096",
+                         {"format": image.format or "?", "width": image.width, "height": image.height,
+                          "frames": getattr(image, "n_frames", 1)})
         return image.copy()
 
 
@@ -282,8 +321,13 @@ def process(root, target, source, options, *, recovered=None, repaired=None, can
         # Subthreshold source alpha cannot move the visible crop boundary.
         # Preserve it for BOX so it can still contribute inside that crop.
         box = (alpha.point([0] * 128 + [255] * 128) if use_box else alpha).getbbox()
-        if not box or not (crop[0] < box[0] and crop[1] < box[1] and crop[2] > box[2] and crop[3] > box[3]):
-            raise ValueError(f"Frame {index + 1} is empty or touches the crop boundary")
+        if not box:
+            raise Notice("pixel.emptyFrame", f"Frame {index + 1} is empty", {"frame": index + 1})
+        if not (crop[0] < box[0] and crop[1] < box[1] and crop[2] > box[2] and crop[3] > box[3]):
+            sides = [name for name, hit in (("left", box[0] <= crop[0]), ("top", box[1] <= crop[1]),
+                                            ("right", box[2] >= crop[2]), ("bottom", box[3] >= crop[3])) if hit]
+            raise Notice("pixel.touchesCrop", f"Frame {index + 1} touches the crop boundary ({', '.join(sides)})",
+                         {"frame": index + 1, "sides": sides, "crop": list(crop), "box": list(box)})
         for size in render_sizes:
             frame = sample.sample(image, size, crop)[0] if use_box else direct.resize_frame(image, crop, size)
             direct.check_silhouette(frame)

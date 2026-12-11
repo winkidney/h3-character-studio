@@ -149,6 +149,27 @@ class ProjectTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "real transparency"):
             self.p.accept_master(asset["id"], "E")
 
+    def test_wide_masters_fit_the_canvas_and_tall_masters_keep_600px(self):
+        for name, size, expected in (("wide", (540, 400), 497), ("tall", (180, 400), 600)):
+            with self.subTest(name=name):
+                path = self.root / f"{name}.png"
+                image = Image.new("RGBA", (size[0] + 40, size[1] + 40))
+                ImageDraw.Draw(image).rectangle((20, 20, 19 + size[0], 19 + size[1]), fill=(103, 127, 76, 255))
+                image.save(path)
+                record = self.p.accept_master(self.p.import_png(path)["id"], "E" if name == "wide" else "S")
+                master = Image.open(self.p.root / record["path"]).getchannel("A").point([0] * 128 + [255] * 128)
+                x0, y0, x1, y1 = master.getbbox()
+                self.assertEqual(master.size, (768, 768))
+                self.assertAlmostEqual(y1 - y0, expected, delta=4)
+                self.assertTrue(x0 > 0 and x1 < 768, (x0, x1))
+
+    def test_opaque_master_names_the_problem(self):
+        path = self.root / "opaque.png"
+        Image.new("RGBA", (300, 200), (180, 230, 235, 255)).save(path)
+        with self.assertRaises(project.Notice) as raised:
+            self.p.accept_master(self.p.import_png(path)["id"], "E")
+        self.assertEqual((raised.exception.key, raised.exception.values), ("master.opaque", {"width": 300, "height": 200}))
+
     def test_design_versions_keep_their_own_direction_masters(self):
         files = [self.root / "one.png", self.root / "two.png"]
         fixture(files[0], 96)

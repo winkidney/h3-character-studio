@@ -13,6 +13,7 @@ import {directionImage} from './inputs';
 import {imageTitle, translate, useI18n, type MessageKey} from './i18n';
 import {actionIssue, selectedDirections} from './canvas-model';
 import {PromptDialog} from './prompt-editor';
+import {useImageImport} from './image-check';
 import {h3StatusMessage} from './settings';
 import {asset, directions, type ActionNode, type Direction, type DirectionOverride, type Invoke, type MotionCommon,
   type MotionSubmission, type Project, type PromptLayer, type State} from './types';
@@ -99,12 +100,10 @@ function MotionSettings({node,focused,chosen,selectDirection,onChange,onDuplicat
     onChange(row=>({...row,common:{...row.common,[key]:value}}));
   const putOverride=(edit:DirectionOverride)=>onChange(row=>({...row,overrides:{...row.overrides,[focused]:{...row.overrides[focused],...edit}}}));
   const setView=(id:string)=>directional?putOverride({view_id:id||undefined}):onChange(row=>({...row,view_id:id}));
+  const {pick,dialog:checkDialog}=useImageImport(run);
   const upload=async()=>{
-    const [path]=await window.studio.choose('png');
-    if(path){
-      const response=await run('image.import',{path,role:'motion-reference'}) as {image?:string}|undefined;
-      if(response?.image)setView(response.image);
-    }
+    const response=await pick({role:'motion-reference'}) as {image?:string}|undefined;
+    if(response?.image)setView(response.image);
   };
   const range=(key:'width'|'height'|'frames',label:MessageKey,values:number[])=><Field label={t(label)}>
     <NativeSelect value={common[key]} onChange={e=>set(key,+e.target.value)}>{values.map(n=><option key={n}>{n}</option>)}</NativeSelect>
@@ -119,6 +118,7 @@ function MotionSettings({node,focused,chosen,selectDirection,onChange,onDuplicat
     <NativeSelect value={common[key]} onChange={e=>set(key,e.target.value)}>{items.map(v=><option key={v}>{v}</option>)}</NativeSelect>
   </Field>;
   return <div className="editor-settings">
+    {checkDialog}
     <Field label={t('action.name')}><Input maxLength={80} value={node.name} onChange={e=>onChange(row=>({...row,name:e.target.value}))}/></Field>
     {directional&&<section className="editor-section">
       <div className="inline spread wrap"><h3>{t('inputs.directions')}</h3><Button variant="ghost" size="sm"

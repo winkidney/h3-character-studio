@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { crc32 } from 'node:zlib';
+import { crc32, deflateSync } from 'node:zlib';
 
 // Stay inside Xvfb on Linux: under a Wayland session Electron would otherwise open real windows.
 const headless=process.platform==='linux'?['--ozone-platform=x11']:[];
@@ -41,6 +41,31 @@ async function picks(app, files) {
   },files);
 }
 const pickFolder=(app,folder)=>picks(app,[folder]);
+
+// Minimal PNG writer for generated test images: pixel(x,y) returns [r,g,b] or [r,g,b,a].
+function png(width,height,pixel,alpha=false) {
+  const channels=alpha?4:3, rows=[];
+  for(let y=0;y<height;y++){
+    const row=Buffer.alloc(1+width*channels);
+    for(let x=0;x<width;x++)row.set(pixel(x,y).slice(0,channels),1+x*channels);
+    rows.push(row);
+  }
+  const chunk=(type,data)=>{
+    const head=Buffer.alloc(8);
+    head.writeUInt32BE(data.length);
+    head.write(type,4,'latin1');
+    const tail=Buffer.alloc(4);
+    tail.writeUInt32BE(crc32(Buffer.concat([head.subarray(4),data])));
+    return Buffer.concat([head,data,tail]);
+  };
+  const header=Buffer.alloc(13);
+  header.writeUInt32BE(width);
+  header.writeUInt32BE(height,4);
+  header.set([8,alpha?6:2,0,0,0],8);
+  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',header),
+    chunk('IDAT',deflateSync(Buffer.concat(rows))),chunk('IEND',Buffer.alloc(0))]);
+}
+
 // The ToonOut foreground of the sample's opaque walk-S take, as unpacked on first open.
 async function sampleForeground(data,id='deepseek-v1',clip='walk-S') {
   const base=path.join(data,'workshop','sample-cache',id);
@@ -801,6 +826,91 @@ test('busy close can be aborted, then stops the owned service even with its nati
   }
 });
 
+test('reference import names image problems and fixes a solid background only after confirmation',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-image-check-'));
+  const target=path.join(root,'project');
+  await mkdir(target);
+  // A brown figure on the light cyan of the tester's husky image, and a busy background nothing can remove.
+  const inside=(x,y)=>x>=80&&x<240&&y>=40&&y<300;
+  const solid=path.join(root,'solid.png'), busy=path.join(root,'busy.png');
+  await writeFile(solid,png(320,340,(x,y)=>inside(x,y)?[110,70,40]:[180,229,234]));
+  await writeFile(busy,png(320,340,(x,y)=>[(x*37+y*11)%256,(x*7+y*29)%256,(x*y)%256]));
+  let app;
+  try {
+    app=await launch(path.join(root,'studio'));
+    const page=await app.firstWindow();
+    await pickFolder(app,target);
+    await page.getByRole('button',{name:'Use my character images'}).click();
+    const design=card(page,'design');
+    await expect(design).toBeVisible();
+
+    await picks(app,[busy]);
+    await design.getByRole('button',{name:'East',exact:true}).click();
+    await design.getByRole('button',{name:'Import E master PNG'}).click();
+    const check=page.getByTestId('image-check');
+    await expect(check.getByText(/has no transparent background, and its background is not one solid color/)).toBeVisible();
+    await expect(check.getByText(/Use a PNG with a transparent background/)).toBeVisible();
+    await expect(check.getByRole('button',{name:'Import as it is'})).toHaveCount(0);
+    await expect(check.getByRole('button',{name:'Fix and import'})).toHaveCount(0);
+    await page.screenshot({path:testInfo.outputPath('image-check-blocked.png'),animations:'disabled'});
+    await check.getByRole('button',{name:'Choose another image'}).click();
+    await expect(check).toBeHidden();
+    expect((await state(page)).project.masters?.E).toBeUndefined();
+
+    await picks(app,[solid]);
+    await design.getByRole('button',{name:'South',exact:true}).click();
+    await design.getByRole('button',{name:'Import S master PNG'}).click();
+    await expect(check.getByText(/background is the solid color #B4E5EA/)).toBeVisible();
+    const fixed=check.getByRole('img',{name:'After automatic fixes'});
+    await expect.poll(()=>fixed.evaluate(img=>img.naturalWidth)).toBeGreaterThan(0);
+    await page.screenshot({path:testInfo.outputPath('image-check-fixable.png'),animations:'disabled'});
+    await check.getByRole('button',{name:'Fix and import'}).click();
+    await expect(check).toBeHidden();
+    await expect.poll(async()=>Object.keys((await state(page)).project.masters??{})).toContain('S');
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('a failed pixel render explains which frame edge touches the crop',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-crop-failure-'));
+  const data=path.join(root,'studio');
+  const target=path.join(root,'project');
+  await mkdir(target);
+  await preset(data);
+  // Like a matting result that left the figure running into the right border of every frame.
+  const files=[];
+  for(const i of [0,1]){
+    const file=path.join(root,`frame-${i}.png`);
+    await writeFile(file,png(256,256,(x,y)=>x>=120+i&&y>=60&&y<220?[90,60,30,255]:[0,0,0,0],true));
+    files.push(file);
+  }
+  let app;
+  try {
+    app=await launch(data);
+    const page=await app.firstWindow();
+    await pickFolder(app,target);
+    await page.getByLabel('Motion template',{exact:true}).selectOption('original');
+    await page.getByRole('button',{name:'New blank project'}).click();
+    await expect(card(page,'design')).toBeVisible();
+    await picks(app,files);
+    await page.getByRole('button',{name:'Import original PNG frames',exact:true}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'Choose ordered PNG files'}).click();
+    await expect.poll(async()=>(await state(page)).project.sources.length).toBe(1);
+    const source=(await state(page)).project.sources[0];
+    const panel=card(page,'pixel-'+source.id);
+    await jump(page,'pixel-'+source.id);
+    await panel.getByRole('button',{name:'Use this version'}).click();
+    await panel.getByRole('button',{name:'Render pixel version'}).click();
+    await expect(page.getByText('In frame 1 the character touches the right edge of the crop',{exact:false}).first()).toBeVisible();
+    await page.screenshot({path:testInfo.outputPath('crop-failure.png'),animations:'disabled'});
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
 test('basic template starts with the first available view and supports a batch after import',async()=>{
   const root=await mkdtemp(path.join(tmpdir(),'h3-basic-views-'));
   const target=path.join(root,'project');
@@ -1549,6 +1659,7 @@ test('opaque sample clip explains both matting paths and round-trips through an 
     await expect(panel.locator('.matte-compare .clip-strip')).toHaveCount(2);
     await panel.getByRole('button',{name:'Render pixel version'}).click();
     await expect.poll(async()=>(await state(page)).project.renders.some(r=>r.source===derived.id),{timeout:60_000}).toBe(true);
+
   } finally {
     await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});

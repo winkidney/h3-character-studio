@@ -13,9 +13,10 @@ import tempfile
 import time
 import zipfile
 
+import numpy as np
 from PIL import Image
 
-from . import pixels
+from . import intake, pixels
 from .messages import Notice
 from .project import uid
 
@@ -141,18 +142,24 @@ def import_frames(p, source, path, tool=None):
         if origin and origin.get("source") not in (None, source["id"]):
             raise Notice("matte.otherSource", "These frames were exported from a different raw clip")
         check_frames(source, files)
-        normalized = []
+        normalized, cleaned = [], []
         for i, file in enumerate(files):
             # Tools may write palette or grey PNGs; Studio's RGBA pipeline needs 8-bit RGBA.
             with Image.open(file) as image:
-                rgba = image.convert("RGBA")
+                rgba = np.asarray(image.convert("RGBA")).copy()
+            residue = intake.edge_residue(rgba[..., 3] >= 128)
+            if residue.any():
+                rgba[residue] = 0
+                cleaned.append(i)
             out = Path(work) / f"rgba-{i:05d}.png"
-            rgba.save(out, "PNG")
+            Image.fromarray(rgba).save(out, "PNG")
             normalized.append(out)
         inherited = {key: source["provenance"][key] for key in INHERITED if key in source["provenance"]}
         if "action_id" not in inherited:
             inherited["branch"] = source["provenance"].get("branch") or source["id"]
         provenance = dict(inherited, provider="external-matte", derived_from=source["id"], tool=tool)
+        if cleaned:
+            provenance["cleaned_edge_frames"] = cleaned
         entry = uid()
         record = pixels.ingest(p.root, p.owned("assets", entry), normalized, label=source["label"],
                                direction=source["direction"], mode="rgba",

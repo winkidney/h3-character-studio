@@ -37,6 +37,15 @@ def frame_motion_reference(image, bounds, layout):
     return result
 
 
+MASTER_SIZE, MASTER_HEIGHT = 768, 600
+MASTER_WIDTH = 7 * MASTER_SIZE // 8
+
+
+def master_height(width, height):
+    """Figure height on the 768 master canvas: 600 px, or less when the width would not fit."""
+    return max(1, min(MASTER_HEIGHT, MASTER_WIDTH * height // width))
+
+
 def normalize(source, output, *, root_x, size=768, height=648, ground=720):
     source, output = Path(source), Path(output)
     if output.exists():

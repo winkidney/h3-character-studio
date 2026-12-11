@@ -1,0 +1,87 @@
+"""Failures name the problem: worker reports, localized job issues and crop evidence."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+from h3_character_studio import core
+from h3_character_studio.studio import matte_worker, pixels, project
+from h3_character_studio.studio.messages import Notice
+
+
+def figure(path, *, fill=(40, 200, 60, 255), box=(60, 60, 190, 220), size=(256, 256), background=(0, 0, 0, 0)):
+    image = Image.new("RGBA", size, background)
+    ImageDraw.Draw(image).rectangle(box, fill=fill)
+    image.save(path)
+    return path
+
+
+class ToonOutPreflightTests(unittest.TestCase):
+    def test_a_check_before_the_first_frame_still_leaves_a_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # A green character on a green screen fails the palette check before any model loads.
+            raw = figure(root / "raw.png", fill=(40, 200, 60, 255), background=(0, 255, 0, 255))
+            source = pixels.ingest(root, root / "source", [raw, raw], label="Sit", direction="E", mode="toonout")
+            master = figure(root / "master.png", fill=(40, 200, 60, 255))
+            target = root / "foreground"
+            request = root / "request.json"
+            core.write_json(request, dict(root=str(root), target=str(target), source=source, background="#00ff00",
+                                          master=dict(path="master.png", sha256=core.digest(master)),
+                                          model=dict(path=str(root / "missing.pth")), birefnet="", comfy=""))
+            with self.assertRaises(ValueError):
+                matte_worker.run(request)
+            report = json.loads((target / "quality-failure.json").read_text())
+            self.assertEqual(report["error_code"], "background_palette_conflict")
+            notice = pixels.failure_notice(report, "ToonOut", "fallback")
+            self.assertEqual(notice.key, "foreground.background_palette_conflict")
+            self.assertEqual(notice.values["background"], "#00FF00")
+            self.assertIn("#28C83C", notice.values["colors"])
+
+    def test_a_crash_is_reported_with_its_error(self):
+        notice = pixels.failure_notice({"error_code": "worker_crashed", "error": "RuntimeError: CUDA out of memory"},
+                                       "ToonOut", "fallback")
+        self.assertEqual((notice.key, str(notice)), ("foreground.crashed", "RuntimeError: CUDA out of memory"))
+        self.assertEqual(pixels.failure_notice({}, "ToonOut", "see the log").key, "foreground.failed")
+        self.assertEqual(pixels.failure_notice({"frame": 4, "error": "x"}, "Edge repair", "f").values["frame"], 5)
+
+
+    def test_an_ambiguous_edge_suggests_a_limit_that_clears_it(self):
+        # The golden retriever's sitting clip: one pixel at 0.057 against the default 0.04.
+        report = {"error_code": "edge_recovery_ambiguous", "frame": 0, "error": "Ambiguous edge requires review",
+                  "details": {"uncertain_count": 1, "max_edge_fit_error": 0.04,
+                              "pixels": [{"x": 481, "y": 357, "fit_error": 0.05727, "interior_distance": 2.0}]}}
+        notice = pixels.failure_notice(report, "ToonOut", "fallback")
+        self.assertEqual(notice.key, "foreground.edge_recovery_ambiguous")
+        self.assertEqual({k: notice.values[k] for k in ("frame", "count", "error", "limit", "suggest")},
+                         {"frame": 1, "count": 1, "error": "0.057", "limit": "0.04", "suggest": "0.06"})
+
+class JobIssueTests(unittest.TestCase):
+    def test_failed_jobs_carry_their_localized_reason(self):
+        with tempfile.TemporaryDirectory() as directory:
+            p = project.Project(Path(directory), create=True, name="Dogs")
+            self.addCleanup(p.db.close)
+            [job] = p.enqueue([("pixels", {"label": "Sit · E"}, None)])
+            p.update(job, "failed", "Frame 3 touches the crop boundary (left)",
+                     result={"issue": {"key": "pixel.touchesCrop", "values": {"frame": 3, "sides": ["left"]}}})
+            [row] = [j for j in p.snapshot()["jobs"] if j["id"] == job]
+            self.assertEqual(row["issue"], {"key": "pixel.touchesCrop", "values": {"frame": 3, "sides": ["left"]}})
+
+
+class CropEvidenceTests(unittest.TestCase):
+    def test_a_frame_touching_the_crop_names_the_side(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            inside = figure(root / "inside.png")
+            edge = figure(root / "edge.png", box=(0, 60, 120, 220))
+            source = pixels.ingest(root, root / "source", [inside, edge], label="Sit", direction="E", mode="rgba")
+            with self.assertRaises(Notice) as raised:
+                pixels.process(root, root / "out", source, {})
+            self.assertEqual(raised.exception.key, "pixel.touchesCrop")
+            self.assertEqual((raised.exception.values["frame"], raised.exception.values["sides"]), (2, ["left"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

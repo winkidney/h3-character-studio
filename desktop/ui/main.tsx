@@ -8,6 +8,7 @@ import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} fro
 import logo from '../branding/copper-courier.png';
 import {canvasDraft} from './canvas-model';
 import {Language, translate, useI18n, type Issue, type Preferences} from './i18n';
+import {IssueText} from './issue';
 import {TaskCounter} from './queue';
 import {H3Status, Settings} from './settings';
 import {Workbench} from './workbench';
@@ -261,7 +262,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       </nav>
     </header>
     {alert&&<Alert className="banner" variant={alert.error?'destructive':'default'} role={alert.error?'alert':'status'}>
-      <AlertTitle>{translate(t,alert.issue)}</AlertTitle>
+      <AlertTitle>{Array.isArray(alert.issue.values?.colors)?<IssueText issue={alert.issue} className="issue-title"/>:translate(t,alert.issue)}</AlertTitle>
       {(alert.warning||alert.issue.detail)&&<AlertDescription>
         {alert.warning&&<p>{translate(t,alert.warning)}</p>}
         {(alert.issue.detail||alert.warning?.detail)&&<details className="diagnostics">

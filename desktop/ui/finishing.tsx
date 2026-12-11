@@ -14,6 +14,7 @@ import {EditorDialog} from './editor-dialog';
 import {renderTitle, sourceTitle, versionDate} from './history';
 import {pixelIssue, takeGroup} from './canvas-model';
 import {translate, useI18n, type Issue} from './i18n';
+import {IssueText} from './issue';
 import {defaultSpriteSizes, directions, spriteSizes, type ActionNode, type CanvasDraft, type DarkEdgeParameter, type Direction, type ExportOptions, type ExportSize, type Invoke,
   type PixelEdgeFailure, type PixelRecipe, type PixelSettings, type Project, type SetupProgress, type Source, type State} from './types';
 
@@ -107,6 +108,9 @@ function MattePanel({project,state,source,branch,run,onImported}:{project:Projec
   if(source.mode==='rgba')return <div className="matte-panel">
     <small className="muted">{source.provenance.provider!=='external-matte'?t('matte.isTransparent')
       :tool?t('matte.isExternal',{tool}):t('matte.isExternalUnknown')}</small>
+    {!!source.provenance.cleaned_edge_frames?.length&&<small className="muted">
+      {t('matte.cleanedEdges',{count:source.provenance.cleaned_edge_frames.length,
+        frames:source.provenance.cleaned_edge_frames.slice(0,8).map(i=>String(i+1))})}</small>}
     {original&&<>
       <Button size="sm" variant="ghost" aria-expanded={compare} onClick={()=>setCompare(!compare)}>{t('matte.compare')}</Button>
       {compare&&<div className="matte-compare">
@@ -172,6 +176,14 @@ export function FinishingCard({project,state,branch,actions,sources,bound,recipe
     return ()=>{live=false;};
   },[project.id,failedId]);
   const lastFailure=failure?.id===failedId?failure?.info:null;
+  // Next hundredth above the worst pixel, so one click clears the reported edge.
+  const suggestedEdge=lastFailure&&Math.min(state.pixel_options.max_edge_fit_error.max,
+    Math.floor(lastFailure.fit_error*100)/100+.01).toFixed(2);
+  const retryWithEdge=()=>{
+    if(!bound||!suggestedEdge)return;
+    onVersion({edge:suggestedEdge});
+    void run('pixels.enqueue',{source:bound.id,recipe:{...sourceValue,edge:suggestedEdge}});
+  };
   const sourceIds=new Set(sources.map(s=>s.id));
   const renders=project.renders.filter(r=>bound?r.source===bound.id:sourceIds.has(r.source))
     .sort((a,b)=>b.version.created-a.version.created||b.id.localeCompare(a.id));
@@ -195,12 +207,16 @@ export function FinishingCard({project,state,branch,actions,sources,bound,recipe
         onImported={id=>{setRaw(id);onBind(id);}}/>
     </div>:<div className="card-hint"><FilmIcon size={16}/><small>{t('board.waitForRaw')}</small></div>}
     {issue&&<small className="card-issue">{translate(t,issue)}</small>}
-    {lastFailure&&<p className="card-issue">{t('pixel.edgeFailure',{frame:lastFailure.frame+1,x:lastFailure.x,y:lastFailure.y,
-      error:lastFailure.fit_error.toFixed(5),limit:lastFailure.limit})}</p>}
+    {lastFailure?<p className="card-issue">{t('pixel.edgeFailure',{frame:lastFailure.frame+1,x:lastFailure.x,y:lastFailure.y,
+      error:lastFailure.fit_error.toFixed(5),limit:lastFailure.limit})}</p>
+      :latestJob?.state==='failed'&&latestJob.issue&&<IssueText issue={latestJob.issue}/>}
     <div className="inline wrap">
       <Button size="sm" disabled={!canRun} onClick={()=>bound&&void run('pixels.enqueue',{source:bound.id,recipe:sourceValue})}>
         {t('pixel.render')}
       </Button>
+      {suggestedEdge&&<Button size="sm" variant="outline" disabled={!canRun} onClick={retryWithEdge}>
+        {t('pixel.edgeFitApply',{limit:suggestedEdge})}
+      </Button>}
       <Dialog>
         <DialogTrigger asChild><Button size="sm" variant="ghost"><SlidersHorizontalIcon/>{t('editor.parameters')}</Button></DialogTrigger>
         <EditorDialog title={t('editor.finishing')} description={t('editor.finishingHelp')}>

@@ -7,6 +7,7 @@ import {Field} from './field';
 import {Textarea} from '@/components/ui/textarea';
 import {promptLimit} from './prompt-model';
 import {EditorDialog} from './editor-dialog';
+import {useImageImport} from './image-check';
 import {imageTitle, useI18n} from './i18n';
 import {asset, type Direction, type Invoke, type Project, type PromptLayer} from './types';
 
@@ -25,11 +26,10 @@ export function ReferenceCard({project,direction,select,name,onName,run,onPreset
   const design=project.images.find(image=>image.id===project.identity);
   const view=directionImage(project,direction);
   const options=project.images.filter(i=>i.provenance.provider!=='approved-master');
-  const upload=async(role:'master'|'identity')=>{
-    const [path]=await window.studio.choose('png');
-    if(path)await run('image.import',{path,role,direction});
-  };
+  const {pick,dialog}=useImageImport(run);
+  const upload=async(role:'master'|'identity')=>{await pick({role,direction});};
   return <div className="reference-editor">
+    {dialog}
     <div className="direction-board">
       <div className="inline spread input-label"><span>{t('inputs.directions')}</span><span className="mono soft-count">{Object.keys(project.masters).length}/8</span></div>
       <div className="reference-compass" aria-label={t('inputs.directions')}>

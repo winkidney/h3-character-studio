@@ -13,7 +13,8 @@ export type Source = {id: string; label: string; size: [number, number]; directi
   version: Version;
   mode: 'rgba' | 'toonout'; provenance: {provider: string; sample?: boolean; action?: Motion;
     action_id?: string; name?: string; loop?: boolean; sample_recipe?: string; shared_recipe?: object; master?: Pick<Image, 'sha256'>;
-    background?: string; branch?: string; derived_from?: string; tool?: {name: string; version?: string}}};
+    background?: string; branch?: string; derived_from?: string; tool?: {name: string; version?: string};
+    cleaned_edge_frames?: number[]}};
 export type Variant = {size: number; pivot: [number, number]; atlas: string; preview: string; frames: Frame[]};
 export type FinishingMode = 'nearest'|'box-only'|'green-repair'|'magenta-repair';
 export type DarkEdgeParameter = 'dark_max_exclusive'|'neural_support'|'seed_alpha'|'seed_distance'
@@ -24,7 +25,7 @@ export type Render = {id: string; label: string; direction: Direction; source: s
 export type JobState = 'queued'|'running'|'reconcile'|'cancelling'|'unknown'|'done'|'failed'|'cancelled'|'interrupted';
 export type Job = {id: string; label: string; state: JobState; kind: 'image' | 'h3' | 'pixels'; detail: string; created:number;
   action?: Motion; direction?: Direction; action_id?: string; name?: string; version?:Version; source?: string;
-  progress?: Message; max_edge_fit_error?: number; edge_finish?:boolean};
+  progress?: Message; max_edge_fit_error?: number; edge_finish?:boolean; issue?: Message};
 export type PixelEdgeFailure = {frame:number; x:number; y:number; fit_error:number; limit:number};
 export type MotionDraft = {action:Motion; direction:Direction; prompt:string; prompt_mode:'verbatim'|'studio'; seed:string; background:string;
   view_id:string; identity_id:string; auto_pixels:boolean; anchor_end:boolean; allow_upscale:boolean;
