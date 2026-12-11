@@ -81,6 +81,22 @@ class ProjectLibraryTest(unittest.TestCase):
             "action_nodes": [self.node], "canvas_draft": {"recipes": {self.node["id"]: {"sizes": [64], "loop": True}},
                 "export_sizes": [64], "inputs": {self.node["id"]: source_id}, "export_ids": [self.render["id"]]}})
 
+    def test_example_shares_the_pinned_or_newest_finish_of_each_group(self):
+        newer = self.author.put("render", pixels.process(self.author.root, self.author.owned("runs", project.uid()),
+                                self.source, {"sizes": [64], "loop": True}))
+        snapshot = self.author.snapshot()
+        chosen = lambda draft: [row["id"] for row in shares.sample_result(
+            self.author, dict(snapshot, canvas_draft=draft), lambda store, row: None)["renders"]]
+        # The bound raw version no longer decides; export and sharing follow the finishing card.
+        self.assertEqual(chosen({"inputs": {self.node["id"]: self.source["id"]}}), [newer["id"]])
+        self.assertEqual(chosen({"export_ids": [self.render["id"]]}), [self.render["id"]])
+        # A group left out of export is left out of the example too.
+        directional = self.node["common"]["action"] in motion.DIRECTIONAL_ACTIONS
+        group = f'{self.node["id"]}/{self.render["direction"]}' if directional else self.node["id"]
+        with self.assertRaises(Notice) as caught:
+            chosen({"export_skip": [group]})
+        self.assertEqual(caught.exception.key, "library.noResults")
+
     def launch(self, online=True):
         app = Studio(self.home, REPO / "examples/desktop", library_opener=self.site, online_library=online)
         self.addCleanup(app.close)

@@ -3,7 +3,7 @@ import {ArrowRightIcon, BoxesIcon, DownloadIcon, PlayIcon, RefreshCwIcon} from '
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {Input} from '@/components/ui/input';
-import {Label} from '@/components/ui/label';
+import {Field} from './field';
 import {NativeSelect} from '@/components/ui/native-select';
 import {translate, useI18n, type Issue} from './i18n';
 import {formatBytes, ProgressLine} from './setup-guide';
@@ -50,10 +50,13 @@ export function LibraryGallery({state,busy,refresh,onOpen,templateMode,issue}:{s
         const templateHint=builtin?t('welcome.presetSummary'):t('library.useTemplate');
         const canUse=row.compatible&&(builtin||row.listed||row.template_cached);
         const canExample=row.compatible&&row.example&&(builtin||row.listed||row.example_cached);
+        // Say why a card cannot be used: an older Studio, a project not downloaded while offline, or a library task running.
+        const why=(ok:boolean)=>ok?(busy?t('library.busy'):undefined):
+          !row.compatible?t('library.needsVersion',{version:row.min_studio??''}):t('library.needsOnline');
         const label=(version:LibraryVersion)=>version.location==='builtin'?t('library.builtin'):
           t(version.template_cached?'library.cachedRev':'library.onlineRev',{revision:version.revision});
         return <article className="preset-card library-card" key={id} data-library-id={id}>
-          <button className="library-template" type="button" disabled={busy||!canUse} onClick={()=>onOpen(row,'template')}>
+          <button className="library-template" type="button" disabled={busy||!canUse} title={why(!!canUse)} onClick={()=>onOpen(row,'template')}>
             {builtin?<BuiltinCover id={id} animated={row.preview}/>:
               row.preview?<div className="preset-art"><img loading="lazy" src={preview(id,row.revision)} alt=""/></div>:
               <div className="preset-art library-no-art"><BoxesIcon aria-hidden/></div>}
@@ -68,12 +71,13 @@ export function LibraryGallery({state,busy,refresh,onOpen,templateMode,issue}:{s
               {versions.map(v=><option value={v.revision} key={v.revision}>{label(v)}</option>)}
             </NativeSelect>:<small className="muted">{label(row)}</small>}
             {!row.compatible&&<small className="notice">{t('library.needsVersion',{version:row.min_studio??''})}</small>}
+            {row.compatible&&!canUse&&<small className="notice">{t('library.needsOnline')}</small>}
             {!builtin&&row.author&&<small className="muted">{row.author} · {row.license}</small>}
             <div className="inline wrap">
-              {builtin&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>onOpen(row,'template')}>
+              {builtin&&<Button variant="outline" size="sm" disabled={busy} title={why(true)} onClick={()=>onOpen(row,'template')}>
                 {t('library.useTemplate')}
               </Button>}
-              {row.example&&<Button variant="outline" size="sm" disabled={busy||!canExample}
+              {row.example&&<Button variant="outline" size="sm" disabled={busy||!canExample} title={why(!!canExample)}
                 aria-label={t('welcome.openSample',{name:title})} onClick={()=>onOpen(row,'example')}>
                 {row.example_cached?<PlayIcon/>:<DownloadIcon/>}
                 {t(builtin?'welcome.sample':row.example_cached?'library.openExample':'library.downloadExample')}
@@ -106,17 +110,21 @@ export function ShareDialog({project,state,pending,close,save,issue}:{project:Pr
     <DialogContent className="library-share" showCloseButton={!pending}>
       <DialogHeader><DialogTitle>{t('library.share')}</DialogTitle><DialogDescription>{t('library.shareDescription')}</DialogDescription></DialogHeader>
       <form onSubmit={event=>void submit(event)} className="import-fields">
-        {fields.map(key=><Label key={key}>{t(`library.field.${key}`)}<Input value={share[key]} disabled={pending}
+        {fields.map(key=><Field key={key} label={t(`library.field.${key}`)} need={key==='summary'?'optional':'required'}
+          hint={key==='id'?t('library.idHint'):undefined}><Input value={share[key]} disabled={pending}
           required={key!=='summary'} maxLength={key==='summary'?360:key==='id'?64:120}
           pattern={key==='id'?'[a-z0-9][a-z0-9\\-]{0,63}':undefined}
-          onChange={event=>setShare({...share,[key]:event.target.value})}/></Label>)}
-        <Label>{t('library.field.revision')}<Input type="number" min={1} max={1000000} required disabled={pending}
-          value={share.revision||''} onChange={event=>setShare({...share,revision:Number(event.target.value)})}/></Label>
-        <Label>{t('library.field.contents')}<NativeSelect disabled={pending} value={share.example?'example':'template'}
+          onChange={event=>setShare({...share,[key]:event.target.value})}/></Field>)}
+        <Field label={t('library.field.revision')} need="required" hint={t('library.revisionHint')}><Input type="number" min={1}
+          max={1000000} required disabled={pending}
+          value={share.revision||''} onChange={event=>setShare({...share,revision:Number(event.target.value)})}/></Field>
+        <Field label={t('library.field.contents')} need="required"
+          hint={project.renders.length?undefined:t('library.noResults')}><NativeSelect disabled={pending}
+          value={share.example?'example':'template'}
           onChange={event=>setShare({...share,example:event.target.value==='example'})}>
           <option value="template">{t('library.templateOnly')}</option>
           <option value="example" disabled={!project.renders.length}>{t('library.withExample')}</option>
-        </NativeSelect></Label>
+        </NativeSelect></Field>
         {progress&&<ProgressLine progress={progress} onCancel={()=>void window.studio.call('library.cancel')}/>}
         {issue&&<p role="alert" className="notice">{translate(t,issue)}</p>}
         {pending&&!progress&&<p role="status">{translate(t,{key:'library.packing'})}</p>}

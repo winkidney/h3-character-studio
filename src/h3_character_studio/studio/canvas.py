@@ -1,5 +1,6 @@
 """Persistence for editable canvas settings, separate from immutable job inputs."""
 import json
+import re
 
 from .project import EXPORT_FORMATS, assert_id
 from .pixels import DEFAULT_SIZES, SIZES, validate_sizes
@@ -8,6 +9,10 @@ from .pixels import DEFAULT_SIZES, SIZES, validate_sizes
 def with_action_recipe(project, actions, recipe):
     return workspace(project, {"recipes": {node["id"]: recipe for node in actions},
                                "export_sizes": recipe.get("sizes", list(DEFAULT_SIZES))}, actions)
+
+
+# A take group: an action or source id, plus the direction for walk and run.
+TAKE_GROUP = re.compile(r"r-[0-9a-f]{32}(?:/(?:N|NE|E|SE|S|SW|W|NW))?")
 
 
 def export_options(value):
@@ -26,6 +31,7 @@ def workspace(project, data, actions):
     inputs = data.get("inputs", {})
     sizes = data.get("export_sizes", list(DEFAULT_SIZES))
     ids = data.get("export_ids", [])
+    skip = data.get("export_skip", [])
     if not isinstance(recipes, dict) or not isinstance(inputs, dict) or len(inputs) > 2048:
         raise ValueError("Invalid branch settings")
     reusable = {"loop", "finish", "edge", "repair", "pivot", "regions", "sizes"}
@@ -56,7 +62,8 @@ def workspace(project, data, actions):
         if branch == action_id and branch not in allowed:
             # A removed action does not remove the raw footage or its saved selection.
             branch = source_id
-        if branch != (action_id if action_id in allowed else source_id):
+        own = action_id if action_id in allowed else source.get("provenance", {}).get("branch") or source_id
+        if branch != own:
             raise ValueError("The raw version does not belong to this branch")
         bindings[branch] = source_id
     if (not isinstance(sizes, list) or len(sizes) > len(SIZES)
@@ -64,8 +71,14 @@ def workspace(project, data, actions):
         raise ValueError("Invalid export selection")
     for id in ids:
         project.artifact(assert_id(id), "render")
-    saved = dict(recipes=kept, inputs=bindings,
-                 export_sizes=list(validate_sizes(sizes, allow_empty=True)), export_ids=list(dict.fromkeys(ids)))
+    if (not isinstance(skip, list) or len(skip) > 2048
+            or any(not isinstance(group, str) or not TAKE_GROUP.fullmatch(group) for group in skip)):
+        raise ValueError("Invalid export selection")
+    # export_ids pins one finished version per take group; export_skip leaves take groups out.
+    saved = dict(recipes=kept, inputs=bindings, export_sizes=list(validate_sizes(sizes, allow_empty=True)),
+                 export_ids=list(dict.fromkeys(ids)))
+    if skip:
+        saved["export_skip"] = list(dict.fromkeys(skip))
     if "export_options" in data:
         saved["export_options"] = export_options(data["export_options"])
     return saved

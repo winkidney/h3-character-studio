@@ -149,9 +149,11 @@ function SetupEntry({state,phase,inspecting,onChoose,onOnline,onRetry,openAdvanc
     {phase==='blocked'&&readyFiles&&<p>{t('h3Setup.resourcesFound')}</p>}
     <div className="inline wrap">
       {(phase==='failed'||phase==='blocked'&&readyFiles)&&<Button disabled={!state.models.selectable||inspecting}
-        onClick={onRetry}>{t('setup.retryStart')}</Button>}
+        title={state.models.selectable?undefined:t('h3Setup.configurationBusy')} onClick={onRetry}>{t('setup.retryStart')}</Button>}
       <Button size="sm" variant="outline" disabled={inspecting} onClick={onChoose}>{t('setup.bundleAction')}</Button>
     </div>
+    {(phase==='failed'||phase==='blocked'&&readyFiles)&&!state.models.selectable&&
+      <p className="blocked-hint" role="status">{t('h3Setup.configurationBusy')}</p>}
   </div>;
   return <>
     {phase==='blocked'&&<p className="setup-missing">{t(missingRuntime&&missingModels?'setup.needBoth':
@@ -174,8 +176,10 @@ function SetupEntry({state,phase,inspecting,onChoose,onOnline,onRetry,openAdvanc
     <div className="setup-alternatives">
       {canDownload&&<div className="setup-online">
         <Button size="sm" variant="outline" disabled={inspecting||!state.models.selectable}
+          title={state.models.selectable?undefined:t('h3Setup.configurationBusy')}
           onClick={onOnline}><DownloadIcon aria-hidden/>{t('setup.onlineAction')}</Button>
         <small>{t('setup.downloadEstimate',{size:formatBytes(downloadBytes)})}</small>
+        {!state.models.selectable&&<small className="blocked-hint" role="status">{t('h3Setup.configurationBusy')}</small>}
       </div>}
       {freeShort&&<div className="inline wrap setup-space-help"><small>{t('setup.noSpace')}</small>
         <Button size="sm" variant="link" onClick={()=>openAdvanced('models')}>{t('setup.openModelSettings')}</Button></div>}

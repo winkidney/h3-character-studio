@@ -57,6 +57,10 @@ class ToonOutPreflightTests(unittest.TestCase):
         self.assertEqual(notice.key, "foreground.edge_recovery_ambiguous")
         self.assertEqual({k: notice.values[k] for k in ("frame", "count", "error", "limit", "suggest")},
                          {"frame": 1, "count": 1, "error": "0.057", "limit": "0.04", "suggest": "0.06"})
+        # Beyond the highest limit, no limit is suggested.
+        report["details"]["pixels"][0]["fit_error"] = 3.4
+        notice = pixels.failure_notice(report, "ToonOut", "fallback")
+        self.assertEqual((notice.key, notice.values["max"]), ("foreground.edgeBeyondMax", "3"))
 
 class JobIssueTests(unittest.TestCase):
     def test_failed_jobs_carry_their_localized_reason(self):

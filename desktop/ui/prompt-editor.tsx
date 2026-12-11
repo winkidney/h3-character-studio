@@ -7,7 +7,7 @@ import {Input} from '@/components/ui/input';
 import {Textarea} from '@/components/ui/textarea';
 import {selectedDirections} from './canvas-model';
 import {EditorDialog} from './editor-dialog';
-import {Field} from './field';
+import {Field, Need} from './field';
 import {translate,useI18n} from './i18n';
 import {keysFor,parseRawPrompt,promptLimit,rawPrompt} from './prompt-model';
 import type {ActionNode,CompiledPrompt,Direction,Project,PromptLayer} from './types';
@@ -15,12 +15,15 @@ import type {ActionNode,CompiledPrompt,Direction,Project,PromptLayer} from './ty
 type Props={
   trigger:ReactElement; project:Project; global:PromptLayer; node:ActionNode; direction?:Direction;
   onNode:(edit:(node:ActionNode)=>ActionNode)=>void;
+  // Optional outside control, so a card can open the editor where its problem is.
+  open?:boolean; onOpen?:(open:boolean)=>void;
 };
 type Layer='action'|'direction';
 
-export function PromptDialog({trigger,...props}:Props) {
+export function PromptDialog({trigger,open:shown,onOpen,...props}:Props) {
   const {t}=useI18n();
-  const [open,setOpen]=useState(false);
+  const [own,setOwn]=useState(false);
+  const open=shown??own, setOpen=onOpen??setOwn;
   const [invalid,setInvalid]=useState(false);
   return <Dialog open={open} onOpenChange={value=>{if(value||!invalid)setOpen(value);}}>
     <DialogTrigger asChild>{trigger}</DialogTrigger>
@@ -32,8 +35,9 @@ export function PromptDialog({trigger,...props}:Props) {
 
 // One part of the chain: shows the text in use, and turns into an editor only
 // when the user chooses to rewrite it at this level.
-function ChainText({label,scope,authored,effective,rows,onChange}:{
+function ChainText({label,scope,authored,effective,rows,onChange,need}:{
   label:string;scope:string;authored?:string;effective?:{text:string;source:string};rows:number;onChange:(text:string)=>void;
+  need?:'required'|'optional';
 }) {
   const {t}=useI18n();
   const [editing,setEditing]=useState(false);
@@ -41,7 +45,7 @@ function ChainText({label,scope,authored,effective,rows,onChange}:{
   const origin=written?t('prompt.rewritten'):effective?t(`prompt.from.${effective.source}` as 'prompt.from.default'):'';
   return <section className="prompt-chain-part">
     <div className="inline spread wrap">
-      <div className="prompt-chain-title"><strong>{label}</strong><small className="muted">{scope}</small></div>
+      <div className="prompt-chain-title"><strong>{label}{need&&<Need need={need}/>}</strong><small className="muted">{scope}</small></div>
       {origin&&<span className="editor-tag">{origin}</span>}
     </div>
     {written||editing?<>
@@ -53,7 +57,8 @@ function ChainText({label,scope,authored,effective,rows,onChange}:{
     </>:<>
       <div className="prompt-effective" aria-label={label}>{effective?.text||'…'}</div>
       <div className="inline wrap">
-        <Button size="sm" variant="outline" disabled={!effective} onClick={()=>{setEditing(true);onChange(effective?.text??'');}}>
+        <Button size="sm" variant="outline" disabled={!effective} title={effective?undefined:t('prompt.previewPending')}
+          onClick={()=>{setEditing(true);onChange(effective?.text??'');}}>
           <PencilIcon/>{t('prompt.rewrite')}</Button>
       </div>
     </>}
@@ -136,7 +141,7 @@ function PromptEditor({project,global,node,direction,onNode,onInvalid}:Omit<Prop
       <div className="inline wrap">
         <Button size="sm" variant="outline" onClick={()=>void copy('archive',archive)}>
           <CopyIcon/>{t(copied==='archive'?'prompt.copied':'prompt.copyArchive')}</Button>
-        <Button size="sm" variant="secondary" disabled={invalid} onClick={useStructured}>{t('prompt.useStructured')}</Button>
+        <Button size="sm" variant="secondary" disabled={invalid} title={invalid?t('prompt.invalidBlocks'):undefined} onClick={useStructured}>{t('prompt.useStructured')}</Button>
       </div>
     </div>}
     <section className="prompt-chain-part prompt-traits">
@@ -144,13 +149,18 @@ function PromptEditor({project,global,node,direction,onNode,onInvalid}:Omit<Prop
       <div className="prompt-effective">{traits?.text||'…'}</div>
       <small className="muted">{t('prompt.chain.characterHelp')}</small>
     </section>
-    <ChainText label={t('prompt.chain.action')} scope={t(directional?'prompt.chain.actionScope':'prompt.chain.singleScope')} rows={5}
+    {invalid&&<div className="inline spread wrap prompt-invalid" role="status">
+      <small className="card-issue">{t('prompt.invalidBlocks')}</small>
+      <Button size="sm" variant="outline" onClick={resetRaw}>{t('prompt.restoreValid')}</Button>
+    </div>}
+    <ChainText need={node.common.action==='custom'&&!global.detailed_description?.trim()?'required':undefined}
+      label={t('prompt.chain.action')} scope={t(directional?'prompt.chain.actionScope':'prompt.chain.singleScope')} rows={5}
       authored={node.prompt_layer.detailed_description} effective={current?.parts.detailed_description}
       onChange={text=>setPart('action','detailed_description',text)}/>
     {directional&&<>
       <div className="prompt-directions" role="group" aria-label={t('prompt.chain.directions')}>
         {choices.map(d=><Button key={d} size="sm" variant={d===focused?'secondary':'outline'} aria-pressed={d===focused}
-          title={t(`direction.${d}`)} disabled={invalid} onClick={()=>{setPick(d);setCopied(undefined);if(rawLayer==='direction')resetRaw();}}>
+          title={invalid?t('prompt.invalidBlocks'):t(`direction.${d}`)} disabled={invalid} onClick={()=>{setPick(d);setCopied(undefined);if(rawLayer==='direction')resetRaw();}}>
           {d}{changed(d)&&<span className="part-edited" aria-label={t('prompt.directionChanged')}/>}
         </Button>)}
       </div>
@@ -175,7 +185,7 @@ function PromptEditor({project,global,node,direction,onNode,onInvalid}:Omit<Prop
         <small className="muted">{t('prompt.rawHelp')}</small>
         {directional&&<div className="inline wrap">
           {(['action','direction'] as const).map(key=><Button key={key} size="sm" variant={rawLayer===key?'secondary':'ghost'}
-            aria-pressed={rawLayer===key} disabled={invalid} onClick={()=>{setRawLayer(key);resetRaw();}}>
+            aria-pressed={rawLayer===key} disabled={invalid} title={invalid?t('prompt.invalidBlocks'):undefined} onClick={()=>{setRawLayer(key);resetRaw();}}>
             {key==='action'?t('prompt.chain.action'):t('prompt.chain.direction',{direction:t(`direction.${focused}`)})}
           </Button>)}
         </div>}

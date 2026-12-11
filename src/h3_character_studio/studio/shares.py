@@ -167,13 +167,18 @@ def sample_result(store, snapshot, recipe_for):
     sources = {source["id"]: source for source in snapshot["sources"]}
     active = {node["id"]: node["common"]["action"] for node in snapshot["action_nodes"]}
     bound, explicit = draft.get("inputs", {}), set(draft.get("export_ids", ()))
+    skipped = set(draft.get("export_skip", ()))
     chosen = {}
-    for render in snapshot["renders"]:
+    # Same choice as export: the pinned finished version of each take group, else the newest.
+    ordered = sorted(snapshot["renders"], key=lambda row: ((row.get("version") or {}).get("created", 0), row["id"]))
+    for render in ordered:
         source = sources[render["source"]]
         action = source["provenance"].get("action_id")
         branch = action if action in active else source["provenance"].get("branch") or source["id"]
         key = branch, render["direction"] if active.get(action) in motion.DIRECTIONAL_ACTIONS else None
-        rank = (render["id"] in explicit, bound.get(branch) == source["id"])
+        if (branch if key[1] is None else f"{branch}/{key[1]}") in skipped:
+            continue
+        rank = render["id"] in explicit
         if key not in chosen or rank >= chosen[key][0]:
             chosen[key] = rank, render
     if not chosen:

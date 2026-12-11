@@ -32,6 +32,9 @@ class AssessTests(unittest.TestCase):
         report = intake.assess(image, "master")
         self.assertEqual(codes(report)["solidBackground"], "fixable")
         self.assertEqual(report["issues"][0]["values"]["color"], "#B4E6EB")
+        # A master must lose the background; a design image may keep it.
+        self.assertTrue(report["needs_fix"])
+        self.assertFalse(intake.assess(image, "identity")["needs_fix"])
         fixed = np.asarray(intake.apply(image, report["fixes"]))
         self.assertEqual(fixed[0, 0, 3], 0)
         self.assertEqual(tuple(fixed[200, 300]), (150, 150, 160, 255))

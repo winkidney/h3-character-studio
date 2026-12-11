@@ -103,7 +103,8 @@ export function TaskCenter({project,state,run,locate,details,recipe,busy,actionI
           {job.kind==='h3'&&<Button size="sm" variant="ghost" onClick={()=>details(job)}>{t('history.details')}</Button>}
           {job.kind==='h3'&&canRecipe&&<Button size="sm" variant="ghost" onClick={()=>recipe(job)}>{t('history.useRecipe')}</Button>}
           {['queued','running','reconcile'].includes(job.state)&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>void run('queue.cancel',{id:job.id})}>{t('queue.cancel')}</Button>}
-          {job.kind!=='image'&&['failed','cancelled','interrupted','unknown'].includes(job.state)&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>void run('queue.retry',{id:job.id})}>{t(job.state==='unknown'?'queue.find':'queue.retry')}</Button>}
+          {job.kind!=='image'&&['failed','cancelled','interrupted','unknown'].includes(job.state)&&<Button variant="outline" size="sm" disabled={busy}
+            title={job.state==='unknown'?undefined:t('queue.retryHelp')} onClick={()=>void run('queue.retry',{id:job.id})}>{t(job.state==='unknown'?'queue.find':'queue.retry')}</Button>}
         </div>
       </article>;
     }):<p className="muted">{t('queue.empty')}</p>}

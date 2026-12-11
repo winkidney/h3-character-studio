@@ -86,6 +86,8 @@ def assess(image, role):
         issues.append(dict(code="solidBackground", severity="fixable",
                            values={"color": hex_color(color), "width": width, "height": height}))
         fixes.append("background")
+        # Direction masters must be transparent; importing the opaque original would only fail later.
+        report["needs_fix"] = role == "master"
         alpha = np.where(background, 0, 255).astype(np.uint8)
     visible = alpha >= 128
     if not visible.any():

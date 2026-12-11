@@ -6,7 +6,7 @@ import {knownMessage, useI18n, type Values} from './i18n';
 import type {Invoke} from './types';
 
 type Severity = 'blocking'|'fixable'|'warn'|'info';
-export type ImageCheck = {id:string; size:[number,number]; fixes:string[];
+export type ImageCheck = {id:string; size:[number,number]; fixes:string[]; needs_fix?:boolean;
   issues:{code:string; severity:Severity; values:Values}[]};
 type Pending = {path:string; params:Record<string,unknown>; check:ImageCheck; done:(value:unknown)=>void};
 
@@ -63,9 +63,10 @@ export function useImageImport(run:Invoke) {
         </li>)}
       </ul>
       {blocked&&<p className="image-check-requirements">{t('intake.requirements')}</p>}
+      {!blocked&&check.needs_fix&&<p className="image-check-requirements">{t('intake.masterNeedsFix')}</p>}
       <DialogFooter>
         <Button variant="ghost" onClick={()=>void finish()}>{t('intake.cancel')}</Button>
-        {!blocked&&<Button variant="outline" onClick={()=>void finish([])}>{t('intake.importOriginal')}</Button>}
+        {!blocked&&!check.needs_fix&&<Button variant="outline" onClick={()=>void finish([])}>{t('intake.importOriginal')}</Button>}
         {!blocked&&check.fixes.length>0&&<Button onClick={()=>void finish(check.fixes)}><WandSparklesIcon/>{t('intake.importFixed')}</Button>}
       </DialogFooter>
     </DialogContent>}

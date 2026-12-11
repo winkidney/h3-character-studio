@@ -110,6 +110,7 @@ def hex_color(rgb):
 def failure_notice(report, tool, fallback):
     """Turn a foreground worker report into a Studio notice the user can act on."""
     code, details = report.get("error_code"), report.get("details") or {}
+    worst = 0.0
     values = {"tool": tool}
     if type(report.get("frame")) is int:
         values["frame"] = report["frame"] + 1
@@ -125,7 +126,11 @@ def failure_notice(report, tool, fallback):
                       limit=f'{details.get("max_edge_fit_error", chroma.DEFAULT_MAX_EDGE_FIT_ERROR):g}',
                       # Round up to the next hundredth so the suggested limit clears every reported pixel.
                       suggest=f"{min(chroma.MAX_EDGE_FIT_ERROR, math.floor(worst * 100) / 100 + .01):.2f}")
-    if code in chroma.ERROR_CODES:
+    if code == "edge_recovery_ambiguous" and worst >= chroma.MAX_EDGE_FIT_ERROR:
+        # No limit clears these pixels, so do not suggest raising it.
+        key = "foreground.edgeBeyondMax"
+        values["max"] = f"{chroma.MAX_EDGE_FIT_ERROR:g}"
+    elif code in chroma.ERROR_CODES:
         key = "foreground." + code
     elif code == "worker_crashed":
         key = "foreground.crashed"
@@ -157,9 +162,11 @@ def edge_failure(attempt, options):
 
 def read_png(path):
     path = Path(path)
-    if not path.is_file() or path.stat().st_size > MAX_PNG:
+    if not path.is_file():
+        raise Notice("image.missing", f"Image not found: {path.name}", {"name": path.name})
+    if path.stat().st_size > MAX_PNG:
         raise Notice("image.fileTooLarge", "Choose a PNG smaller than 36 MiB",
-                     {"size": f"{path.stat().st_size / 2**20:.1f}" if path.is_file() else "?", "limit": MAX_PNG // 2**20})
+                     {"size": f"{path.stat().st_size / 2**20:.1f}", "limit": MAX_PNG // 2**20})
     try:
         opened = Image.open(path)
     except (UnidentifiedImageError, OSError) as error:

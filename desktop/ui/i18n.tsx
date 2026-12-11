@@ -8,6 +8,8 @@ export type Values = Record<string, string | number | string[]>;
 export type Translator = (key: MessageKey, values?: Values) => string;
 export type Message = {key: string; values?: Values};
 export type Issue = Message & {detail?: string};
+// A problem with one named field reads "Field: problem".
+export type Problem = Message & {field?: string; label?: MessageKey};
 export type Locale = 'en' | 'zh-CN';
 export type Theme = 'system' | 'light' | 'dark';
 export type Preferences = {locale: Locale; theme: Theme};
@@ -32,6 +34,8 @@ export const useI18n = () => useContext(I18n);
 export const knownMessage = (key: string): key is MessageKey => Object.hasOwn(en, key);
 export const translate = (t: Translator, message: Message) =>
   t(knownMessage(message.key) ? message.key : 'error.operation', message.values);
+export const explain = (t: Translator, problem: Problem) => problem.label
+  ? t('board.fieldIssue', {field: t(problem.label), problem: translate(t, problem)}) : translate(t, problem);
 
 export function templateTitle(t: Translator, template: Template, builtIn: boolean) {
   const key = `template.${template.id}`;
