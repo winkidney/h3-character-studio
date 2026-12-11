@@ -18,7 +18,7 @@ from .. import core, setup
 from ..workflow import COMFY_REVISION, NODE_REVISION
 from .messages import Notice
 
-RELEASE = "v0.2.0-rc.2"
+RELEASE = "v0.3.0"
 RELEASE_ASSETS = f"https://github.com/winkidney/h3-character-studio/releases/download/{RELEASE}/"
 MODEL_ENDPOINT = "https://huggingface.co"
 CHUNK_CAP = 1536 * 1024**2
