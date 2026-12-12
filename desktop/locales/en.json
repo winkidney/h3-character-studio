@@ -879,6 +879,6 @@
   "engine.spark": "Faster sampling (sparse attention)",
   "engine.sparkHelp": "Up to about a third faster on long clips, 10–15% on short ones. Results stay close but no longer match ComfyUI frame for frame.",
   "engine.ramBudget": "Memory limit",
-  "engine.ramAuto": "Automatic",
-  "engine.ramHelp": "Automatic keeps the H3 weights in memory, about 18 GB on large machines. An 8 GB limit needs about 5.5 GB and renders a little slower; results are the same."
+  "engine.ramAuto": "No limit",
+  "engine.ramHelp": "Without a limit tela keeps all H3 weights in memory, about 18 GB on large machines. 16 GB (default) needs about 13 GB at the same speed; 8 GB needs about 5.5 GB and renders about 20% slower. Results are the same."
 }
