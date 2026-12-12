@@ -58,6 +58,14 @@
 
   进程树含 Studio 和 ToonOut；tela 渲染本身约 5.4 GB。ComfyUI 在 12 GB 卡上的原运行为 297 s、247 s、499 s，只剩 8 GB 显存时金毛为 357 s。
 - 默认（内存上限 16 GB、12 GB 卡）走金毛全流程：H3 173 s，全流程 260 s，进程树峰值内存 13.3 GB（不限制时 176 s、18.4 GB）。
+- 整机内存限制：用 `systemd-run --user --scope -p MemoryMax=… -p MemorySwapMax=0` 把 Studio、引擎和 ToonOut 放进同一个 cgroup，页缓存也计入上限，模拟小内存机器。金毛全流程，tela 用内存上限 8 GB：
+
+  | 整机内存 | ComfyUI H3 | tela H3 |
+  | --- | --- | --- |
+  | 12 GB | 306 s（每步 6.97 s） | 210 s，全流程 297 s |
+  | 8 GB | 300 s（每步 6.87 s） | 213 s，全流程 299 s |
+
+  ComfyUI 的进程只占 4.7 GB，但依赖页缓存读权重；页缓存受限后每步从 5.21 s 慢到约 6.9 s。两种引擎在 8 GB 整机内存下都能完成，tela 仍快约 1.4 倍。
 - 结论：显存需求显著降低，8 GB 显卡上 tela 更快。主机内存默认比 ComfyUI 高；内存上限 8 GB 时 tela 渲染约 5.4 GB，与 ComfyUI 进程的 4.8 GB 相当，速度比不限定慢约 20%，仍快于 ComfyUI。
 
 ## 效果
