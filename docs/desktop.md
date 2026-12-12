@@ -63,7 +63,16 @@ Windows x64 下载 NSIS 的 `.exe`。Linux x64 下载 AppImage，赋予执行权
 - **联网补齐缺项**。页面显示预估大小。按固定 SHA-256 校验运行包和缺少的权重，可取消，之后可续传。NVIDIA 驱动由系统提供，不需要 CUDA Toolkit。
 - **高级设置**默认折叠，里面可以选本地运行环境、导入旧式运行包清单、选择模型文件夹和配置镜像。首次使用的模型目录为 `~/Models/shared`，文件结构为 `diffusion_models/`、`text_encoders/`、`vae/` 和 `toonout/toonout.pth`。四份权重约 51.8 GB。直接引用已有权重时仅检查预期文件是否存在，导入与下载仍校验内容。
 
-制作离线包：在有完整权重和运行包的机器上执行 `python desktop/package.py offline-bundle --runtime-manifest <运行包清单> --models-root <模型目录> --output <空目录>`。同一磁盘上用硬链接，不重复占用空间，并会生成 `SHA256SUMS.txt`。离线包超过 GitHub Release 的单文件上限，用网盘或移动硬盘分发。
+### H3 引擎
+
+**设置 → H3 生成 → H3 引擎** 可选 ComfyUI（默认）或 tela（实验）。两者使用同一套权重、提示词、种子和采样日程；抠图、像素加工和导出不变，ToonOut 仍由 H3 运行包执行，所以 tela 也需要运行包。
+
+- tela 是 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的原生 CUDA 引擎，版本和压缩包 SHA-256 固定在 `src/h3_character_studio/data/tela.lock.json`。选中后在同一页 **下载 tela**，或导入带 tela 的离线包；解压到 Studio 数据目录的 `engines/tela-<版本>/`。开发时可用环境变量 `H3_TELA_ENGINE=<解压目录>` 指向已有构建。
+- tela 每次在独立子进程里渲染，结束即释放显存，再交给 ToonOut。**显存上限** 默认自动，也可限定 6–24 GB；限定越低，常驻显存的 DiT 块越少，速度越慢。
+- 映射：首尾帧模式等同 `MiniMaxH3ImageToVideo` 的首尾帧；全局设计图模式把当前视图和设计图只送进提示词编码器（与不接 VAE 的 `MiniMaxH3ReferenceToVideo` 一致），再用首尾帧锚定；姿势引导是对应帧的关键帧。噪声生成器与 ComfyUI 不同，同一种子不会得到逐像素相同的结果。
+- tela 只支持 simple 调度器、denoise 为 1 和部分采样器；其他设置在动作卡上标为不可生成。已开始的任务始终用接下它的引擎完成。任务目录保留 `tela-request.json`、`tela.log` 和等价的 `workflow.api.json`，**在 ComfyUI 中打开** 仍可用。
+
+制作离线包：在有完整权重和运行包的机器上执行 `python desktop/package.py offline-bundle --runtime-manifest <运行包清单> --models-root <模型目录> --output <空目录>`，加 `--tela-archive <tela 压缩包>` 可同时带上 tela（须与锁定的版本一致）。三项可任意组合。同一磁盘上用硬链接，不重复占用空间，并会生成 `SHA256SUMS.txt`。离线包超过 GitHub Release 的单文件上限，用网盘或移动硬盘分发。
 - 任务和失败记录保存在工程。暂停派发不终止当前任务。已知原生任务可查询，未确认的提交不会自动再跑。取消或失败的任务可点 **按原设置重试**，用提交时冻结的参数重跑，结果是新版本；要用新配方，请在卡片上重新生成或加工。CUDA 内存不足时减少 H3 画布、帧数或步数，并在 GPU 空闲时重试。
 
 ## 关闭 Studio

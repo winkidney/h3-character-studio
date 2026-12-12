@@ -96,13 +96,18 @@ export type State = {project: Project | null; recent: string[]; presets: Preset[
   sources: {models:string|null; runtime:string|null; default_models:string; default_runtime:string};
   export_progress?: SetupProgress|null;
   matting?: MattingStatus;
-  h3: H3Readiness | null; setup_progress: SetupProgress | null; native_active:boolean; legacy_shutdown_failed?:boolean};
+  h3: H3Readiness | null; setup_progress: SetupProgress | null; native_active:boolean; legacy_shutdown_failed?:boolean;
+  engine?:EngineState};
+export type Engine = 'comfyui'|'tela';
+export type EngineState = {engine:Engine; vram_budget:string; vram_budgets:string[]; tela_samplers:string[];
+  tela_schedulers:string[]; tela:{ready:boolean; version:string; archive:string; size:number; path:string; development:boolean}};
 export type SetupProgress = Message & {bytes_done?:number; bytes_total?:number; rate?:number; step?:number; steps?:number; cancellable?:boolean};
 export type SetupNotice = {error:boolean; issue:Issue; warning?:Issue};
 export type BundleReport = {path:string; name:string; release?:string; target_root:string; free_bytes:number|null;
   copy_bytes:number; copy_required_bytes:number; can_reference:boolean; reference_active:boolean; ready:boolean;
   runtime:{included:boolean; installed?:boolean; skipped?:boolean; size?:number; issue?:Issue|null};
-  models:{id:string; size:number; included:boolean; present:boolean; issue?:Issue|null}[]};
+  models:{id:string; size:number; included:boolean; present:boolean; issue?:Issue|null}[];
+  tela?:{included:boolean; installed?:boolean; skipped?:boolean; size?:number; issue?:Issue|null}};
 export type Invoke = (method: string, params?: Record<string,unknown>) => Promise<unknown>;
 type Reply<T> = {ok:true; result:T} | {ok:false; issue:Issue};
 

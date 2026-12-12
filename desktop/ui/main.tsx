@@ -103,7 +103,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
 
   const run:Invoke=async(method,params={})=>{
     const silent=method==='project.position';
-    const setupControl=['models.select','runtime.select','runtime.auto','h3.check'].includes(method);
+    const setupControl=['models.select','runtime.select','runtime.auto','h3.check','engine.select'].includes(method);
     const failed=(issue:Issue)=>{
       if(issue.key==='exit.wait')return;
       if(setupControl)setNotice({error:true,issue,scope:'setup'});
@@ -135,7 +135,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   // Setup can run for hours. It must not hold the command lock, or state polling (progress) and Cancel stop working.
   const background:Invoke=async(method,params={})=>{
     if(closing)return;
-    const preparesH3=method==='bundle.install'||method==='h3.prepare'||method==='pack.install';
+    const preparesH3=method==='bundle.install'||method==='h3.prepare'||method==='pack.install'||method==='tela.install';
     const pendingKind=preparesH3?'setup':method==='matting.update'?'matting':undefined;
     if(pendingKind&&activeBackground.current[pendingKind])return;
     const markPending=(active:boolean)=>{

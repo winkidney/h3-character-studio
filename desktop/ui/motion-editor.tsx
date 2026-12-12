@@ -16,6 +16,7 @@ import {actionIssue, actionIssues, selectedDirections} from './canvas-model';
 import {PromptDialog} from './prompt-editor';
 import {useImageImport} from './image-check';
 import {h3StatusMessage} from './settings';
+import {telaIssue} from './engine-settings';
 import {asset, directions, type ActionNode, type Direction, type DirectionOverride, type Invoke, type MotionCommon,
   type MotionSubmission, type Project, type PromptLayer, type State} from './types';
 
@@ -38,7 +39,7 @@ export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project
   const focused=direction&&chosen.includes(direction)?direction:chosen.find(d=>project.masters[d])??chosen[0]??'S';
   const batch=batchChoice??chosen.every(d=>!!project.masters[d]);
   const launchDirections=directional&&batch?chosen:[focused];
-  const issue=actionIssue(node,project,state.h3_options,global,launchDirections);
+  const issue=actionIssue(node,project,state.h3_options,global,launchDirections)??telaIssue(common,state.engine);
   const setupIssue=state.h3&&'issue' in state.h3?state.h3.issue:undefined;
   const launch=(process:boolean)=>onQueue({id:node.id,directions:launchDirections,process});
   // Each block names its cause and the one place that fixes it.

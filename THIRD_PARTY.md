@@ -10,6 +10,7 @@ Studio Han 是 [Noto Sans CJK SC](https://github.com/notofonts/noto-cjk) 2.004 �
 
 - ComfyUI 固定提交 `a8686f2b33fc540f137df50c0f0719953830a5e7`，独立下载至运行环境，保留上游 [LICENSE](https://github.com/Comfy-Org/ComfyUI/blob/a8686f2b33fc540f137df50c0f0719953830a5e7/LICENSE)。
 - BiRefNet Comfy 节点固定提交 `5443a2aa16cfbd98bb2f7dcc8bdcb70439e08529`，安装时保留[上游仓库](https://github.com/lldacing/ComfyUI_BiRefNet_ll)的许可文件。
+- tela 固定于 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的发布版本，压缩包大小与 SHA-256 记录在 `src/h3_character_studio/data/tela.lock.json`，采用 [BUSL-1.1](https://github.com/sfumato-ai/tela/blob/main/LICENSE)（附带 LGPL-2.1 的 FFmpeg 库）。Studio 不内置 tela，选用该引擎时单独下载或随离线包导入；使用条件读取上游许可。
 - H3 三份权重固定于 `Comfy-Org/MiniMax-H3`，使用 [MiniMax H3 社区许可](https://huggingface.co/Comfy-Org/MiniMax-H3)。本项目的 MIT 许可不覆盖这些权重；具体使用和再分发条件读取上游协议。
 - ToonOut 固定于 `joelseytre/toonout`，模型页标注 [MIT](https://huggingface.co/joelseytre/toonout)。文件路径、版本、大小与 SHA-256 随包保存。
 - 几何向量、光流传播与法线编码函数来自用户本地 hd-2d-godot 角色制作工具。游戏场景、原角色图片和 SpriteLamp 移植 shader 未打包。新工具使用外部形体 YAML，未复制银饰少女专用的坐标和衣色分类。

@@ -207,7 +207,8 @@ function BundleReview({report,mode,setMode,busy,state,onReview,onChoose,onImport
   const targetChanged=!reference&&hasModels&&state.models.root!==report.target_root;
   const spaceShort=!reference&&!space;
   const configBusy=reference&&!state.models.selectable;
-  const problem=!report.ready?runtime.issue??report.models.find(row=>row.issue)?.issue??{key:'bundle.invalid'}:
+  const tela=report.tela;
+  const problem=!report.ready?runtime.issue??tela?.issue??report.models.find(row=>row.issue)?.issue??{key:'bundle.invalid'}:
     targetChanged?{key:'bundle.targetChanged'}:spaceShort?{key:'setup.noSpace'}:
       configBusy?{key:'h3Setup.configurationBusy'}:null;
   const needsReview=!report.ready||targetChanged||spaceShort;
@@ -216,7 +217,9 @@ function BundleReview({report,mode,setMode,busy,state,onReview,onChoose,onImport
   const importWeights=report.models.filter(row=>covered(row)&&(reference||!row.present)).length;
   const remainingWeights=report.models.filter(row=>!covered(row)&&(reference||!row.present)).length;
   const weights=(count:number)=>t('bundle.weightCount',{count,total:report.models.length});
-  const incoming=[importRuntime&&t('setup.runtimeStep'),importWeights>0&&weights(importWeights)].filter(Boolean);
+  const importTela=!!tela?.included&&!tela.installed&&!tela.skipped&&!tela.issue;
+  const incoming=[importRuntime&&t('setup.runtimeStep'),importTela&&t('engine.telaStep'),
+    importWeights>0&&weights(importWeights)].filter(Boolean);
   const remaining=[!state.pack.ready&&!importRuntime&&t('setup.runtimeStep'),remainingWeights>0&&weights(remainingWeights)].filter(Boolean);
   const runtimeText=!runtime.included?t('bundle.notIncluded'):runtime.installed?t('bundle.alreadyInstalled')
     :runtime.skipped?t('bundle.runtimeSkipped'):runtime.issue?translate(t,runtime.issue):formatBytes(runtime.size??0);
@@ -248,6 +251,9 @@ function BundleReview({report,mode,setMode,busy,state,onReview,onChoose,onImport
       <summary>{t('bundle.contents')}</summary>
       <ul>
         <li><span>{t('setup.runtimeStep')}</span><b data-issue={!!runtime.issue}>{runtimeText}</b></li>
+        {tela?.included&&<li><span>{t('engine.telaStep')}</span><b data-issue={!!tela.issue}>
+          {tela.issue?translate(t,tela.issue):tela.installed?t('bundle.alreadyInstalled'):
+            tela.skipped?t('bundle.runtimeSkipped'):formatBytes(tela.size??0)}</b></li>}
         {report.models.map(row=><li key={row.id}><span>{row.id}</span><b data-issue={!!row.issue}>
           {row.issue?translate(t,row.issue):row.present?t('bundle.alreadyPresent'):
             row.included?formatBytes(row.size):t('bundle.notIncluded')}</b></li>)}
