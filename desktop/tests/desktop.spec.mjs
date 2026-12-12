@@ -1099,7 +1099,7 @@ test('H3 setup shows the selected model directory and links a configured Walk to
   }
 });
 
-test('H3 engine choice offers tela with its own install and VRAM limit, and switches back',async()=>{
+test('H3 engine choice offers tela with its own install and VRAM limit, and switches back',async({},testInfo)=>{
   const root=await mkdtemp(path.join(tmpdir(),'h3-engine-'));
   const profile=path.join(root,'studio');
   let app;
@@ -1110,6 +1110,8 @@ test('H3 engine choice offers tela with its own install and VRAM limit, and swit
     await page.getByRole('button',{name:/^H3 · /}).click();
     const settings=page.getByRole('dialog',{name:'Settings'});
     const engines=settings.getByRole('radiogroup',{name:'H3 engine'});
+    await expect(engines).toBeHidden();
+    await settings.getByText('H3 engine',{exact:true}).click();
     await expect(engines.getByRole('radio',{name:/ComfyUI/})).toBeChecked();
     await expect(settings.getByLabel('VRAM limit',{exact:true})).toHaveCount(0);
     await engines.getByRole('radio',{name:/tela/}).click();
@@ -1120,6 +1122,7 @@ test('H3 engine choice offers tela with its own install and VRAM limit, and swit
     await expect.poll(async()=>(await state(page)).engine.vram_budget).toBe('8gb');
     await settings.getByRole('checkbox',{name:/Faster sampling/}).click();
     await expect.poll(async()=>(await state(page)).engine.spark).toBe(true);
+    await settings.screenshot({path:testInfo.outputPath('h3-engine-tela.png'),animations:'disabled'});
     await engines.getByRole('radio',{name:/ComfyUI/}).click();
     await expect.poll(async()=>(await state(page)).engine.engine).toBe('comfyui');
     await expect(settings.getByLabel('VRAM limit',{exact:true})).toHaveCount(0);
