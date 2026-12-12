@@ -173,8 +173,8 @@ def make_bundle(args):
     out = args.output
     if out.exists() and any(out.iterdir()):
         raise SystemExit("Choose an empty output folder for the offline bundle")
-    if not args.runtime_manifest and not args.models_root:
-        raise SystemExit("Give --runtime-manifest, --models-root or both")
+    if not args.runtime_manifest and not args.models_root and not args.tela_archive:
+        raise SystemExit("Give --runtime-manifest, --models-root, --tela-archive or a combination")
     out.mkdir(parents=True, exist_ok=True)
     platform = OS + "-x64-cu130"
     info = dict(schema="h3-offline-bundle", schema_version=1, release=VERSION, platform=platform, runtime=None, models=[])
@@ -208,6 +208,17 @@ def make_bundle(args):
             place(source, out / relative)
             info["models"].append(dict(id=row["id"], path=relative, size=row["size"], sha256=row["sha256"]))
             sums[relative] = row["sha256"]
+    if args.tela_archive:
+        # Only the archive this build pins; Studio unpacks it on import (see src/.../data/tela.lock.json).
+        lock = json.loads((REPO / "src/h3_character_studio/data/tela.lock.json").read_text(encoding="utf-8"))
+        asset = lock["assets"][platform.rsplit("-", 1)[0]]
+        if (args.tela_archive.name != asset["name"] or args.tela_archive.stat().st_size != asset["size"]
+                or sha256(args.tela_archive) != asset["sha256"]):
+            raise SystemExit(f"tela archive does not match the pinned {lock['version']} {asset['name']}")
+        place(args.tela_archive, out / asset["name"])
+        info["tela"] = {"archive": asset["name"], "size": asset["size"], "sha256": asset["sha256"],
+                        "version": lock["version"]}
+        sums[asset["name"]] = asset["sha256"]
     if args.matting_tool:
         sums.update(copy_matting_tool(args.matting_tool, out / "matting"))
     name = f"h3-offline-{VERSION}-{platform}.json"
@@ -231,6 +242,8 @@ def main():
     parser.add_argument("--birefnet", type=Path)
     parser.add_argument("--site-cache", type=Path)
     parser.add_argument("--runtime-manifest", type=lambda p: Path(p).resolve(strict=True))
+    parser.add_argument("--tela-archive", type=lambda p: Path(p).resolve(strict=True),
+                        help="The pinned tela release archive; the bundle then also serves the tela engine")
     parser.add_argument("--matting-tool", type=lambda p: Path(p).resolve(strict=True),
                         help="Folder from chroma-key-workbench-web `pnpm build:studio` (output/studio)")
     args = parser.parse_args()
