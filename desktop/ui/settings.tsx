@@ -9,6 +9,7 @@ import {RadioGroup, RadioGroupItem} from '@/components/ui/radio-group';
 import {translate, useI18n, type Issue, type Locale, type Message, type Preferences, type Theme} from './i18n';
 import type {H3Readiness, Invoke, SetupNotice, State} from './types';
 import {h3DisplayPhase, SetupGuide} from './setup-guide';
+import {EngineSection} from './engine-settings';
 
 const themes: Theme[] = ['system','light','dark'];
 const languages: {value: Locale; name: string}[] = [{value:'en',name:'English'},{value:'zh-CN',name:'简体中文'}];
@@ -73,6 +74,8 @@ export function Settings({trigger,preferences,setPreferences,state,run,backgroun
           {state&&<MattingSection state={state} background={background} pending={mattingPending} issue={mattingIssue}/>}
         </Tabs.Content>
         <Tabs.Content className="settings-body" value="h3">
+          {state&&<EngineSection state={state} run={run} background={background}
+            busy={h3DisplayPhase(state,setupPending)==='preparing'}/>}
           {state?<SetupGuide state={state} run={run} background={background} notice={setupNotice} pending={setupPending}/>:
             <p role="status">{t('h3Setup.checking')}</p>}
         </Tabs.Content>

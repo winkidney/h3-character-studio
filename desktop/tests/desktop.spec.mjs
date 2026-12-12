@@ -1099,6 +1099,34 @@ test('H3 setup shows the selected model directory and links a configured Walk to
   }
 });
 
+test('H3 engine choice offers tela with its own install and VRAM limit, and switches back',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-engine-'));
+  const profile=path.join(root,'studio');
+  let app;
+  try {
+    await preset(profile);
+    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:'',H3_TELA_ENGINE:''});
+    const page=await app.firstWindow();
+    await page.getByRole('button',{name:/^H3 · /}).click();
+    const settings=page.getByRole('dialog',{name:'Settings'});
+    const engines=settings.getByRole('radiogroup',{name:'H3 engine'});
+    await expect(engines.getByRole('radio',{name:/ComfyUI/})).toBeChecked();
+    await expect(settings.getByLabel('VRAM limit',{exact:true})).toHaveCount(0);
+    await engines.getByRole('radio',{name:/tela/}).click();
+    await expect(engines.getByRole('radio',{name:/tela/})).toBeChecked();
+    await expect(settings.getByText(/tela v[0-9.]+ is not installed yet\./)).toBeVisible();
+    await expect(settings.getByRole('button',{name:/^Download tela · [0-9]+ MB$/})).toBeVisible();
+    await settings.getByLabel('VRAM limit',{exact:true}).selectOption('8gb');
+    await expect.poll(async()=>(await state(page)).engine.vram_budget).toBe('8gb');
+    await engines.getByRole('radio',{name:/ComfyUI/}).click();
+    await expect.poll(async()=>(await state(page)).engine.engine).toBe('comfyui');
+    await expect(settings.getByLabel('VRAM limit',{exact:true})).toHaveCount(0);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
 test('source settings can choose a runtime and return to automatic discovery without restarting', async () => {
   test.skip(!!process.env.H3_TEST_EXECUTABLE,'Release builds only use their pinned runtime pack');
   const root=await mkdtemp(path.join(tmpdir(),'h3-dev-location-'));
