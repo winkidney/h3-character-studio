@@ -1118,6 +1118,14 @@ test('H3 engine choice offers tela with its own install and VRAM limit, and swit
     await expect(engines.getByRole('radio',{name:/tela/})).toBeChecked();
     await expect(settings.getByText(/tela v[0-9.]+ is not installed yet\./)).toBeVisible();
     await expect(settings.getByRole('button',{name:/^Download tela · [0-9]+ MB$/})).toBeVisible();
+    await expect(settings.getByRole('checkbox',{name:/Faster sampling/})).not.toBeChecked();
+    // Both limits start automatic and stay folded under the advanced disclosure.
+    await expect(settings.getByLabel('VRAM limit',{exact:true})).toBeHidden();
+    await settings.getByText('Memory and VRAM limits',{exact:true}).click();
+    await expect(settings.getByLabel('VRAM limit',{exact:true})).toHaveValue('auto');
+    await expect(settings.getByLabel('Memory limit',{exact:true})).toHaveValue('auto');
+    await settings.getByLabel('VRAM limit',{exact:true}).selectOption('3gb');
+    await expect.poll(async()=>(await state(page)).engine.vram_budget).toBe('3gb');
     await settings.getByLabel('VRAM limit',{exact:true}).selectOption('8gb');
     await expect.poll(async()=>(await state(page)).engine.vram_budget).toBe('8gb');
     await settings.getByLabel('Memory limit',{exact:true}).selectOption('16gb');

@@ -1126,7 +1126,9 @@ class Studio:
     def foreground_stage(self, attempt, python, conf, module, stage, title, target, outputs, total, cancelled, progress):
         with (attempt / f"{stage}.log").open("xb") as log:
             proc = subprocess.Popen([str(python), "-m", f"h3_character_studio.studio.{module}", str(conf)],
-                cwd=attempt, env=runtime.env_for(self.home, self.runtime.source), stdin=subprocess.DEVNULL,
+                # Expandable segments hand back fragmented blocks, which lets ToonOut fit beside a desktop on 6 GB cards.
+                cwd=attempt, env=dict(runtime.env_for(self.home, self.runtime.source),
+                                      PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"), stdin=subprocess.DEVNULL,
                 stdout=log, stderr=subprocess.STDOUT, creationflags=runtime.FLAGS)
             end = time.monotonic() + 60 * 60
             try:

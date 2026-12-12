@@ -410,7 +410,7 @@ class RuntimePack:
 
 
 ENGINES = ("comfyui", "tela")
-VRAM_BUDGETS = ("auto", "6gb", "8gb", "10gb", "12gb", "16gb", "24gb")
+VRAM_BUDGETS = ("auto", "3gb", "4gb", "6gb", "8gb", "10gb", "12gb", "16gb", "24gb")
 # tela keeps DiT weights in host memory sized from physical RAM; a lower limit streams the rest from disk.
 RAM_BUDGETS = {"auto": None, "16gb": 16384, "8gb": 8192}
 
@@ -426,8 +426,8 @@ class EngineChoice:
         engine = stored.get("engine") if stored.get("engine") in ENGINES else "comfyui"
         budget = stored.get("vram_budget") if stored.get("vram_budget") in VRAM_BUDGETS else "auto"
         # Sparse attention is faster but no longer follows ComfyUI's dense attention, so it is opt-in.
-        # 8 GB keeps tela near ComfyUI's host memory with identical output; more memory only buys speed.
-        ram = stored.get("ram_budget") if stored.get("ram_budget") in RAM_BUDGETS else "8gb"
+        # Limits default to auto, the fastest choice; tela sizes itself from this machine's RAM and free VRAM.
+        ram = stored.get("ram_budget") if stored.get("ram_budget") in RAM_BUDGETS else "auto"
         return {"engine": engine, "vram_budget": budget, "ram_budget": ram, "spark": stored.get("spark") is True}
 
     def set(self, engine=None, vram_budget=None, spark=None, ram_budget=None):
