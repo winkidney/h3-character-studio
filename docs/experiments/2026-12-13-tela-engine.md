@@ -55,6 +55,10 @@
 - 768² 局部放大后，毛发、项圈和描边的细节水平相当。
 - spark 输出与非 spark 接近，三段动作一致，个别帧的尾巴姿态、发丝和表情时机不同；默认关闭，在设置中作为加速选项。
 
+## 姿势引导
+
+金毛任务加一张姿势引导：ComfyUI 原片第 11 帧（坐姿抬起前爪）放在第 40 帧。两种引擎都在第 40 帧做出抬爪坐姿，之后提前起身；第 40 帧与引导图的平均差 ComfyUI 4.3、tela 4.45，无引导时为 18.9 和 23.8。H3 耗时 ComfyUI 254 s、tela 205 s。
+
 ## Studio 全流程
 
 同一个金毛任务分别用两种引擎跑完整个 Studio 队列（生成、ToonOut、像素加工），见 `~/h3-tela-lab/scripts/studio_e2e.py`：
@@ -62,8 +66,12 @@
 - tela：引擎就绪 0.5 s（加载探测），H3 176 s，像素加工 90 s，128/256 px 精灵帧完整、透明边缘干净。来源记录引擎和版本，任务目录保留 `tela-request.json` 与等价的 `workflow.api.json`。
 - ComfyUI：服务启动 10.5 s，H3 236 s；像素加工在边缘检查处要求人工确认（`Ambiguous edge requires review`），这是该次原片的结果，与引擎接入无关。
 
+## 离线包
+
+- 只含 tela 的离线包与「运行包 + tela」离线包都用 `desktop/package.py offline-bundle --tela-archive` 制作，审阅时分别列出运行包和 tela。
+- 「运行包（v0.3.0 发布件）+ tela」包导入空的 Studio 数据目录用时 32 s，随后以发布版方式（固定运行包清单 SHA-256、不用源码运行环境）启动，选 tela 跑完金毛全流程：H3 169 s，像素加工完成。
+
 ## 未验证
 
 - Windows 版 tela（`bin/tela.dll`）只按压缩包目录核对了加载路径，未在 Windows 真机运行。
 - 没有实体 8 GB 显卡，8 GB 结论来自占用显存后的 12 GB 卡；16 GB 内存同样是模拟。
-- 姿势引导（pins）映射只有单元测试，未与 ComfyUI 的 `MiniMaxH3AddGuide` 出图对比。
