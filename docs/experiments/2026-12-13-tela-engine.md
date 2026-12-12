@@ -47,7 +47,7 @@
 - 8 GB 显存下 tela 的 H3 约快 2 倍，ComfyUI 比 12 GB 时慢 51%。tela 自身显存约 4.7 GB，ToonOut 也能完成。
 - tela 内存几乎都是匿名内存（RssAnon 18.0 GB，文件映射 0.3 GB）：它把 DiT 权重放进自己的主机堆。ComfyUI 通过可回收的页缓存读权重，进程只占 4.8 GB。
 - tela 按物理内存选择策略。用 `H3_HOST_RAM_MB=16384` 模拟 16 GB 内存的机器（同时只剩 8 GB 显存）：匿名内存降到 7.3 GB，耗时 223 s，仍比 ComfyUI 的 357 s 快；输出与 12 GB 卡、30 GB 内存时逐像素相同。
-- 在 12 GB 卡上限定主机内存（tela 的 `H3_HOST_RAM_MB`）：16 GB 时匿名内存 13.0 GB、166 s；12 GB 时 7.6 GB、205 s；8 GB 时 5.4 GB、207 s；6 GB 时 5.3 GB、207 s（ComfyUI 236 s）。输出都与不限定时逐像素相同。约 5.3 GB 是下限，所以设置只提供 16 GB 和 8 GB 两档，另有不限制；16 GB 不降速，作为默认。
+- 在 12 GB 卡上限定主机内存（tela 的 `H3_HOST_RAM_MB`）：16 GB 时匿名内存 13.0 GB、166 s；12 GB 时 7.6 GB、205 s；8 GB 时 5.4 GB、207 s；6 GB 时 5.3 GB、207 s（ComfyUI 236 s）。输出都与不限定时逐像素相同。约 5.3 GB 是下限，所以设置只提供 16 GB 和 8 GB 两档，另有不限制。默认 8 GB：输出不变，内存与 ComfyUI 相当，所有实测场景仍快于 ComfyUI；16 GB 再快约 20%。
 - 三段都按「只剩 8 GB 显存 + 内存上限 8 GB」走完整 Studio 队列，生成与像素加工均完成：
 
   | 片段 | H3 | 全流程 | 进程树峰值内存 |
@@ -57,7 +57,7 @@
   | 大肥鱼 107 帧 | 358 s（每步 8.56 s） | 414 s | 7.7 GB |
 
   进程树含 Studio 和 ToonOut；tela 渲染本身约 5.4 GB。ComfyUI 在 12 GB 卡上的原运行为 297 s、247 s、499 s，只剩 8 GB 显存时金毛为 357 s。
-- 默认（内存上限 16 GB、12 GB 卡）走金毛全流程：H3 173 s，全流程 260 s，进程树峰值内存 13.3 GB（不限制时 176 s、18.4 GB）。
+- 12 GB 卡上走金毛全流程：默认（内存上限 8 GB）H3 212 s、全流程 299 s、进程树峰值内存 5.7 GB；16 GB 时 173 s、13.3 GB；不限制时 176 s、18.4 GB。ComfyUI 为 236 s、4.8 GB。
 - 整机内存限制：用 `systemd-run --user --scope -p MemoryMax=… -p MemorySwapMax=0` 把 Studio、引擎和 ToonOut 放进同一个 cgroup，页缓存也计入上限，模拟小内存机器。金毛全流程，tela 用内存上限 8 GB：
 
   | 整机内存 | ComfyUI H3 | tela H3 |

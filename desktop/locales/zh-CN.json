@@ -880,5 +880,5 @@
   "engine.sparkHelp": "长片段最多约快三分之一，短片段约快 10–15%。效果接近，但不再与 ComfyUI 逐帧一致。",
   "engine.ramBudget": "内存上限",
   "engine.ramAuto": "不限制",
-  "engine.ramHelp": "不限制时 tela 把 H3 权重全部留在内存里，大内存机器上约占 18 GB。16 GB（默认）约占 13 GB，速度不变；8 GB 约占 5.5 GB，慢约 20%。结果都相同。"
+  "engine.ramHelp": "8 GB（默认）时 tela 约占 5.5 GB 内存。16 GB 约占 13 GB，快约 20%；不限制时大内存机器上约占 18 GB。结果都相同。"
 }

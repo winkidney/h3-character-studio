@@ -426,8 +426,8 @@ class EngineChoice:
         engine = stored.get("engine") if stored.get("engine") in ENGINES else "comfyui"
         budget = stored.get("vram_budget") if stored.get("vram_budget") in VRAM_BUDGETS else "auto"
         # Sparse attention is faster but no longer follows ComfyUI's dense attention, so it is opt-in.
-        # 16 GB renders as fast as unlimited on the reference machine and keeps about 5 GB less memory.
-        ram = stored.get("ram_budget") if stored.get("ram_budget") in RAM_BUDGETS else "16gb"
+        # 8 GB keeps tela near ComfyUI's host memory with identical output; more memory only buys speed.
+        ram = stored.get("ram_budget") if stored.get("ram_budget") in RAM_BUDGETS else "8gb"
         return {"engine": engine, "vram_budget": budget, "ram_budget": ram, "spark": stored.get("spark") is True}
 
     def set(self, engine=None, vram_budget=None, spark=None, ram_budget=None):
