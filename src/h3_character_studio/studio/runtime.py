@@ -15,6 +15,7 @@ from urllib.parse import quote
 import yaml
 
 from .. import core, generation, prompts, setup, workflow
+from . import install
 from .install import read_json
 from .messages import Notice, Progress
 from .pixels import read_png, relative, ingest
@@ -586,7 +587,8 @@ def tela_request(attempt, spec, frozen, pack, choice, models):
                         pins=pins, vram_budget=None if budget == "auto" else budget, spark=choice.get("spark", False))
     return dict(engine_root=str(pack.location()), engine_version=pack.version, options=rows, prompt=frozen["prompt"],
                 seed=int(spec["seed"]), width=width, height=height, frames=settings["frames"], fps=settings["fps"],
-                sheets=sheets, target=str(attempt / "tela"))
+                sheets=sheets, target=str(attempt / "tela"),
+                host_ram_mb=install.RAM_BUDGETS.get(choice.get("ram_budget", "auto")))
 
 
 def h3_tela(pack, choice, models, root, attempt, spec, *, cancelled, progress, closing=lambda: False):
@@ -623,6 +625,9 @@ def h3_tela(pack, choice, models, root, attempt, spec, *, cancelled, progress, c
     log = attempt / "tela.log"
     arguments = [sys.executable, "-m", "h3_character_studio.studio.tela_worker", str(attempt / "tela-request.json")]
     env = dict(os.environ, PYTHONUTF8="1", PYTHONPATH=str(Path(__file__).resolve().parents[2]))
+    if request.get("host_ram_mb"):
+        # tela sizes its host weight heap from this; the rest streams from the checkpoint file.
+        env["H3_HOST_RAM_MB"] = str(request["host_ram_mb"])
     steps = spec["settings"]["steps"]
     error = None
     with log.open("ab") as stderr:

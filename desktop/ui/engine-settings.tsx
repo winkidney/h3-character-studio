@@ -56,6 +56,14 @@ export function EngineSection({state,run,background,busy}:{state:State;run:Invok
             {value==='auto'?t('engine.vramAuto'):value.replace('gb',' GB')}</option>)}
         </NativeSelect>
       </div>
+      <div className="preference-row"><Label htmlFor="engine-ram">{t('engine.ramBudget')}</Label>
+        <NativeSelect id="engine-ram" size="sm" value={engine.ram_budget} disabled={locked}
+          onChange={event=>void run('engine.select',{ram_budget:event.target.value})}>
+          {engine.ram_budgets.map(value=><option key={value} value={value}>
+            {value==='auto'?t('engine.ramAuto'):value.replace('gb',' GB')}</option>)}
+        </NativeSelect>
+      </div>
+      <small>{t('engine.ramHelp')}</small>
       <Label htmlFor="engine-spark" className="engine-spark">
         <Checkbox id="engine-spark" checked={engine.spark} disabled={locked}
           onCheckedChange={value=>void run('engine.select',{spark:value===true})}/>
