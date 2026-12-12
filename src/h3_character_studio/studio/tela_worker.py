@@ -36,7 +36,14 @@ def render(request_path):
             last[0] = now
             emit(**event, elapsed=round(now - started, 2))
 
-    engine = tela.Engine(request["engine_root"], request["options"], progress=progress)
+    options = list(request["options"])
+    if not any(row.startswith("vram-budget=") for row in options):
+        free = tela.free_vram_mib(request["engine_root"])
+        budget = tela.auto_vram_budget(free)
+        emit(stage="vram", free_mib=free, budget=budget or "auto")
+        if budget:
+            options.append(f"vram-budget={budget}")
+    engine = tela.Engine(request["engine_root"], options, progress=progress)
     try:
         loaded = time.monotonic()
         frames, timing = engine.render(request["prompt"], int(request["seed"]), request["width"], request["height"],

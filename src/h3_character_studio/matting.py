@@ -55,10 +55,36 @@ def predictor(model_name, resolution, device, dtype, *, models, node_source=None
     model.to(device=device, dtype=td).eval()
     transform = transforms.Compose([transforms.Resize((resolution, resolution)), transforms.ToTensor(),
                                     transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])])
+    low = [False]
+
+    def forward(value):
+        if not low[0]:
+            return model(value)[-1]
+        # Small GPUs: the 750 MiB backbone and the decoder take turns on the device. Same kernels, same masks.
+        model.bb.to(device)
+        (x1, x2, x3, x4), _ = model.forward_enc(value)
+        if model.config.squeeze_block:
+            x4 = model.squeeze_module(x4)
+        model.bb.to('cpu')
+        torch.cuda.empty_cache()
+        return model.decoder([value, x1, x2, x3, x4])[-1]
+
     def predict(images):
         with torch.inference_mode():
             value = torch.stack([transform(im.convert('RGB')) for im in images]).to(device=device, dtype=td)
-            masks = model(value)[-1].sigmoid().float()
+            out = None
+            try:
+                out = forward(value)
+            except torch.OutOfMemoryError:
+                if low[0] or device != 'cuda':
+                    raise
+                low[0] = True
+            if out is None:  # retried outside the handler so the failed attempt's tensors are freed first
+                print('ToonOut: not enough VRAM for the whole model, running backbone and decoder in turn', flush=True)
+                model.bb.to('cpu')
+                torch.cuda.empty_cache()
+                out = forward(value)
+            masks = out.sigmoid().float()
             masks = torch.nn.functional.interpolate(masks, size=images[0].size[::-1], mode='bilinear', align_corners=False)
             return masks[:, 0].cpu().numpy().clip(0, 1)
     return predict

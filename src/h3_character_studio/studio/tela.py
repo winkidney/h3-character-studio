@@ -123,6 +123,29 @@ def load(root):
     return lib
 
 
+def free_vram_mib(root):
+    """Free memory on the first GPU, read through the CUDA runtime that ships beside libtela."""
+    folder = library_path(root).parent
+    cudart = ctypes.CDLL(str(folder / ("cudart64_12.dll" if os.name == "nt" else "libcudart.so.12")))
+    free, total = ctypes.c_size_t(), ctypes.c_size_t()
+    if cudart.cudaMemGetInfo(ctypes.byref(free), ctypes.byref(total)) != 0:
+        return None
+    return free.value // 2**20
+
+
+# tela's own automatic budget needs 4096 MiB free before it starts (engine preflight) and is the fastest plan,
+# so it is kept whenever that much is free with some slack; smaller cards get an explicit budget under what is free.
+AUTO_FREE_MIB = 4352
+AUTO_HEADROOM_MIB = 640
+
+
+def auto_vram_budget(free_mib):
+    """The fastest budget that still starts on this GPU, or None to let tela choose."""
+    if free_mib is None or free_mib >= AUTO_FREE_MIB:
+        return None
+    return f"{max(free_mib - AUTO_HEADROOM_MIB, 2048)}mb"
+
+
 def simple_knots(steps, shift=SHIFT):
     """ComfyUI's BasicScheduler 'simple' over the discrete flow sigmas, so both engines walk the same schedule."""
     if type(steps) is not int or not 1 <= steps <= 100:

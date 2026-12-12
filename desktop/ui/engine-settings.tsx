@@ -49,26 +49,30 @@ export function EngineSection({state,run,background,busy}:{state:State;run:Invok
           <DownloadIcon aria-hidden/>{t('engine.telaDownload',{size:formatBytes(engine.tela.size)})}</Button>
         <small>{t('engine.telaBundle')}</small>
       </div>}
-      <div className="preference-row"><Label htmlFor="engine-vram">{t('engine.vramBudget')}</Label>
-        <NativeSelect id="engine-vram" size="sm" value={engine.vram_budget} disabled={locked}
-          onChange={event=>void run('engine.select',{vram_budget:event.target.value})}>
-          {engine.vram_budgets.map(value=><option key={value} value={value}>
-            {value==='auto'?t('engine.vramAuto'):value.replace('gb',' GB')}</option>)}
-        </NativeSelect>
-      </div>
-      <div className="preference-row"><Label htmlFor="engine-ram">{t('engine.ramBudget')}</Label>
-        <NativeSelect id="engine-ram" size="sm" value={engine.ram_budget} disabled={locked}
-          onChange={event=>void run('engine.select',{ram_budget:event.target.value})}>
-          {engine.ram_budgets.map(value=><option key={value} value={value}>
-            {value==='auto'?t('engine.ramAuto'):value.replace('gb',' GB')}</option>)}
-        </NativeSelect>
-      </div>
-      <small>{t('engine.ramHelp')}</small>
       <Label htmlFor="engine-spark" className="engine-spark">
         <Checkbox id="engine-spark" checked={engine.spark} disabled={locked}
           onCheckedChange={value=>void run('engine.select',{spark:value===true})}/>
         <span><strong>{t('engine.spark')}</strong><small>{t('engine.sparkHelp')}</small></span>
       </Label>
+      {/* Both limits default to auto, the fastest choice for the machine; lower them only to leave room for other programs. */}
+      <details className="engine-advanced">
+        <summary>{t('engine.advanced')}</summary>
+        <div className="preference-row"><Label htmlFor="engine-vram">{t('engine.vramBudget')}</Label>
+          <NativeSelect id="engine-vram" size="sm" value={engine.vram_budget} disabled={locked}
+            onChange={event=>void run('engine.select',{vram_budget:event.target.value})}>
+            {engine.vram_budgets.map(value=><option key={value} value={value}>
+              {value==='auto'?t('engine.vramAuto'):value.replace('gb',' GB')}</option>)}
+          </NativeSelect>
+        </div>
+        <div className="preference-row"><Label htmlFor="engine-ram">{t('engine.ramBudget')}</Label>
+          <NativeSelect id="engine-ram" size="sm" value={engine.ram_budget} disabled={locked}
+            onChange={event=>void run('engine.select',{ram_budget:event.target.value})}>
+            {engine.ram_budgets.map(value=><option key={value} value={value}>
+              {value==='auto'?t('engine.ramAuto'):value.replace('gb',' GB')}</option>)}
+          </NativeSelect>
+        </div>
+        <small>{t('engine.limitsHelp')}</small>
+      </details>
       <small>{t('engine.telaLimits')}</small>
     </div>}
   </details>;

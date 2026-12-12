@@ -53,7 +53,8 @@ class FakeProcess:
     def __init__(self, arguments, env=None, **_):
         FakeProcess.env = env
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), mock.patch.object(tela, "Engine", FakeEngine):
+        with contextlib.redirect_stdout(out), mock.patch.object(tela, "Engine", FakeEngine), \
+                mock.patch.object(tela, "free_vram_mib", lambda root: 3660):
             try:
                 tela_worker.main(arguments[3:])
                 self.returncode = 0
@@ -182,6 +183,8 @@ class TelaEngineTests(unittest.TestCase):
         self.assertEqual(source["provenance"]["engine"], "tela")
         self.assertEqual(FakeEngine.calls[0]["sheets"], [(256, 256), (300, 200)])
         self.assertEqual(FakeEngine.calls[0]["seed"], 17)
+        # Automatic VRAM on a small card becomes an explicit budget that still starts.
+        self.assertIn("vram-budget=3020mb", FakeEngine.calls[0]["rows"])
         self.assertEqual([u.values["step"] for u in updates if u.key == "progress.telaStep"], [1, 2])
         raw = runtime.read_json(attempt / "tela/raw.json")
         self.assertTrue(raw["generation_complete"])
@@ -203,10 +206,17 @@ class TelaEngineTests(unittest.TestCase):
             runtime.h3_tela(self.pack(), dict(engine="tela", vram_budget="auto"), MODELS, self.root, attempt, spec,
                             cancelled=lambda: False, progress=lambda _: None)
 
+    def test_auto_vram_budget_fits_small_cards(self):
+        self.assertIsNone(tela.auto_vram_budget(9800))
+        self.assertIsNone(tela.auto_vram_budget(5134))
+        self.assertIsNone(tela.auto_vram_budget(None))
+        self.assertEqual(tela.auto_vram_budget(3660), "3020mb")
+        self.assertEqual(tela.auto_vram_budget(2200), "2048mb")
+
     def test_engine_choice_validates(self):
         choice = install.EngineChoice(self.root)
-        self.assertEqual(choice.get(), dict(engine="comfyui", vram_budget="auto", ram_budget="8gb", spark=False))
-        self.assertEqual(choice.set("tela", "8gb"), dict(engine="tela", vram_budget="8gb", ram_budget="8gb", spark=False))
+        self.assertEqual(choice.get(), dict(engine="comfyui", vram_budget="auto", ram_budget="auto", spark=False))
+        self.assertEqual(choice.set("tela", "8gb"), dict(engine="tela", vram_budget="8gb", ram_budget="auto", spark=False))
         self.assertEqual(choice.set(ram_budget="16gb")["ram_budget"], "16gb")
         with self.assertRaises(ValueError):
             choice.set(ram_budget="12gb")

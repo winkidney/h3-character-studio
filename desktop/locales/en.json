@@ -877,8 +877,9 @@
   "progress.telaDecode": "Decoding frames (tela)",
   "bundle.telaMismatch": "The bundle's tela engine does not match this Studio version.",
   "engine.spark": "Faster sampling (sparse attention)",
-  "engine.sparkHelp": "Up to about a third faster on long clips, 10–15% on short ones. Results stay close but no longer match ComfyUI frame for frame.",
+  "engine.sparkHelp": "Up to about a third faster on long clips, 10–15% on short ones. Results stay close, but frames no longer match a render without it. Off by default.",
   "engine.ramBudget": "Memory limit",
-  "engine.ramAuto": "No limit",
-  "engine.ramHelp": "8 GB (default) keeps tela at about 5.5 GB of memory. 16 GB uses about 13 GB and renders about 20% faster; no limit uses about 18 GB on large machines. Results are the same."
+  "engine.ramAuto": "Automatic",
+  "engine.advanced": "Memory and VRAM limits",
+  "engine.limitsHelp": "Automatic is fastest: tela checks free VRAM on this computer (6 GB cards work) and keeps as many weights in memory as it can, about 18 GB on large machines. Lower limits leave room for other programs and run somewhat slower; 8 GB of memory uses about 5.5 GB. Results are the same."
 }

@@ -877,8 +877,9 @@
   "progress.telaDecode": "正在解码帧（tela）",
   "bundle.telaMismatch": "离线包里的 tela 引擎与当前 Studio 版本不匹配。",
   "engine.spark": "加速采样（稀疏注意力）",
-  "engine.sparkHelp": "长片段最多约快三分之一，短片段约快 10–15%。效果接近，但不再与 ComfyUI 逐帧一致。",
+  "engine.sparkHelp": "长片段最多约快三分之一，短片段约快 10–15%。效果接近，但和不开启时不再逐帧相同。默认关闭。",
   "engine.ramBudget": "内存上限",
-  "engine.ramAuto": "不限制",
-  "engine.ramHelp": "8 GB（默认）时 tela 约占 5.5 GB 内存。16 GB 约占 13 GB，快约 20%；不限制时大内存机器上约占 18 GB。结果都相同。"
+  "engine.ramAuto": "自动",
+  "engine.advanced": "内存与显存上限",
+  "engine.limitsHelp": "自动最快：tela 按本机空闲显存选择用量（6 GB 显卡可用），并把尽量多的权重放进内存，大内存机器上约占 18 GB。限定更低可给其他程序留出空间，速度会慢一些；内存 8 GB 时约占 5.5 GB。结果都相同。"
 }

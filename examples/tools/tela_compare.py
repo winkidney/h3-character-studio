@@ -112,7 +112,8 @@ def main():
     models = {key: str(args.models / rel) for key, rel in MODEL_FILES.items()}
     rows = tela.options(models, request["settings"], args.engine, first=keyframe,
                         last=keyframe if request["anchor_end"] else None, prompt_refs=len(sheets),
-                        vram_budget=args.vram_budget, audio=args.audio, spark=args.spark)
+                        vram_budget=args.vram_budget or tela.auto_vram_budget(tela.free_vram_mib(args.engine)),
+                        audio=args.audio, spark=args.spark)
     events = []
     seed = request["seed"] if args.seed is None else args.seed
     with Monitor() as monitor:
