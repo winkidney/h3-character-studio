@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "version": "v0.5.20",
+  "abi": 5,
+  "repo": "sfumato-ai/tela",
+  "license": "BUSL-1.1",
+  "assets": {
+    "linux-x64": {"name": "tela-linux-x86_64.tar.gz", "size": 629031484,
+                  "sha256": "dab5251d125615d40a5582885b649e90bce7a2dab7bdd65ddb8ecf45065046ca"},
+    "windows-x64": {"name": "tela-windows-x86_64.zip", "size": 600650037,
+                    "sha256": "5d75428e4c04ff92f2f535a30825bc18baa607284d01f0b460bff7813f8e86f9"}
+  }
+}

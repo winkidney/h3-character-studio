@@ -1,7 +1,8 @@
-"""Offline bundle: one JSON file next to runtime parts and unpacked model weights.
+"""Offline bundle: one JSON file next to runtime parts, unpacked model weights and, optionally, the tela engine.
 
 The bundle file itself is not trusted. Every component is checked against data this
-Studio build already pins: the runtime manifest SHA-256 and the model lock.
+Studio build already pins: the runtime manifest SHA-256, the model lock and the tela lock.
+A bundle with the tela archive serves both engines; one without it serves ComfyUI only.
 """
 from pathlib import Path
 import re
@@ -40,7 +41,8 @@ class Bundle:
         self.info = info
         self.runtime = self.parse_runtime(info.get("runtime"))
         self.models = self.parse_models(info.get("models") or [])
-        if not self.runtime and not self.models:
+        self.tela = self.parse_tela(info.get("tela"))
+        if not self.runtime and not self.models and not self.tela:
             raise Notice("bundle.empty", "The offline bundle contains neither a runtime nor model weights")
 
     def parse_runtime(self, value):
@@ -50,6 +52,25 @@ class Bundle:
         if not isinstance(name, str) or not re.fullmatch(r"h3-runtime-[A-Za-z0-9._-]+\.json", name):
             raise Notice("bundle.invalid", "The bundle's runtime entry is invalid")
         return self.folder / name
+
+    def parse_tela(self, value):
+        if value is None:
+            return None
+        _, asset = install.tela_asset()
+        name = value.get("archive") if isinstance(value, dict) else None
+        if name != asset["name"] or value.get("size") != asset["size"] or value.get("sha256") != asset["sha256"]:
+            raise Notice("bundle.telaMismatch", "The bundle's tela engine does not match this Studio build")
+        return self.folder / name
+
+    def tela_status(self, tela):
+        if not self.tela:
+            return dict(included=False)
+        status = dict(included=True, installed=bool(tela and tela.ready()), size=tela.asset["size"] if tela else 0,
+                      issue=None, skipped=tela is None or bool(tela.override))
+        if not status["installed"] and not status["skipped"]:
+            if not self.tela.is_file() or self.tela.stat().st_size != tela.asset["size"]:
+                status["issue"] = {"key": "bundle.fileMissing", "values": {"file": self.tela.name}}
+        return status
 
     def parse_models(self, rows):
         if not isinstance(rows, list):
@@ -89,7 +110,7 @@ class Bundle:
             status["issue"] = {"key": "bundle.runtimeMismatch", "detail": str(error)[:400]}
         return status
 
-    def inspect(self, models, pack):
+    def inspect(self, models, pack, tela=None):
         summary = models.inspect()
         current = {row["id"]: row for row in summary["files"]}
         rows, copy_bytes = [], 0
@@ -106,28 +127,32 @@ class Bundle:
                     copy_bytes += lock["size"]
             rows.append(row)
         runtime = self.runtime_status(pack)
+        engine = self.tela_status(tela)
         complete = len(self.models) == len(rows)
         valid_models = not any(row.get("issue") for row in rows)
         return dict(path=str(self.path), name=self.path.name, release=self.info.get("release"),
-                    runtime=runtime, models=rows, target_root=summary["root"], free_bytes=summary["free_bytes"],
+                    runtime=runtime, tela=engine, models=rows, target_root=summary["root"], free_bytes=summary["free_bytes"],
                     copy_bytes=copy_bytes, copy_required_bytes=copy_bytes + COPY_RESERVE if copy_bytes else 0,
                     can_reference=complete,
                     reference_active=complete and valid_models and Path(summary["root"]) == (self.folder / "models").resolve(),
-                    ready=not runtime.get("issue") and valid_models)
+                    ready=not runtime.get("issue") and not engine.get("issue") and valid_models)
 
-    def install(self, models, pack, progress, *, mode="copy", expected_target=None, cancelled=lambda: False):
+    def install(self, models, pack, progress, *, mode="copy", expected_target=None, cancelled=lambda: False,
+                tela=None):
         if mode not in ("copy", "reference"):
             raise ValueError("Unknown bundle import mode")
-        report = self.inspect(models, pack)
+        report = self.inspect(models, pack, tela)
         if mode == "copy" and self.models and expected_target is not None and Path(expected_target) != Path(report["target_root"]):
             raise Notice("bundle.targetChanged", "The model directory changed after this bundle was reviewed")
         if not report["ready"]:
-            issue = report["runtime"].get("issue") or next(row["issue"] for row in report["models"] if row.get("issue"))
+            issue = (report["runtime"].get("issue") or report["tela"].get("issue")
+                     or next(row["issue"] for row in report["models"] if row.get("issue")))
             raise Notice(issue["key"], issue.get("detail") or "The offline bundle is incomplete", issue.get("values"))
         if mode == "reference" and not report["can_reference"]:
             raise Notice("bundle.referenceIncomplete", "Use in place needs all model weights inside the bundle")
         runtime_step = bool(self.runtime and not report["runtime"]["installed"] and not report["runtime"]["skipped"])
-        steps = int(bool(self.models)) + int(runtime_step)
+        tela_step = bool(self.tela and not report["tela"]["installed"] and not report["tela"]["skipped"])
+        steps = int(bool(self.models)) + int(runtime_step) + int(tela_step)
         step = 0
         if self.models:
             step += 1
@@ -153,8 +178,11 @@ class Bundle:
         if runtime_step:
             step += 1
             pack.install(self.runtime, progress, cancelled=cancelled, step=step, steps=steps)
+        if tela_step:
+            step += 1
+            tela.install(self.tela, progress, cancelled=cancelled, step=step, steps=steps)
         if mode == "reference":
             # Do not change the active model folder until all requested H3 components have passed.
             install.check_stop(cancelled)
             models.select(self.folder / "models")
-        return dict(models=models.inspect(), runtime=pack.ready())
+        return dict(models=models.inspect(), runtime=pack.ready(), tela=bool(tela and tela.ready()))

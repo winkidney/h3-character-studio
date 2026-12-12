@@ -483,6 +483,212 @@ def frozen_pose_name(frame):
     return f"poses/{frame:03d}.png"
 
 
+def freeze_inputs(root, attempt, spec):
+    """Copy every H3 input into the task folder and check it against the frozen request. Both engines use it."""
+    master = core.contained(root, spec["master"]["path"])
+    if core.digest(master) != spec["master"]["sha256"]:
+        raise ValueError("Frozen H3 master has changed")
+    # Chromakey choice is fixed before generation. Preserve even a small intended key-colored decoration.
+    background = spec.get("background") or safe_background(read_png(master).convert("RGBA"))
+    prompt = generation_prompt(spec, background)
+    reference = spec.get("generation_reference", spec["master"])
+    source = core.contained(root, reference["path"])
+    frozen = source.read_bytes()
+    if hashlib.sha256(frozen).hexdigest() != reference["sha256"]:
+        raise ValueError("Frozen H3 generation reference has changed")
+    core.replace_bytes(attempt / "prompt.txt", prompt.encode("utf-8"))
+    core.replace_bytes(attempt / "master.png", frozen)
+    upload = attempt / "master.png"
+    layout = spec.get("reference_layout")
+    if layout:
+        from ..reference import frame_motion_reference
+        with read_png(upload) as original:
+            fitted = frame_motion_reference(original, tuple(layout["source_bounds"]), layout)
+        upload = attempt / "direction-input.png"
+        core.replace_bytes(upload, core.canonical_png(fitted))
+    identity = spec.get("identity_reference")
+    if identity:
+        identity_bytes = core.contained(root, identity["path"]).read_bytes()
+        if hashlib.sha256(identity_bytes).hexdigest() != identity["sha256"]:
+            raise ValueError("Frozen H3 identity reference has changed")
+        if identity["sha256"] == reference["sha256"]:
+            raise ValueError("Use a distinct global design reference")
+        core.replace_bytes(attempt / "identity.png", identity_bytes)
+    poses = {}
+    for row in pose_rows(spec.get("poses", []), spec["settings"]["frames"]):
+        frame = row["frame"]
+        path = core.contained(root, row["path"])
+        if core.digest(path) != row["sha256"]:
+            raise ValueError("Frozen H3 pose guide has changed")
+        local = attempt / frozen_pose_name(frame)
+        local.parent.mkdir(exist_ok=True)
+        core.replace_bytes(local, path.read_bytes())
+        poses[frame] = local
+    return dict(background=background, prompt=prompt, reference=reference, layout=layout, upload=upload, poses=poses)
+
+
+def ingest_raw(root, attempt, spec, raw_dir, state, *, workflow_file, extra=None):
+    manifest = read_json(raw_dir / "raw.json")
+    if not manifest.get("generation_complete") or len(manifest["frames"]) != spec["settings"]["frames"]:
+        raise ValueError("H3 lossless output has the wrong frame count")
+    target = attempt / "raw-source"
+    if (target / "source.json").is_file():
+        from .pixels import verified
+        source = read_json(target / "source.json")
+        verified(root, source["frames"])
+        return source
+    if target.exists():
+        # An interrupted local copy is not an upstream generation retry.
+        target.rename(attempt / ("interrupted-copy-" + uuid.uuid4().hex[:8]))
+    return ingest(root, target, [core.contained(raw_dir, row["path"]) for row in manifest["frames"]],
+                  label=spec["label"], direction=spec["direction"], mode="toonout", fps=str(manifest["fps"]),
+                  expected=[row["sha256"] for row in manifest["frames"]], provenance=dict(provider="minimax-h3",
+                  master=spec["master"], generation_reference_sha256=state["master_sha256"],
+                  background=state["background"], prompt_id=state.get("prompt_id"), action=spec["action"],
+                  **{key: spec[key] for key in ("action_id", "name", "loop") if key in spec},
+                  workflow=relative(root, workflow_file), api_graph_sha256=state["graph_sha256"],
+                  **({"identity_reference_sha256": state["identity_reference_sha256"]}
+                     if "identity_reference_sha256" in state else {}), **(extra or {})))
+
+
+def tela_request(attempt, spec, frozen, pack, choice, models):
+    """The tela render for this frozen task. Its keyframes and references match workflow.graph()."""
+    from . import tela
+    from ..comfy_nodes import prepare_reference
+    settings = spec["settings"]
+    blocked = tela.unsupported(settings)
+    if blocked:
+        raise Notice("h3.telaUnsupported", f"tela cannot run this H3 setting ({blocked}); switch the engine to ComfyUI",
+                     {"setting": blocked})
+    width, height = settings["width"], settings["height"]
+    prepared = prepare_reference(read_png(frozen["upload"]), frozen["background"], width, height,
+                                 allow_upscale=settings.get("allow_upscale", True))
+    keyframe = attempt / "tela-reference.png"
+    prepared.save(keyframe)  # opaque RGB, the picture ComfyUI hands to the H3 nodes
+    anchor_end = settings.get("anchor_end", True)
+    sheets, pins = [], []
+    if spec.get("identity_reference"):
+        # Like MiniMaxH3ReferenceToVideo without a VAE: both pictures reach only the prompt encoder.
+        sheets = [str(keyframe), str(attempt / "identity.png")]
+    prompt_refs = len(sheets)
+    for frame, local in sorted(frozen["poses"].items()):
+        pose = prepare_reference(read_png(local), frozen["background"], width, height,
+                                 allow_upscale=settings.get("allow_upscale", True))
+        path = attempt / f"tela-pose-{frame:03d}.png"
+        pose.save(path)
+        sheets.append(str(path))
+        pins.append(frame)
+    if pins:
+        pins = ["none"] * prompt_refs + pins
+    budget = choice["vram_budget"]
+    rows = tela.options({key: models[key]["path"] for key in models}, settings, pack.location(),
+                        first=str(keyframe), last=str(keyframe) if anchor_end else None, prompt_refs=prompt_refs,
+                        pins=pins, vram_budget=None if budget == "auto" else budget)
+    return dict(engine_root=str(pack.location()), engine_version=pack.version, options=rows, prompt=frozen["prompt"],
+                seed=int(spec["seed"]), width=width, height=height, frames=settings["frames"], fps=settings["fps"],
+                sheets=sheets, target=str(attempt / "tela"))
+
+
+def h3_tela(pack, choice, models, root, attempt, spec, *, cancelled, progress, closing=lambda: False):
+    """Render with tela in a child process. Nothing outlives Studio, so an unsealed output is a lost render."""
+    job = attempt / "job.json"
+    raw_dir = attempt / "tela"
+    state = read_json(job) if job.exists() else None
+    if state and state.get("engine") == "tela" and (raw_dir / "raw.json").is_file():
+        return ingest_raw(root, attempt, spec, raw_dir, state, workflow_file=attempt / "tela-request.json",
+                          extra=dict(engine="tela", engine_version=state.get("engine_version")))
+    if state and state.get("submission_attempts"):
+        raise ValueError("The previous tela render stopped before its frames were sealed. Retry to render again.")
+    frozen = freeze_inputs(root, attempt, spec)
+    request = tela_request(attempt, spec, frozen, pack, choice, models)
+    core.write_json(attempt / "tela-request.json", request)
+    # The equivalent ComfyUI graph keeps "Open in ComfyUI" working; it gets its images when opened.
+    core.write_json(attempt / "workflow.api.json", workflow.graph(
+        "master.png", attempt.name, spec["settings"], frozen["prompt"], int(spec["seed"]),
+        poses={frame: local.name for frame, local in frozen["poses"].items()}, background=frozen["background"],
+        identity_reference="identity.png" if spec.get("identity_reference") else None))
+    state = dict(run_id=attempt.name, engine="tela", engine_version=pack.version, status="prepared",
+                 submission_attempts=1, background=frozen["background"],
+                 master_sha256=frozen["reference"]["sha256"], approved_master_sha256=spec["master"]["sha256"],
+                 prompt_sha256=core.digest(attempt / "prompt.txt"), graph_sha256=core.digest(attempt / "tela-request.json"))
+    if spec.get("identity_reference"):
+        state["identity_reference_sha256"] = spec["identity_reference"]["sha256"]
+    if frozen["layout"]:
+        state["direction_input_sha256"] = core.digest(frozen["upload"])
+        state["reference_layout"] = frozen["layout"]
+    core.write_json(job, state)
+    if cancelled():
+        raise InterruptedError("H3 generation cancelled before submission")
+    import sys
+    log = attempt / "tela.log"
+    arguments = [sys.executable, "-m", "h3_character_studio.studio.tela_worker", str(attempt / "tela-request.json")]
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONPATH=str(Path(__file__).resolve().parents[2]))
+    steps = spec["settings"]["steps"]
+    error = None
+    with log.open("ab") as stderr:
+        proc = subprocess.Popen(arguments, cwd=attempt, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=stderr, creationflags=FLAGS)
+        reader = _LineReader(proc.stdout)
+        try:
+            while proc.poll() is None or reader.pending():
+                if cancelled() or closing():
+                    proc.terminate()
+                    proc.wait(timeout=20)
+                    raise InterruptedError("H3 generation cancelled")
+                for event in reader.take():
+                    with log.open("a", encoding="utf-8") as text:
+                        text.write(json.dumps(event) + "\n")
+                    if event.get("stage") == "error":
+                        error = event.get("message")
+                    elif event.get("stage") == "step":
+                        done = event.get("step", 0) + 1
+                        progress(Progress("progress.telaStep", f"H3 rendering (tela) · step {done}/{steps}",
+                                          {"step": done, "steps": steps}))
+                    elif event.get("stage") in ("encode", "decode"):
+                        progress(Progress(f"progress.tela{event['stage'].title()}", f"H3 {event['stage']} (tela)", {}))
+                time.sleep(.25)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+    if proc.returncode or not (raw_dir / "raw.json").is_file():
+        state["status"] = "failed"
+        core.write_json(job, state)
+        raise ValueError("tela could not render H3: " + (error or f"exit {proc.returncode}; see tela.log"))
+    state["status"] = "generated"
+    core.write_json(job, state)
+    return ingest_raw(root, attempt, spec, raw_dir, state, workflow_file=attempt / "tela-request.json",
+                      extra=dict(engine="tela", engine_version=pack.version))
+
+
+class _LineReader:
+    """Collect JSON lines from the child without blocking the cancel checks."""
+
+    def __init__(self, stream):
+        import threading
+        self.lines, self.lock = [], threading.Lock()
+        self.thread = threading.Thread(target=self.read, args=(stream,), daemon=True)
+        self.thread.start()
+
+    def read(self, stream):
+        for raw in stream:
+            try:
+                event = json.loads(raw)
+            except ValueError:
+                event = {"stage": "log", "text": raw.decode("utf-8", "replace").rstrip()}
+            with self.lock:
+                self.lines.append(event)
+
+    def take(self):
+        with self.lock:
+            lines, self.lines = self.lines, []
+        return lines
+
+    def pending(self):
+        with self.lock:
+            return bool(self.lines) or self.thread.is_alive()
+
+
 def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: False, send_gate=None):
     job = attempt / "job.json"
     state = read_json(job) if job.exists() else None
@@ -499,49 +705,16 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: Fal
         queue_state = generation.request(service["url"], "/queue")
         if any(queue_state.get(key) for key in ("queue_running", "queue_pending")):
             raise ValueError("Native ComfyUI is busy. Wait for its queue before dispatching Studio generation.")
-        master = core.contained(root, spec["master"]["path"])
-        if core.digest(master) != spec["master"]["sha256"]:
-            raise ValueError("Frozen H3 master has changed")
         run_id = attempt.name
-        # Chromakey choice is fixed before generation. Preserve even a small intended key-colored decoration.
-        background = spec.get("background") or safe_background(read_png(master).convert("RGBA"))
-        prompt = generation_prompt(spec, background)
-        reference = spec.get("generation_reference", spec["master"])
-        source = core.contained(root, reference["path"])
-        frozen = source.read_bytes()
-        if hashlib.sha256(frozen).hexdigest() != reference["sha256"]:
-            raise ValueError("Frozen H3 generation reference has changed")
-        core.replace_bytes(attempt / "prompt.txt", prompt.encode("utf-8"))
-        core.replace_bytes(attempt / "master.png", frozen)
-        upload = attempt / "master.png"
-        layout = spec.get("reference_layout")
-        if layout:
-            from ..reference import frame_motion_reference
-            with read_png(upload) as original:
-                fitted = frame_motion_reference(original, tuple(layout["source_bounds"]), layout)
-            upload = attempt / "direction-input.png"
-            core.replace_bytes(upload, core.canonical_png(fitted))
+        frozen = freeze_inputs(root, attempt, spec)
+        background, prompt, reference, layout = (frozen[k] for k in ("background", "prompt", "reference", "layout"))
+        identity, upload = spec.get("identity_reference"), frozen["upload"]
         image = generation.upload(service["url"], upload, run_id + ".png")
-        identity = spec.get("identity_reference")
         identity_image = None
         if identity:
-            identity_bytes = core.contained(root, identity["path"]).read_bytes()
-            if hashlib.sha256(identity_bytes).hexdigest() != identity["sha256"]:
-                raise ValueError("Frozen H3 identity reference has changed")
-            if identity["sha256"] == reference["sha256"]:
-                raise ValueError("Use a distinct global design reference")
-            core.replace_bytes(attempt / "identity.png", identity_bytes)
             identity_image = generation.upload(service["url"], attempt / "identity.png", run_id + "-identity.png")
-        poses = {}
-        for row in pose_rows(spec.get("poses", []), spec["settings"]["frames"]):
-            frame = row["frame"]
-            path = core.contained(root, row["path"])
-            if core.digest(path) != row["sha256"]:
-                raise ValueError("Frozen H3 pose guide has changed")
-            local = attempt / frozen_pose_name(frame)
-            local.parent.mkdir(exist_ok=True)
-            core.replace_bytes(local, path.read_bytes())
-            poses[frame] = generation.upload(service["url"], local, f"{run_id}-pose-{frame:03d}.png")
+        poses = {frame: generation.upload(service["url"], local, f"{run_id}-pose-{frame:03d}.png")
+                 for frame, local in frozen["poses"].items()}
         graph = workflow.graph(image, run_id, spec["settings"], prompt, int(spec["seed"]),
                                poses=poses, background=background, identity_reference=identity_image)
         info = generation.request(service["url"], "/object_info")
@@ -597,22 +770,4 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: Fal
         state = generation.follow(attempt, seconds=6)
     except OSError:
         pass  # Verified completed frame receipt remains portable after shutdown.
-    target = attempt / "raw-source"
-    if (target / "source.json").is_file():
-        from .pixels import verified
-        source = read_json(target / "source.json")
-        verified(root, source["frames"])
-    else:
-        if target.exists():
-            # An interrupted local copy is not an upstream generation retry.
-            target.rename(attempt / ("interrupted-copy-" + uuid.uuid4().hex[:8]))
-        source = ingest(root, target, [core.contained(raw_dir, row["path"]) for row in manifest["frames"]],
-                        label=spec["label"], direction=spec["direction"], mode="toonout", fps=str(manifest["fps"]),
-                        expected=[row["sha256"] for row in manifest["frames"]], provenance=dict(provider="minimax-h3",
-                        master=spec["master"], generation_reference_sha256=state["master_sha256"],
-                        background=state["background"], prompt_id=state.get("prompt_id"), action=spec["action"],
-                        **{key: spec[key] for key in ("action_id", "name", "loop") if key in spec},
-                        workflow=relative(root, attempt / "workflow.json"), api_graph_sha256=state["graph_sha256"],
-                        **({"identity_reference_sha256": state["identity_reference_sha256"]}
-                           if "identity_reference_sha256" in state else {})))
-    return source
+    return ingest_raw(root, attempt, spec, raw_dir, state, workflow_file=attempt / "workflow.json")

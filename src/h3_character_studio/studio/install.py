@@ -409,6 +409,148 @@ class RuntimePack:
         return {"ready": self.ready()}
 
 
+ENGINES = ("comfyui", "tela")
+VRAM_BUDGETS = ("auto", "6gb", "8gb", "10gb", "12gb", "16gb", "24gb")
+
+
+class EngineChoice:
+    """Which engine renders H3 clips. ToonOut and native ComfyUI always use the H3 runtime pack."""
+
+    def __init__(self, home):
+        self.path = Path(home) / "engine.json"
+
+    def get(self):
+        stored = read_json(self.path) if self.path.exists() else {}
+        engine = stored.get("engine") if stored.get("engine") in ENGINES else "comfyui"
+        budget = stored.get("vram_budget") if stored.get("vram_budget") in VRAM_BUDGETS else "auto"
+        return {"engine": engine, "vram_budget": budget}
+
+    def set(self, engine=None, vram_budget=None):
+        value = self.get()
+        if engine is not None:
+            if engine not in ENGINES:
+                raise ValueError("Choose ComfyUI or tela")
+            value["engine"] = engine
+        if vram_budget is not None:
+            if vram_budget not in VRAM_BUDGETS:
+                raise ValueError("Choose a listed VRAM limit")
+            value["vram_budget"] = vram_budget
+        core.write_json(self.path, value)
+        return value
+
+
+def tela_lock():
+    return read_json(setup.DATA / "tela.lock.json")
+
+
+def tela_asset():
+    lock = tela_lock()
+    key = platform_id().rsplit("-", 1)[0]
+    return lock, lock["assets"][key]
+
+
+class TelaPack:
+    """The pinned tela release archive, unpacked once into the Studio home.
+
+    H3_TELA_ENGINE may point at an unpacked release for development; it is used as is.
+    """
+
+    def __init__(self, home):
+        self.home = Path(home)
+        lock, self.asset = tela_asset()
+        self.version = lock["version"]
+        self.base = f"https://github.com/{lock['repo']}/releases/download/{self.version}/"
+        self.root = self.home / "engines" / f"tela-{self.version}"
+        override = os.environ.get("H3_TELA_ENGINE")
+        self.override = Path(override).expanduser().resolve() if override else None
+
+    def location(self):
+        return self.override or self.root
+
+    def ready(self):
+        root = self.location()
+        try:
+            from . import tela
+            tela.library_path(root)
+            if self.override:
+                return True
+            info = read_json(root / "installed.json")
+            return info.get("sha256") == self.asset["sha256"] and info.get("version") == self.version
+        except (OSError, ValueError):
+            return False
+
+    def status(self):
+        return dict(ready=self.ready(), version=self.version, archive=self.asset["name"], size=self.asset["size"],
+                    path=str(self.location()), development=bool(self.override))
+
+    def install(self, archive=None, progress=lambda _: None, *, cancelled=lambda: False, step=1, steps=1):
+        """Install from the release (archive=None) or a local copy of the pinned archive, e.g. an offline bundle."""
+        check_stop(cancelled)
+        if self.ready():
+            return self.status()
+        if self.override:
+            raise ValueError("H3_TELA_ENGINE points at a folder without the tela library")
+        name, size, sha = self.asset["name"], self.asset["size"], self.asset["sha256"]
+        if archive is None:
+            archive = self.home / "downloads" / name
+            meter = Meter(progress, "progress.prepareDownload", size, step=step, steps=steps)
+            download(self.base + name, archive, size, sha, progress, cancelled=cancelled, meter=meter)
+        else:
+            archive = Path(archive).resolve(strict=True)
+            meter = Meter(progress, "progress.verifyBundle", size, step=step, steps=steps)
+            meter.stage("progress.verifyBundle", file=archive.name)
+            hash_verified(archive, size, sha, meter, cancelled=cancelled)
+        self.root.parent.mkdir(parents=True, exist_ok=True)
+        if free_space(self.root.parent) < 3 * size:
+            raise Notice("setup.noSpace", "Not enough free space to unpack the tela engine")
+        if self.root.exists():
+            # An earlier unpack that never got its receipt; it was never used.
+            shutil.rmtree(self.root)
+        with tempfile.TemporaryDirectory(prefix=".tela-", dir=self.root.parent) as working:
+            target = Path(working) / "install"
+            target.mkdir()
+            meter = Meter(progress, "progress.extract", size, step=step, steps=steps)
+            unpack(archive, target, cancelled)
+            meter.add(size)
+            # Releases unpack either flat or inside one top-level folder.
+            entries = [e for e in target.iterdir()]
+            top = entries[0] if len(entries) == 1 and entries[0].is_dir() else target
+            from . import tela
+            tela.library_path(top)
+            core.write_json(top / "installed.json", {"version": self.version, "sha256": sha, "archive": name})
+            check_stop(cancelled)
+            top.replace(self.root)
+        if archive.parent == self.home / "downloads":
+            archive.unlink(missing_ok=True)
+        return self.status()
+
+
+def unpack(archive, target, cancelled):
+    archive = Path(archive)
+    if archive.name.endswith(".zip"):
+        import zipfile
+        with zipfile.ZipFile(archive) as bundle:
+            total = 0
+            for member in bundle.infolist():
+                check_stop(cancelled)
+                path = Path(member.filename)
+                if path.is_absolute() or ".." in path.parts or ":" in member.filename:
+                    raise ValueError("The tela archive contains an unsafe path")
+                total += member.file_size
+                if total > 8 * 1024**3:
+                    raise ValueError("The tela archive exceeds the extraction limit")
+                bundle.extract(member, target)
+        return
+    with tarfile.open(archive, mode="r:gz") as tar:
+        total = 0
+        for member in tar:
+            check_stop(cancelled)
+            total += member.size
+            if total > 8 * 1024**3:
+                raise ValueError("The tela archive exceeds the extraction limit")
+            tar.extract(member, path=target, filter="data")
+
+
 class PartStream(io.RawIOBase):
     """Read runtime parts as one stream and check each part's SHA-256 as it ends."""
 

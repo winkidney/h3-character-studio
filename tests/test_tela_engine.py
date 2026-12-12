@@ -1,0 +1,256 @@
+import contextlib
+import hashlib
+import io
+import json
+from pathlib import Path
+import tarfile
+import tempfile
+import unittest
+from unittest import mock
+
+import numpy as np
+from PIL import Image
+
+from h3_character_studio import core
+from h3_character_studio.comfy_nodes import prepare_reference
+from h3_character_studio.studio import bundle, install, runtime, tela, tela_worker
+from h3_character_studio.studio.messages import Notice
+
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+MODELS = {key: {"path": f"/models/{sub}/{key}.safetensors"} for key, sub in (
+    ("minimax_h3_fl2va_pruned_int8_convrot", "diffusion_models"),
+    ("qwen3vl_32b_minimax_h3_int8_convrot", "text_encoders"),
+    ("minimax_h3_video_vae_int8_convrot", "vae"),
+    ("toonout", "toonout"))}
+
+
+class FakeEngine:
+    """Stands in for libtela: records the request and returns solid frames of the requested size."""
+    calls = []
+
+    def __init__(self, root, rows, progress=None):
+        self.rows, self.progress = rows, progress
+
+    def render(self, prompt, seed, width, height, frames, sheets=()):
+        FakeEngine.calls.append(dict(rows=self.rows, prompt=prompt, seed=seed, size=(width, height), frames=frames,
+                                     sheets=[sheet.size for sheet in sheets]))
+        for step in range(2):
+            self.progress(dict(stage="step", step=step, steps=2, stage_ms=1.0, resident_blocks=0, total_blocks=0))
+        return np.full((frames, height, width, 3), 7, np.uint8), dict(sample_ms=1.0, step_ms=[1.0])
+
+    def close(self):
+        pass
+
+
+class FakeProcess:
+    """Runs the worker in this process so the parent sees the same JSON lines a child would print."""
+
+    def __init__(self, arguments, **_):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch.object(tela, "Engine", FakeEngine):
+            try:
+                tela_worker.main(arguments[3:])
+                self.returncode = 0
+            except SystemExit as error:
+                self.returncode = error.code
+        self.stdout = io.BytesIO(out.getvalue().encode())
+
+    def poll(self):
+        return self.returncode
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+    def kill(self):
+        pass
+
+    terminate = kill
+
+
+class TelaEngineTests(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory(prefix="tela 引擎 ")
+        self.addCleanup(t.cleanup)
+        self.root = Path(t.name)
+        FakeEngine.calls = []
+
+    def picture(self, name, size, color, mode="RGBA"):
+        path = self.root / name
+        Image.new(mode, size, color).save(path)
+        return dict(path=name, sha256=digest(path))
+
+    def spec(self, identity=False, poses=None):
+        settings = runtime.action_settings(dict(frames=22, steps=8, width=256))
+        spec = dict(action="walk", direction="S", label="Walk", prompt="Small steps", seed="17", settings=settings,
+                    background="#00ff00", master=self.picture("master.png", (64, 96), "navy"), poses=poses or [])
+        if identity:
+            spec["identity_reference"] = self.picture("design.png", (300, 200), "blue")
+        return spec
+
+    def pack(self):
+        pack = mock.Mock()
+        pack.location.return_value = self.root / "engine"
+        pack.version = "v0.5.20"
+        return pack
+
+    def test_knots_follow_comfy_simple_schedule(self):
+        knots = [float(k) for k in tela.simple_knots(40).split(",")]
+        self.assertEqual(len(knots), 41)
+        self.assertEqual((knots[0], knots[-1]), (1.0, 0.0))
+        # simple = every 25th of ComfyUI's 1000 shifted flow sigmas, counted from the noisy end.
+        t = (1000 - 25) / 1000
+        self.assertAlmostEqual(knots[1], 12 * t / (1 + 11 * t), places=6)
+        self.assertTrue(all(a > b for a, b in zip(knots, knots[1:])))
+
+    def test_unsupported_settings_are_named(self):
+        settings = runtime.action_settings({})
+        self.assertIsNone(tela.unsupported(settings))
+        self.assertEqual(tela.unsupported(dict(settings, sampler="heun")), "sampler")
+        self.assertEqual(tela.unsupported(dict(settings, scheduler="karras")), "scheduler")
+        self.assertEqual(tela.unsupported(dict(settings, denoise=.6)), "denoise")
+
+    def test_first_last_mode_matches_image_to_video_graph(self):
+        spec = self.spec()
+        attempt = self.root / "take"
+        attempt.mkdir()
+        frozen = runtime.freeze_inputs(self.root, attempt, spec)
+        request = runtime.tela_request(attempt, spec, frozen, self.pack(), dict(engine="tela", vram_budget="8gb"), MODELS)
+        rows = request["options"]
+        keyframe = attempt / "tela-reference.png"
+        self.assertIn(f"first-frame={keyframe}", rows)
+        self.assertIn(f"last-frame={keyframe}", rows)
+        self.assertIn("vram-budget=8gb", rows)
+        self.assertIn("lora=none", rows)
+        self.assertFalse(any(r.startswith(("prompt-refs", "pins")) for r in rows))
+        self.assertEqual(request["sheets"], [])
+        # The keyframe is the exact picture ComfyUI's H3CharacterReference node prepares.
+        expected = prepare_reference(Image.open(self.root / "master.png"), "#00ff00", 256, 256)
+        self.assertEqual(Image.open(keyframe).tobytes(), expected.tobytes())
+
+    def test_identity_mode_sends_view_and_design_to_prompt_only(self):
+        spec = self.spec(identity=True)
+        spec["settings"]["anchor_end"] = False
+        attempt = self.root / "take"
+        attempt.mkdir()
+        frozen = runtime.freeze_inputs(self.root, attempt, spec)
+        request = runtime.tela_request(attempt, spec, frozen, self.pack(), dict(engine="tela", vram_budget="auto"), MODELS)
+        self.assertEqual(request["sheets"], [str(attempt / "tela-reference.png"), str(attempt / "identity.png")])
+        self.assertIn("prompt-refs=s0,s1", request["options"])
+        self.assertFalse(any(r.startswith(("last-frame", "vram-budget")) for r in request["options"]))
+
+    def test_pose_guides_become_pins_after_prompt_refs(self):
+        pose = self.picture("pose.png", (64, 96), "red")
+        spec = self.spec(identity=True, poses=[dict(frame=10, **pose)])
+        attempt = self.root / "take"
+        attempt.mkdir()
+        frozen = runtime.freeze_inputs(self.root, attempt, spec)
+        request = runtime.tela_request(attempt, spec, frozen, self.pack(), dict(engine="tela", vram_budget="auto"), MODELS)
+        self.assertEqual(len(request["sheets"]), 3)
+        self.assertIn("pins=none,none,10", request["options"])
+
+    def test_unsupported_sampler_blocks_before_rendering(self):
+        spec = self.spec()
+        spec["settings"]["sampler"] = "heun"
+        attempt = self.root / "take"
+        attempt.mkdir()
+        frozen = runtime.freeze_inputs(self.root, attempt, spec)
+        with self.assertRaises(Notice) as caught:
+            runtime.tela_request(attempt, spec, frozen, self.pack(), dict(engine="tela", vram_budget="auto"), MODELS)
+        self.assertEqual(caught.exception.key, "h3.telaUnsupported")
+
+    def test_render_seals_lossless_frames_and_resumes_without_rerender(self):
+        spec = self.spec(identity=True)
+        attempt = self.root / "take"
+        attempt.mkdir()
+        updates = []
+        with mock.patch.object(runtime.subprocess, "Popen", FakeProcess):
+            source = runtime.h3_tela(self.pack(), dict(engine="tela", vram_budget="auto"), MODELS, self.root, attempt,
+                                     spec, cancelled=lambda: False, progress=updates.append)
+        self.assertEqual(len(source["frames"]), 22)
+        self.assertEqual(source["provenance"]["engine"], "tela")
+        self.assertEqual(FakeEngine.calls[0]["sheets"], [(256, 256), (300, 200)])
+        self.assertEqual(FakeEngine.calls[0]["seed"], 17)
+        self.assertEqual([u.values["step"] for u in updates if u.key == "progress.telaStep"], [1, 2])
+        raw = runtime.read_json(attempt / "tela/raw.json")
+        self.assertTrue(raw["generation_complete"])
+        # Open in ComfyUI gets the equivalent graph.
+        graph = runtime.read_json(attempt / "workflow.api.json")
+        self.assertIn("H3CharacterReference", {node["class_type"] for node in graph.values()})
+        # A restarted task ingests the sealed frames and never renders again.
+        with mock.patch.object(runtime.subprocess, "Popen", side_effect=AssertionError("rendered twice")):
+            again = runtime.h3_tela(self.pack(), dict(engine="tela", vram_budget="auto"), MODELS, self.root, attempt,
+                                    spec, cancelled=lambda: False, progress=lambda _: None)
+        self.assertEqual(again["frames"], source["frames"])
+
+    def test_lost_render_is_not_resubmitted(self):
+        spec = self.spec()
+        attempt = self.root / "take"
+        attempt.mkdir()
+        core.write_json(attempt / "job.json", dict(engine="tela", submission_attempts=1))
+        with self.assertRaises(ValueError):
+            runtime.h3_tela(self.pack(), dict(engine="tela", vram_budget="auto"), MODELS, self.root, attempt, spec,
+                            cancelled=lambda: False, progress=lambda _: None)
+
+    def test_engine_choice_validates(self):
+        choice = install.EngineChoice(self.root)
+        self.assertEqual(choice.get(), dict(engine="comfyui", vram_budget="auto"))
+        self.assertEqual(choice.set("tela", "8gb"), dict(engine="tela", vram_budget="8gb"))
+        with self.assertRaises(ValueError):
+            choice.set("other")
+        with self.assertRaises(ValueError):
+            choice.set(vram_budget="7gb")
+
+    def archive(self, name="tela.tar.gz"):
+        stage = self.root / "stage" / "tela-release"
+        (stage / "lib").mkdir(parents=True)
+        (stage / "lib" / tela.library_name()).write_bytes(b"not really a library")
+        (stage / "bin").mkdir()
+        (stage / "bin" / tela.library_name()).write_bytes(b"not really a library")
+        path = self.root / name
+        with tarfile.open(path, "w:gz") as tar:
+            tar.add(stage, arcname="tela-release")
+        return path
+
+    def test_pack_installs_only_the_pinned_archive(self):
+        path = self.archive()
+        asset = dict(name=path.name, size=path.stat().st_size, sha256=digest(path))
+        with mock.patch.object(install, "tela_asset", return_value=(dict(version="v9", repo="a/b"), asset)):
+            pack = install.TelaPack(self.root / "home")
+            self.assertFalse(pack.ready())
+            status = pack.install(path)
+            self.assertTrue(status["ready"])
+            self.assertTrue((pack.root / "installed.json").is_file())
+            other = self.root / "other.tar.gz"
+            other.write_bytes(path.read_bytes() + b"x")
+            fresh = install.TelaPack(self.root / "home2")
+            with self.assertRaises(ValueError):
+                fresh.install(other)
+            self.assertFalse(fresh.ready())
+
+    def test_bundle_tela_entry_must_match_lock(self):
+        path = self.archive("tela-linux-x86_64.tar.gz")
+        asset = dict(name=path.name, size=path.stat().st_size, sha256=digest(path))
+        info = dict(schema=bundle.SCHEMA, schema_version=1, release=install.RELEASE, models=[],
+                    tela=dict(archive=path.name, size=asset["size"], sha256=asset["sha256"]))
+        manifest = self.root / "h3-offline.json"
+        core.write_json(manifest, info)
+        with mock.patch.object(install, "tela_asset", return_value=(dict(version="v9", repo="a/b"), asset)), \
+                mock.patch.dict("os.environ", {"H3_TELA_ENGINE": ""}):
+            offline = bundle.Bundle(manifest)
+            pack = install.TelaPack(self.root / "home")
+            self.assertEqual(offline.tela_status(pack), dict(included=True, installed=False, size=asset["size"],
+                                                             issue=None, skipped=False))
+            pack.install(offline.tela)
+            self.assertTrue(offline.tela_status(pack)["installed"])
+            info["tela"]["sha256"] = "0" * 64
+            core.write_json(manifest, info)
+            with self.assertRaises(Notice) as caught:
+                bundle.Bundle(manifest)
+            self.assertEqual(caught.exception.key, "bundle.telaMismatch")
+
+if __name__ == "__main__":
+    unittest.main()
