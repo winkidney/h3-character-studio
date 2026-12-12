@@ -124,6 +124,7 @@ class TelaEngineTests(unittest.TestCase):
         self.assertIn(f"first-frame={keyframe}", rows)
         self.assertIn(f"last-frame={keyframe}", rows)
         self.assertIn("vram-budget=8gb", rows)
+        self.assertIn("spark=off", rows)
         self.assertIn("lora=none", rows)
         self.assertFalse(any(r.startswith(("prompt-refs", "pins")) for r in rows))
         self.assertEqual(request["sheets"], [])
@@ -140,6 +141,9 @@ class TelaEngineTests(unittest.TestCase):
         request = runtime.tela_request(attempt, spec, frozen, self.pack(), dict(engine="tela", vram_budget="auto"), MODELS)
         self.assertEqual(request["sheets"], [str(attempt / "tela-reference.png"), str(attempt / "identity.png")])
         self.assertIn("prompt-refs=s0,s1", request["options"])
+        spark = runtime.tela_request(attempt, spec, frozen, self.pack(),
+                                     dict(engine="tela", vram_budget="auto", spark=True), MODELS)
+        self.assertIn("spark=on", spark["options"])
         self.assertFalse(any(r.startswith(("last-frame", "vram-budget")) for r in request["options"]))
 
     def test_pose_guides_become_pins_after_prompt_refs(self):
@@ -197,8 +201,11 @@ class TelaEngineTests(unittest.TestCase):
 
     def test_engine_choice_validates(self):
         choice = install.EngineChoice(self.root)
-        self.assertEqual(choice.get(), dict(engine="comfyui", vram_budget="auto"))
-        self.assertEqual(choice.set("tela", "8gb"), dict(engine="tela", vram_budget="8gb"))
+        self.assertEqual(choice.get(), dict(engine="comfyui", vram_budget="auto", spark=False))
+        self.assertEqual(choice.set("tela", "8gb"), dict(engine="tela", vram_budget="8gb", spark=False))
+        self.assertTrue(choice.set(spark=True)["spark"])
+        with self.assertRaises(ValueError):
+            choice.set(spark="on")
         with self.assertRaises(ValueError):
             choice.set("other")
         with self.assertRaises(ValueError):

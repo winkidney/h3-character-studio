@@ -875,5 +875,7 @@
   "progress.telaStep": "正在用 tela 生成 H3 · 第 {step}/{steps} 步",
   "progress.telaEncode": "正在读取提示词和参考图（tela）",
   "progress.telaDecode": "正在解码帧（tela）",
-  "bundle.telaMismatch": "离线包里的 tela 引擎与当前 Studio 版本不匹配。"
+  "bundle.telaMismatch": "离线包里的 tela 引擎与当前 Studio 版本不匹配。",
+  "engine.spark": "加速采样（稀疏注意力）",
+  "engine.sparkHelp": "长片段或大画布约快 10–15%。效果接近，但不再与 ComfyUI 逐帧一致。"
 }

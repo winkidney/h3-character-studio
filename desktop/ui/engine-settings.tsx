@@ -1,5 +1,6 @@
 import {DownloadIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
+import {Checkbox} from '@/components/ui/checkbox';
 import {Label} from '@/components/ui/label';
 import {NativeSelect} from '@/components/ui/native-select';
 import {RadioGroup, RadioGroupItem} from '@/components/ui/radio-group';
@@ -50,6 +51,11 @@ export function EngineSection({state,run,background,busy}:{state:State;run:Invok
             {value==='auto'?t('engine.vramAuto'):value.replace('gb',' GB')}</option>)}
         </NativeSelect>
       </div>
+      <Label htmlFor="engine-spark" className="engine-spark">
+        <Checkbox id="engine-spark" checked={engine.spark} disabled={locked}
+          onCheckedChange={value=>void run('engine.select',{spark:value===true})}/>
+        <span><strong>{t('engine.spark')}</strong><small>{t('engine.sparkHelp')}</small></span>
+      </Label>
       <small>{t('engine.telaLimits')}</small>
     </div>}
   </section>;

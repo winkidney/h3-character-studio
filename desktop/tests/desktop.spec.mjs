@@ -1118,6 +1118,8 @@ test('H3 engine choice offers tela with its own install and VRAM limit, and swit
     await expect(settings.getByRole('button',{name:/^Download tela · [0-9]+ MB$/})).toBeVisible();
     await settings.getByLabel('VRAM limit',{exact:true}).selectOption('8gb');
     await expect.poll(async()=>(await state(page)).engine.vram_budget).toBe('8gb');
+    await settings.getByRole('checkbox',{name:/Faster sampling/}).click();
+    await expect.poll(async()=>(await state(page)).engine.spark).toBe(true);
     await engines.getByRole('radio',{name:/ComfyUI/}).click();
     await expect.poll(async()=>(await state(page)).engine.engine).toBe('comfyui');
     await expect(settings.getByLabel('VRAM limit',{exact:true})).toHaveCount(0);

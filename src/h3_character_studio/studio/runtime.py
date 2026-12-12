@@ -583,7 +583,7 @@ def tela_request(attempt, spec, frozen, pack, choice, models):
     budget = choice["vram_budget"]
     rows = tela.options({key: models[key]["path"] for key in models}, settings, pack.location(),
                         first=str(keyframe), last=str(keyframe) if anchor_end else None, prompt_refs=prompt_refs,
-                        pins=pins, vram_budget=None if budget == "auto" else budget)
+                        pins=pins, vram_budget=None if budget == "auto" else budget, spark=choice.get("spark", False))
     return dict(engine_root=str(pack.location()), engine_version=pack.version, options=rows, prompt=frozen["prompt"],
                 seed=int(spec["seed"]), width=width, height=height, frames=settings["frames"], fps=settings["fps"],
                 sheets=sheets, target=str(attempt / "tela"))
