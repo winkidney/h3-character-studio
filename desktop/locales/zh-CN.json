@@ -879,6 +879,6 @@
   "engine.spark": "加速采样（稀疏注意力）",
   "engine.sparkHelp": "长片段最多约快三分之一，短片段约快 10–15%。效果接近，但不再与 ComfyUI 逐帧一致。",
   "engine.ramBudget": "内存上限",
-  "engine.ramAuto": "自动",
-  "engine.ramHelp": "自动会把 H3 权重留在内存里，大内存机器上约占 18 GB。限定 8 GB 时约占 5.5 GB，稍慢一些，结果相同。"
+  "engine.ramAuto": "不限制",
+  "engine.ramHelp": "不限制时 tela 把 H3 权重全部留在内存里，大内存机器上约占 18 GB。16 GB（默认）约占 13 GB，速度不变；8 GB 约占 5.5 GB，慢约 20%。结果都相同。"
 }
