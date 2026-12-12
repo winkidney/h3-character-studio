@@ -1,4 +1,5 @@
-import {DownloadIcon} from 'lucide-react';
+import {useState} from 'react';
+import {DownloadIcon, Settings2Icon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Checkbox} from '@/components/ui/checkbox';
 import {Label} from '@/components/ui/label';
@@ -23,11 +24,15 @@ export function telaIssue(common:MotionCommon, engine?:EngineState):Problem|unde
 export function EngineSection({state,run,background,busy}:{state:State;run:Invoke;background:Invoke;busy:boolean}) {
   const {t}=useI18n();
   const engine=state.engine;
+  // Most people keep ComfyUI, so the choice starts folded unless tela is already in use.
+  const [open,setOpen]=useState(engine?.engine==='tela');
   if(!engine)return null;
   const locked=busy||!state.models.selectable;
   const tela=engine.engine==='tela';
-  return <section className="engine-section" aria-labelledby="engine-title">
-    <h3 id="engine-title">{t('engine.title')}</h3>
+  return <details className="setup-disclosure engine-section" open={open}
+    onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary><Settings2Icon aria-hidden/><span id="engine-title">{t('engine.title')}</span>
+      <small>{t(`engine.${engine.engine}`)}</small></summary>
     <RadioGroup value={engine.engine} disabled={locked} aria-labelledby="engine-title" className="bundle-mode"
       onValueChange={value=>void run('engine.select',{engine:value})}>
       {engines.map(name=><Label key={name} htmlFor={`engine-${name}`} data-selected={engine.engine===name}>
@@ -58,5 +63,5 @@ export function EngineSection({state,run,background,busy}:{state:State;run:Invok
       </Label>
       <small>{t('engine.telaLimits')}</small>
     </div>}
-  </section>;
+  </details>;
 }
