@@ -695,7 +695,7 @@ class Studio:
                 if self.h3_configuration_busy(self.runtime.native_active()):
                     raise Notice("h3Setup.configurationBusy",
                                  "Wait for H3 to start or the current task to finish, or return from ComfyUI")
-                self.engine.set(args.get("engine"), args.get("vram_budget"))
+                self.engine.set(args.get("engine"), args.get("vram_budget"), args.get("spark"))
             self.request_h3_preparation()
             return self.current()
         if method in ("models.select", "models.download", "pack.install", "runtime.select", "runtime.auto",

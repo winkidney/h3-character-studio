@@ -500,6 +500,8 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .engine-tela {border-top:1px solid var(--border); margin-top:8px; padding-top:6px}
 .engine-tela small {display:block; color:var(--muted-ink); font-size:.75rem; line-height:1.35}
 .engine-tela .preference-row>label {font-size:.89rem; font-weight:610}
+.engine-spark {display:flex; align-items:flex-start; gap:8px; margin:6px 0}
+.engine-spark strong {display:block; font-weight:620}
 .preference-options {display:flex; flex-wrap:wrap; gap:7px 16px}
 .preference-options label {cursor:pointer; min-height:26px}
 .task {margin:8px 0}

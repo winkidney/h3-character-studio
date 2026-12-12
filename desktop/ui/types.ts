@@ -99,7 +99,7 @@ export type State = {project: Project | null; recent: string[]; presets: Preset[
   h3: H3Readiness | null; setup_progress: SetupProgress | null; native_active:boolean; legacy_shutdown_failed?:boolean;
   engine?:EngineState};
 export type Engine = 'comfyui'|'tela';
-export type EngineState = {engine:Engine; vram_budget:string; vram_budgets:string[]; tela_samplers:string[];
+export type EngineState = {engine:Engine; vram_budget:string; spark:boolean; vram_budgets:string[]; tela_samplers:string[];
   tela_schedulers:string[]; tela:{ready:boolean; version:string; archive:string; size:number; path:string; development:boolean}};
 export type SetupProgress = Message & {bytes_done?:number; bytes_total?:number; rate?:number; step?:number; steps?:number; cancellable?:boolean};
 export type SetupNotice = {error:boolean; issue:Issue; warning?:Issue};

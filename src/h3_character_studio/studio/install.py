@@ -423,9 +423,10 @@ class EngineChoice:
         stored = read_json(self.path) if self.path.exists() else {}
         engine = stored.get("engine") if stored.get("engine") in ENGINES else "comfyui"
         budget = stored.get("vram_budget") if stored.get("vram_budget") in VRAM_BUDGETS else "auto"
-        return {"engine": engine, "vram_budget": budget}
+        # Sparse attention is faster but no longer follows ComfyUI's dense attention, so it is opt-in.
+        return {"engine": engine, "vram_budget": budget, "spark": stored.get("spark") is True}
 
-    def set(self, engine=None, vram_budget=None):
+    def set(self, engine=None, vram_budget=None, spark=None):
         value = self.get()
         if engine is not None:
             if engine not in ENGINES:
@@ -435,6 +436,10 @@ class EngineChoice:
             if vram_budget not in VRAM_BUDGETS:
                 raise ValueError("Choose a listed VRAM limit")
             value["vram_budget"] = vram_budget
+        if spark is not None:
+            if type(spark) is not bool:
+                raise ValueError("Spark must be on or off")
+            value["spark"] = spark
         core.write_json(self.path, value)
         return value
 
