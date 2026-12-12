@@ -68,7 +68,7 @@ Windows x64 下载 NSIS 的 `.exe`。Linux x64 下载 AppImage，赋予执行权
 **设置 → H3 生成 → H3 引擎** 可选 ComfyUI（默认）或 tela（实验）。两者使用同一套权重、提示词、种子和采样日程；抠图、像素加工和导出不变，ToonOut 仍由 H3 运行包执行，所以 tela 也需要运行包。
 
 - tela 是 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的原生 CUDA 引擎，版本和压缩包 SHA-256 固定在 `src/h3_character_studio/data/tela.lock.json`。选中后在同一页 **下载 tela**，或导入带 tela 的离线包；解压到 Studio 数据目录的 `engines/tela-<版本>/`。开发时可用环境变量 `H3_TELA_ENGINE=<解压目录>` 指向已有构建。
-- tela 每次在独立子进程里渲染，结束即释放显存，再交给 ToonOut。**显存上限** 默认自动，也可限定 6–24 GB；上限只决定多少 DiT 块常驻显存、其余从内存流式读取，不改变生成结果；8 GB 显卡可选 6 GB。**加速采样** 打开 tela 的稀疏注意力，默认关闭：开启后结果仍接近，但不再与 ComfyUI 逐帧一致。
+- tela 每次在独立子进程里渲染，结束即释放显存，再交给 ToonOut。**显存上限** 默认自动，也可限定 6–24 GB；上限只决定多少 DiT 块常驻显存、其余从内存流式读取，不改变生成结果；自动按空闲显存选择，8 GB 显卡用自动即可。tela 把 DiT 权重放进主机内存，大内存机器上约占 18 GB，内存较少时自动收缩。**加速采样** 打开 tela 的稀疏注意力，默认关闭：开启后结果仍接近，但不再与 ComfyUI 逐帧一致。
 - 映射：首尾帧模式等同 `MiniMaxH3ImageToVideo` 的首尾帧；全局设计图模式把当前视图和设计图只送进提示词编码器（与不接 VAE 的 `MiniMaxH3ReferenceToVideo` 一致），再用首尾帧锚定；姿势引导是对应帧的关键帧。噪声生成器与 ComfyUI 不同，同一种子不会得到逐像素相同的结果。效果、时间和显存对照见[实验记录](experiments/2026-12-13-tela-engine.md)。
 - tela 只支持 simple 调度器、denoise 为 1 和部分采样器；其他设置在动作卡上标为不可生成。已开始的任务始终用接下它的引擎完成。任务目录保留 `tela-request.json`、`tela.log` 和等价的 `workflow.api.json`，**在 ComfyUI 中打开** 仍可用。
 

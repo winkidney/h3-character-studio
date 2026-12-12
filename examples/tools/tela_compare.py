@@ -50,10 +50,14 @@ def recorded_request(run):
 
 
 class Monitor:
-    """Samples whole-GPU memory with nvidia-smi and this process's peak RSS."""
+    """Samples whole-GPU memory with nvidia-smi and this process's anonymous and file-backed RSS.
+
+    File-backed pages are mapped weights the kernel can drop; anonymous memory is what the render needs.
+    """
 
     def __init__(self):
         self.peak_gpu, self.baseline_gpu, self.stop = 0, None, threading.Event()
+        self.peak_anon = self.peak_file = 0
         self.thread = threading.Thread(target=self.run, daemon=True)
 
     def gpu_used(self):
@@ -64,6 +68,9 @@ class Monitor:
     def run(self):
         while not self.stop.wait(.5):
             self.peak_gpu = max(self.peak_gpu, self.gpu_used())
+            status = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines() if ":" in line)
+            self.peak_anon = max(self.peak_anon, int(status.get("RssAnon", "0 kB").split()[0]) // 1024)
+            self.peak_file = max(self.peak_file, int(status.get("RssFile", "0 kB").split()[0]) // 1024)
 
     def __enter__(self):
         self.baseline_gpu = self.gpu_used()
@@ -124,11 +131,12 @@ def main():
                   frames=len(frames), expected_frames=request["frames"],
                   open_s=round(loaded - started, 2), render_s=round(finished - loaded, 2),
                   total_s=round(finished - started, 2), gpu_baseline_mib=monitor.baseline_gpu,
-                  gpu_peak_mib=monitor.peak_gpu, peak_rss_mib=peak_rss_mib(), timing=timing,
+                  gpu_peak_mib=monitor.peak_gpu, peak_rss_mib=peak_rss_mib(), peak_anon_mib=monitor.peak_anon,
+                  peak_file_mib=monitor.peak_file, timing=timing,
                   stages=[dict(t=round(t, 2), **e) for t, e in events if e["stage"] not in ("block",)][-80:])
     (args.out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps({k: report[k] for k in ("frames", "open_s", "render_s", "total_s", "gpu_peak_mib",
-                                             "peak_rss_mib")}))
+                                             "peak_rss_mib", "peak_anon_mib", "peak_file_mib")}))
 
 
 if __name__ == "__main__":
