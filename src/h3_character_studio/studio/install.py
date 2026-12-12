@@ -412,7 +412,7 @@ class RuntimePack:
 ENGINES = ("comfyui", "tela")
 VRAM_BUDGETS = ("auto", "6gb", "8gb", "10gb", "12gb", "16gb", "24gb")
 # tela keeps DiT weights in host memory sized from physical RAM; a lower limit streams the rest from disk.
-RAM_BUDGETS = {"auto": None, "16gb": 16384, "12gb": 12288}
+RAM_BUDGETS = {"auto": None, "16gb": 16384, "8gb": 8192}
 
 
 class EngineChoice:

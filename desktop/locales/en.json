@@ -880,5 +880,5 @@
   "engine.sparkHelp": "Up to about a third faster on long clips, 10–15% on short ones. Results stay close but no longer match ComfyUI frame for frame.",
   "engine.ramBudget": "Memory limit",
   "engine.ramAuto": "Automatic",
-  "engine.ramHelp": "Automatic keeps the H3 weights in memory, about 18 GB on large machines. A 12 GB limit needs about 8 GB and renders a little slower; results are the same."
+  "engine.ramHelp": "Automatic keeps the H3 weights in memory, about 18 GB on large machines. An 8 GB limit needs about 5.5 GB and renders a little slower; results are the same."
 }

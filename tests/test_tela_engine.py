@@ -175,9 +175,9 @@ class TelaEngineTests(unittest.TestCase):
         attempt.mkdir()
         updates = []
         with mock.patch.object(runtime.subprocess, "Popen", FakeProcess):
-            source = runtime.h3_tela(self.pack(), dict(engine="tela", vram_budget="auto", ram_budget="12gb"), MODELS,
+            source = runtime.h3_tela(self.pack(), dict(engine="tela", vram_budget="auto", ram_budget="8gb"), MODELS,
                                      self.root, attempt, spec, cancelled=lambda: False, progress=updates.append)
-        self.assertEqual(FakeProcess.env["H3_HOST_RAM_MB"], "12288")
+        self.assertEqual(FakeProcess.env["H3_HOST_RAM_MB"], "8192")
         self.assertEqual(len(source["frames"]), 22)
         self.assertEqual(source["provenance"]["engine"], "tela")
         self.assertEqual(FakeEngine.calls[0]["sheets"], [(256, 256), (300, 200)])
@@ -207,9 +207,9 @@ class TelaEngineTests(unittest.TestCase):
         choice = install.EngineChoice(self.root)
         self.assertEqual(choice.get(), dict(engine="comfyui", vram_budget="auto", ram_budget="auto", spark=False))
         self.assertEqual(choice.set("tela", "8gb"), dict(engine="tela", vram_budget="8gb", ram_budget="auto", spark=False))
-        self.assertEqual(choice.set(ram_budget="12gb")["ram_budget"], "12gb")
+        self.assertEqual(choice.set(ram_budget="8gb")["ram_budget"], "8gb")
         with self.assertRaises(ValueError):
-            choice.set(ram_budget="8gb")
+            choice.set(ram_budget="12gb")
         self.assertTrue(choice.set(spark=True)["spark"])
         with self.assertRaises(ValueError):
             choice.set(spark="on")
