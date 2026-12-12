@@ -522,7 +522,7 @@ class Studio:
                     models=models, h3=self.current_h3(location, models), setup_progress=self.setup_progress,
                     sources=self.sources.get(), export_progress=self.export_progress, matting=self.matting.status(),
                     native_active=native_active, engine=dict(self.engine.get(), tela=self.tela.status(),
-                                                             vram_budgets=install.VRAM_BUDGETS,
+                                                             vram_budgets=install.VRAM_BUDGETS, ram_budgets=list(install.RAM_BUDGETS),
                                                              tela_samplers=tela.SAMPLERS, tela_schedulers=tela.SCHEDULERS),
                     legacy_shutdown_failed=self.runtime.legacy_shutdown_failed())
 
@@ -695,7 +695,7 @@ class Studio:
                 if self.h3_configuration_busy(self.runtime.native_active()):
                     raise Notice("h3Setup.configurationBusy",
                                  "Wait for H3 to start or the current task to finish, or return from ComfyUI")
-                self.engine.set(args.get("engine"), args.get("vram_budget"), args.get("spark"))
+                self.engine.set(args.get("engine"), args.get("vram_budget"), args.get("spark"), args.get("ram_budget"))
             self.request_h3_preparation()
             return self.current()
         if method in ("models.select", "models.download", "pack.install", "runtime.select", "runtime.auto",

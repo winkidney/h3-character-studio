@@ -48,8 +48,10 @@ class FakeEngine:
 
 class FakeProcess:
     """Runs the worker in this process so the parent sees the same JSON lines a child would print."""
+    env = None
 
-    def __init__(self, arguments, **_):
+    def __init__(self, arguments, env=None, **_):
+        FakeProcess.env = env
         out = io.StringIO()
         with contextlib.redirect_stdout(out), mock.patch.object(tela, "Engine", FakeEngine):
             try:
@@ -125,6 +127,7 @@ class TelaEngineTests(unittest.TestCase):
         self.assertIn(f"last-frame={keyframe}", rows)
         self.assertIn("vram-budget=8gb", rows)
         self.assertIn("spark=off", rows)
+        self.assertIsNone(request["host_ram_mb"])
         self.assertIn("lora=none", rows)
         self.assertFalse(any(r.startswith(("prompt-refs", "pins")) for r in rows))
         self.assertEqual(request["sheets"], [])
@@ -172,8 +175,9 @@ class TelaEngineTests(unittest.TestCase):
         attempt.mkdir()
         updates = []
         with mock.patch.object(runtime.subprocess, "Popen", FakeProcess):
-            source = runtime.h3_tela(self.pack(), dict(engine="tela", vram_budget="auto"), MODELS, self.root, attempt,
-                                     spec, cancelled=lambda: False, progress=updates.append)
+            source = runtime.h3_tela(self.pack(), dict(engine="tela", vram_budget="auto", ram_budget="12gb"), MODELS,
+                                     self.root, attempt, spec, cancelled=lambda: False, progress=updates.append)
+        self.assertEqual(FakeProcess.env["H3_HOST_RAM_MB"], "12288")
         self.assertEqual(len(source["frames"]), 22)
         self.assertEqual(source["provenance"]["engine"], "tela")
         self.assertEqual(FakeEngine.calls[0]["sheets"], [(256, 256), (300, 200)])
@@ -201,8 +205,11 @@ class TelaEngineTests(unittest.TestCase):
 
     def test_engine_choice_validates(self):
         choice = install.EngineChoice(self.root)
-        self.assertEqual(choice.get(), dict(engine="comfyui", vram_budget="auto", spark=False))
-        self.assertEqual(choice.set("tela", "8gb"), dict(engine="tela", vram_budget="8gb", spark=False))
+        self.assertEqual(choice.get(), dict(engine="comfyui", vram_budget="auto", ram_budget="auto", spark=False))
+        self.assertEqual(choice.set("tela", "8gb"), dict(engine="tela", vram_budget="8gb", ram_budget="auto", spark=False))
+        self.assertEqual(choice.set(ram_budget="12gb")["ram_budget"], "12gb")
+        with self.assertRaises(ValueError):
+            choice.set(ram_budget="8gb")
         self.assertTrue(choice.set(spark=True)["spark"])
         with self.assertRaises(ValueError):
             choice.set(spark="on")
