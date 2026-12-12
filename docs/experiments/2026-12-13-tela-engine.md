@@ -1,0 +1,55 @@
+# tela 引擎与 ComfyUI 的 H3 对照
+
+用 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) v0.5.20 官方 Linux 发布包重跑三段已有的 ComfyUI H3 片段，比较效果、时间、显存和内存。权重与 Studio 相同（`minimax_h3_fl2va_pruned_int8_convrot`、`qwen3vl_32b_minimax_h3_int8_convrot`、`minimax_h3_video_vae_int8_convrot`），不加 LoRA，`audio=none`。参考图、提示词、种子、尺寸、帧数、采样器和 simple 日程与原运行一致，由 `examples/tools/tela_compare.py` 从运行目录的 `workflow.api.json` 读出。两种引擎的噪声生成器不同，同一种子不会逐像素相同。
+
+机器：RTX 4070 SUPER 12 GB（桌面常驻约 2.5 GB）、30 GB 内存、驱动 580.178.04。显存峰值是整卡占用减去开跑前的占用；内存是进程峰值 RSS。
+
+## 片段
+
+| 片段 | 模式 | 规格 |
+| --- | --- | --- |
+| 金毛·打坐 E | 首尾帧 | 768²，56 帧，40 步，res_multistep，种子 41 |
+| 月饰少女 | 全局设计图 + 首尾帧 | 768²，56 帧，40 步，种子 43 |
+| 大肥鱼·吃白饭 | 全局设计图 + 首尾帧 | 107 帧，12 fps，40 步 |
+
+## 时间与显存
+
+| 片段 | 引擎与设置 | 总时间 | 每步 | 显存峰值 |
+| --- | --- | --- | --- | --- |
+| 金毛 | ComfyUI（原运行，冷启动） | 297 s | — | — |
+| 金毛 | ComfyUI（今日 Studio 队列） | 236 s + 服务启动 10.5 s | 5.21 s | 9.1 GB（含 ToonOut） |
+| 金毛 | tela 自动 | 185 s | 3.72 s | 8.7 GB |
+| 金毛 | tela 8 GB | 161 s* | 3.68 s | 7.3 GB |
+| 金毛 | tela 6 GB | 164 s* | 3.69 s | 5.4 GB |
+| 金毛 | tela 8 GB + spark | 142 s* | 3.23 s | 7.3 GB |
+| 月饰少女 | ComfyUI（原运行） | 247 s | — | — |
+| 月饰少女 | tela 自动 | 196 s | 4.29 s | 8.8 GB |
+| 月饰少女 | tela 8 GB + spark | 177 s | 3.81 s | 7.4 GB |
+| 大肥鱼 | ComfyUI（原运行） | 499 s | — | — |
+| 大肥鱼 | tela 6 GB | 440 s | 10.15 s | 5.5 GB |
+| 大肥鱼 | tela 8 GB + spark | 294 s* | 6.89 s | 7.4 GB |
+
+\* 命中 tela 的提示词缓存，编码约 0.6 s；冷编码约 13 s。总时间含 tela 加载约 9 s。
+
+- 自动、8 GB、6 GB 三种上限输出逐像素相同，每步时间几乎不变：上限只改变常驻显存的 DiT 块数（19/15/10 of 50），其余块从内存流式读取。8 GB 显卡选 6 GB 上限即可，留出桌面占用。
+- 56 帧片段单次生成快 1.27–1.34 倍；spark 每步再快 11–13%，合计 1.4–1.5 倍。107 帧片段不开 spark 只快 1.13 倍；注意力在长片段中占主导，spark 每步快 32%，合计约 1.7 倍。
+- tela 进程峰值内存 17.8–19.5 GB，107 帧时 tela 提示主机内存偏低。ComfyUI 的内存未在同一条件下测量。
+
+## 效果
+
+- 三段的动作、角色身份、像素描边、配色和纯色背景与 ComfyUI 原片一致：金毛都在坐下、呼吸后起身，月饰少女都在原地踏步，大肥鱼都在端碗吃饭。逐帧平均变化量（ComfyUI / tela / tela spark）：金毛 6.19 / 5.02 / 5.06，月饰少女 3.52 / 3.48 / 3.32，大肥鱼 1.78 / 2.22 / 2.05；首尾帧差相近。
+- 768² 局部放大后，毛发、项圈和描边的细节水平相当。
+- spark 输出与非 spark 接近，三段动作一致，个别帧的尾巴姿态、发丝和表情时机不同；默认关闭，在设置中作为加速选项。
+
+## Studio 全流程
+
+同一个金毛任务分别用两种引擎跑完整个 Studio 队列（生成、ToonOut、像素加工），见 `~/h3-tela-lab/scripts/studio_e2e.py`：
+
+- tela：引擎就绪 0.5 s（加载探测），H3 176 s，像素加工 90 s，128/256 px 精灵帧完整、透明边缘干净。来源记录引擎和版本，任务目录保留 `tela-request.json` 与等价的 `workflow.api.json`。
+- ComfyUI：服务启动 10.5 s，H3 236 s；像素加工在边缘检查处要求人工确认（`Ambiguous edge requires review`），这是该次原片的结果，与引擎接入无关。
+
+## 未验证
+
+- Windows 版 tela（`bin/tela.dll`）只按压缩包目录核对了加载路径，未在 Windows 真机运行。
+- 实际 8 GB 显卡未测，结论来自 12 GB 卡上的显存上限。
+- 姿势引导（pins）映射只有单元测试，未与 ComfyUI 的 `MiniMaxH3AddGuide` 出图对比。
