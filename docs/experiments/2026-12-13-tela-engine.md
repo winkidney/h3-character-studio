@@ -107,5 +107,5 @@
 
 ## 未验证
 
-- Windows 版 tela（`bin/tela.dll`）只按压缩包目录核对了加载路径，未在 Windows 真机运行。
+- Windows 版 tela（`bin/tela.dll`）只按压缩包目录核对了加载路径，未在 Windows 真机运行。0.4.0 发布后 Windows 用户反馈每次生成都报 `ffprobe: CreateProcessW failed (win32 error 2)`：tela 按名字调用 ffprobe/ffmpeg 读首尾帧，发布包不带，Linux 上测试时用到的是系统自带的 FFmpeg。0.4.1 起 Studio 固定一份 FFmpeg 随 tela 安装，见 [desktop.md](../desktop.md)。
 - 没有实体 6/8/10 GB 显卡，这些结论来自占用显存后的 12 GB 卡；16 GB 内存同样是模拟。

@@ -6,6 +6,8 @@ so it runs from Studio's own CPU Python in a separate process (see tela_worker).
 import ctypes
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 
 import numpy as np
@@ -95,7 +97,7 @@ def library_path(root):
 def load(root):
     path = library_path(root)
     if os.name == "nt":
-        # CUDA runtime, cuBLASLt and FFmpeg sit beside the engine DLL.
+        # The CUDA runtime and cuBLASLt sit beside the engine DLL.
         os.add_dll_directory(str(path.parent))
     lib = ctypes.CDLL(str(path))
     lib.tela_abi_version.restype = ctypes.c_uint32
@@ -121,6 +123,24 @@ def load(root):
     lib.tela_error.restype = ctypes.c_char_p
     lib.tela_error.argtypes = [ctypes.c_void_p]
     return lib
+
+
+def use_tools(folder):
+    """Put the pinned ffmpeg and ffprobe first on this process's PATH and check that they run.
+
+    tela starts them by name to read the first, last and pose pictures; its releases do not include them,
+    so without this every render fails (on Windows with "ffprobe: CreateProcessW failed (win32 error 2)").
+    """
+    if folder:
+        os.environ["PATH"] = str(folder) + os.pathsep + os.environ.get("PATH", "")
+    for name in ("ffprobe", "ffmpeg"):
+        path = shutil.which(name)
+        if not path:
+            raise RuntimeError(f"tela needs {name}, which is not installed; download tela again in Settings")
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        result = subprocess.run([path, "-version"], capture_output=True, timeout=60, creationflags=flags)
+        if result.returncode:
+            raise RuntimeError(f"{name} does not run: " + result.stderr.decode("utf-8", "replace")[-400:])
 
 
 def free_vram_mib(root):

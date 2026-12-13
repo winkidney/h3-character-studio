@@ -68,12 +68,13 @@ Windows x64 下载 NSIS 的 `.exe`。Linux x64 下载 AppImage，赋予执行权
 **设置 → H3 生成 → H3 引擎** 可选 ComfyUI（默认）或 tela（实验）。两者使用同一套权重、提示词、种子和采样日程；抠图、像素加工和导出不变，ToonOut 仍由 H3 运行包执行，所以 tela 也需要运行包。
 
 - tela 是 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的原生 CUDA 引擎，版本和压缩包 SHA-256 固定在 `src/h3_character_studio/data/tela.lock.json`。选中后在同一页 **下载 tela**，或导入带 tela 的离线包；解压到 Studio 数据目录的 `engines/tela-<版本>/`。开发时可用环境变量 `H3_TELA_ENGINE=<解压目录>` 指向已有构建。
+- tela 读首尾帧和姿势图时按名字调用 `ffprobe` 和 `ffmpeg`，它的发布包不带这两个程序。Studio 固定一份 LGPL 版 FFmpeg（同在 `tela.lock.json`），和 tela 一起下载或随离线包导入，解压到 `engines/ffmpeg-<版本>/`；渲染子进程启动前把它的 `bin/` 放到 PATH 最前，就绪检查时先运行一次 `ffprobe -version` 和 `ffmpeg -version`。0.4.0 装好的 tela 只缺这一项，设置页只补下载 FFmpeg。`H3_TELA_ENGINE` 开发模式下没装固定版本时用 PATH 里的 FFmpeg。
 - tela 每次在独立子进程里渲染，结束即释放显存，再交给 ToonOut。**显存上限** 和 **内存上限** 收在 **内存与显存上限** 里，默认都是自动、速度优先：显存自动时，空闲显存不足约 4.3 GB 时按空闲量减 640 MB 定上限（tela 自己的自动档要求至少 4 GB 空闲才启动），否则由 tela 按空闲显存选择最快的方案，6 GB 显卡也能生成；内存自动时 tela 按本机内存尽量多放常驻权重，大内存机器上约占 18 GB。手动可选显存 3–24 GB、内存 16 GB 或 8 GB（约占 13 GB / 5.5 GB）。上限只决定多少 DiT 块常驻显存或内存、其余流式读取，不改变生成结果。**加速采样** 打开 tela 的稀疏注意力，默认关闭：开启后效果接近，但和不开启时不再逐帧相同。
 - ToonOut 显存不够放下整个模型时，改为骨干网络和解码器轮流占用显存，遮罩逐像素相同，每帧约慢一倍；ToonOut 进程开启 PyTorch 的 expandable segments 以减少碎片。
 - 映射：首尾帧模式等同 `MiniMaxH3ImageToVideo` 的首尾帧；全局设计图模式把当前视图和设计图只送进提示词编码器（与不接 VAE 的 `MiniMaxH3ReferenceToVideo` 一致），再用首尾帧锚定；姿势引导是对应帧的关键帧。噪声生成器与 ComfyUI 不同，同一种子不会得到逐像素相同的结果。效果、时间和显存对照见[实验记录](experiments/2026-12-13-tela-engine.md)。
 - tela 只支持 simple 调度器、denoise 为 1 和部分采样器；其他设置在动作卡上标为不可生成。已开始的任务始终用接下它的引擎完成。任务目录保留 `tela-request.json`、`tela.log` 和等价的 `workflow.api.json`，**在 ComfyUI 中打开** 仍可用。
 
-制作离线包：在有完整权重和运行包的机器上执行 `python desktop/package.py offline-bundle --runtime-manifest <运行包清单> --models-root <模型目录> --output <空目录>`，加 `--tela-archive <tela 压缩包>` 可同时带上 tela（须与锁定的版本一致）。三项可任意组合。同一磁盘上用硬链接，不重复占用空间，并会生成 `SHA256SUMS.txt`。离线包超过 GitHub Release 的单文件上限，用网盘或移动硬盘分发。
+制作离线包：在有完整权重和运行包的机器上执行 `python desktop/package.py offline-bundle --runtime-manifest <运行包清单> --models-root <模型目录> --output <空目录>`，加 `--tela-archive <tela 压缩包> --ffmpeg-archive <FFmpeg 压缩包>` 可同时带上 tela 和它需要的 FFmpeg（两者都须与锁定的版本一致）。三项可任意组合。同一磁盘上用硬链接，不重复占用空间，并会生成 `SHA256SUMS.txt`。离线包超过 GitHub Release 的单文件上限，用网盘或移动硬盘分发。
 - 任务和失败记录保存在工程。暂停派发不终止当前任务。已知原生任务可查询，未确认的提交不会自动再跑。取消或失败的任务可点 **按原设置重试**，用提交时冻结的参数重跑，结果是新版本；要用新配方，请在卡片上重新生成或加工。CUDA 内存不足时减少 H3 画布、帧数或步数，并在 GPU 空闲时重试。
 
 ## 关闭 Studio
