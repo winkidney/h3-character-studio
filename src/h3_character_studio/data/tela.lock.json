@@ -9,5 +9,17 @@
                   "sha256": "dab5251d125615d40a5582885b649e90bce7a2dab7bdd65ddb8ecf45065046ca"},
     "windows-x64": {"name": "tela-windows-x86_64.zip", "size": 600650037,
                     "sha256": "5d75428e4c04ff92f2f535a30825bc18baa607284d01f0b460bff7813f8e86f9"}
+  },
+  "ffmpeg": {
+    "version": "n8.1.4-18-g22b33bc196",
+    "license": "LGPL-2.1-or-later",
+    "build": "https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-12-13-12-49",
+    "base": "https://github.com/winkidney/h3-character-studio/releases/download/v0.4.1/",
+    "assets": {
+      "linux-x64": {"name": "ffmpeg-n8.1.4-18-g22b33bc196-linux64-lgpl-8.1.tar.xz", "size": 56527484,
+                    "sha256": "9ace05149d54470ffd49eb9db1ce2ecfc9bdb3431f921c6a617335e9532edf6b"},
+      "windows-x64": {"name": "ffmpeg-n8.1.4-18-g22b33bc196-win64-lgpl-shared-8.1.zip", "size": 81598089,
+                      "sha256": "592f2e69cfe0ba612b2f2335cb6dbc01b08894271ad71fcef000d44d088e8786"}
+    }
   }
 }

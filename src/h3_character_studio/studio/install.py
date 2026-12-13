@@ -462,10 +462,23 @@ def tela_asset():
     return lock, lock["assets"][key]
 
 
-class TelaPack:
-    """The pinned tela release archive, unpacked once into the Studio home.
+def ffmpeg_asset():
+    lock = tela_lock()["ffmpeg"]
+    return lock, lock["assets"][platform_id().rsplit("-", 1)[0]]
 
-    H3_TELA_ENGINE may point at an unpacked release for development; it is used as is.
+
+def ffmpeg_tools():
+    suffix = ".exe" if os.name == "nt" else ""
+    return ("ffmpeg" + suffix, "ffprobe" + suffix)
+
+
+class TelaPack:
+    """The pinned tela release archive and the FFmpeg tools it runs, unpacked once into the Studio home.
+
+    tela reads the first, last and pose pictures by running ffprobe and ffmpeg found on PATH, and its releases ship
+    neither; Studio therefore pins an LGPL FFmpeg build and puts it first on the tela worker's PATH.
+    H3_TELA_ENGINE may point at an unpacked release for development; it is used as is, with FFmpeg from PATH
+    unless the pinned tools are installed.
     """
 
     def __init__(self, home):
@@ -474,13 +487,15 @@ class TelaPack:
         self.version = lock["version"]
         self.base = f"https://github.com/{lock['repo']}/releases/download/{self.version}/"
         self.root = self.home / "engines" / f"tela-{self.version}"
+        self.tools_lock, self.tools_asset = ffmpeg_asset()
+        self.tools_root = self.home / "engines" / f"ffmpeg-{self.tools_lock['version']}"
         override = os.environ.get("H3_TELA_ENGINE")
         self.override = Path(override).expanduser().resolve() if override else None
 
     def location(self):
         return self.override or self.root
 
-    def ready(self):
+    def engine_ready(self):
         root = self.location()
         try:
             from . import tela
@@ -492,34 +507,71 @@ class TelaPack:
         except (OSError, ValueError):
             return False
 
-    def status(self):
-        return dict(ready=self.ready(), version=self.version, archive=self.asset["name"], size=self.asset["size"],
-                    path=str(self.location()), development=bool(self.override))
+    def tools_dir(self):
+        """The folder with the pinned ffmpeg and ffprobe, or None when they are not installed."""
+        try:
+            info = read_json(self.tools_root / "installed.json")
+        except (OSError, ValueError):
+            return None
+        folder = self.tools_root / str(info.get("bin", ""))
+        if info.get("sha256") != self.tools_asset["sha256"] or not all((folder / name).is_file() for name in ffmpeg_tools()):
+            return None
+        return folder
 
-    def install(self, archive=None, progress=lambda _: None, *, cancelled=lambda: False, step=1, steps=1):
-        """Install from the release (archive=None) or a local copy of the pinned archive, e.g. an offline bundle."""
+    def tools_ready(self):
+        if self.tools_dir():
+            return True
+        return bool(self.override and shutil.which("ffmpeg") and shutil.which("ffprobe"))
+
+    def ready(self):
+        return self.engine_ready() and self.tools_ready()
+
+    def missing_size(self):
+        return (0 if self.engine_ready() else self.asset["size"]) + (0 if self.tools_ready() else self.tools_asset["size"])
+
+    def status(self):
+        engine, tools = self.engine_ready(), self.tools_ready()
+        return dict(ready=engine and tools, engine_ready=engine, tools_ready=tools, version=self.version,
+                    archive=self.asset["name"], size=self.missing_size(), path=str(self.location()),
+                    development=bool(self.override))
+
+    def install(self, archive=None, progress=lambda _: None, *, cancelled=lambda: False, step=1, steps=1,
+                tools_archive=None):
+        """Install what is missing from the releases (archive=None) or local copies of the pinned archives,
+        e.g. an offline bundle. An install made before FFmpeg was pinned only gains the tools."""
         check_stop(cancelled)
         if self.ready():
             return self.status()
-        if self.override:
-            raise ValueError("H3_TELA_ENGINE points at a folder without the tela library")
-        name, size, sha = self.asset["name"], self.asset["size"], self.asset["sha256"]
+        if not self.engine_ready():
+            if self.override:
+                raise ValueError("H3_TELA_ENGINE points at a folder without the tela library")
+            self.install_engine(archive, progress, cancelled, step, steps)
+        if not self.tools_ready():
+            self.install_tools(tools_archive, progress, cancelled, step, steps)
+        return self.status()
+
+    def fetch(self, url, archive, asset, progress, cancelled, step, steps):
+        name, size, sha = asset["name"], asset["size"], asset["sha256"]
         if archive is None:
             archive = self.home / "downloads" / name
             meter = Meter(progress, "progress.prepareDownload", size, step=step, steps=steps)
-            download(self.base + name, archive, size, sha, progress, cancelled=cancelled, meter=meter)
+            download(url + name, archive, size, sha, progress, cancelled=cancelled, meter=meter)
         else:
             archive = Path(archive).resolve(strict=True)
             meter = Meter(progress, "progress.verifyBundle", size, step=step, steps=steps)
             meter.stage("progress.verifyBundle", file=archive.name)
             hash_verified(archive, size, sha, meter, cancelled=cancelled)
-        self.root.parent.mkdir(parents=True, exist_ok=True)
-        if free_space(self.root.parent) < 3 * size:
+        return archive
+
+    def unpack_into(self, archive, root, size, progress, cancelled, step, steps, check, receipt):
+        """Unpack beside `root`, check the result, write its receipt and only then move it into place."""
+        root.parent.mkdir(parents=True, exist_ok=True)
+        if free_space(root.parent) < 3 * size:
             raise Notice("setup.noSpace", "Not enough free space to unpack the tela engine")
-        if self.root.exists():
+        if root.exists():
             # An earlier unpack that never got its receipt; it was never used.
-            shutil.rmtree(self.root)
-        with tempfile.TemporaryDirectory(prefix=".tela-", dir=self.root.parent) as working:
+            shutil.rmtree(root)
+        with tempfile.TemporaryDirectory(prefix=".tela-", dir=root.parent) as working:
             target = Path(working) / "install"
             target.mkdir()
             meter = Meter(progress, "progress.extract", size, step=step, steps=steps)
@@ -528,14 +580,29 @@ class TelaPack:
             # Releases unpack either flat or inside one top-level folder.
             entries = [e for e in target.iterdir()]
             top = entries[0] if len(entries) == 1 and entries[0].is_dir() else target
-            from . import tela
-            tela.library_path(top)
-            core.write_json(top / "installed.json", {"version": self.version, "sha256": sha, "archive": name})
+            check(top)
+            core.write_json(top / "installed.json", receipt)
             check_stop(cancelled)
-            top.replace(self.root)
+            top.replace(root)
         if archive.parent == self.home / "downloads":
             archive.unlink(missing_ok=True)
-        return self.status()
+
+    def install_engine(self, archive, progress, cancelled, step, steps):
+        archive = self.fetch(self.base, archive, self.asset, progress, cancelled, step, steps)
+        from . import tela
+        self.unpack_into(archive, self.root, self.asset["size"], progress, cancelled, step, steps, tela.library_path,
+                         {"version": self.version, "sha256": self.asset["sha256"], "archive": self.asset["name"]})
+
+    def install_tools(self, archive, progress, cancelled, step, steps):
+        archive = self.fetch(self.tools_lock["base"], archive, self.tools_asset, progress, cancelled, step, steps)
+
+        def check(top):
+            if not all((top / "bin" / name).is_file() for name in ffmpeg_tools()):
+                raise ValueError("The FFmpeg archive has no bin/ffmpeg and bin/ffprobe")
+
+        self.unpack_into(archive, self.tools_root, self.tools_asset["size"], progress, cancelled, step, steps, check,
+                         {"version": self.tools_lock["version"], "sha256": self.tools_asset["sha256"],
+                          "archive": self.tools_asset["name"], "bin": "bin"})
 
 
 def unpack(archive, target, cancelled):
@@ -554,7 +621,7 @@ def unpack(archive, target, cancelled):
                     raise ValueError("The tela archive exceeds the extraction limit")
                 bundle.extract(member, target)
         return
-    with tarfile.open(archive, mode="r:gz") as tar:
+    with tarfile.open(archive, mode="r:*") as tar:
         total = 0
         for member in tar:
             check_stop(cancelled)

@@ -62,6 +62,22 @@ jobs:
           if [ '${{ matrix.os }}' = windows ]; then worker=desktop/resources/python/python.exe; fi
           export PYTHONPATH="$PWD/desktop/resources/source"
           "$worker" -B desktop/verify_runtime.py desktop/release/h3-runtime-"$RELEASE_TAG"-${{ matrix.os }}-x64-cu130.json
+      - name: Verify the FFmpeg tools tela runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          lock=src/h3_character_studio/data/tela.lock.json
+          name=$(python -c "import json,sys; print(json.load(open(sys.argv[1]))['ffmpeg']['assets']['${{ matrix.os }}-x64']['name'])" "$lock")
+          build=$(python -c "import json,sys; print(json.load(open(sys.argv[1]))['ffmpeg']['build'].rsplit('/', 1)[1])" "$lock")
+          mkdir "$RUNNER_TEMP/ffmpeg"
+          # The release draft carries the re-hosted copy; before it is uploaded, use the original build.
+          gh release download "$RELEASE_TAG" --pattern "$name" --dir "$RUNNER_TEMP/ffmpeg" \
+            || gh release download "$build" -R BtbN/FFmpeg-Builds --pattern "$name" --dir "$RUNNER_TEMP/ffmpeg"
+          worker=desktop/resources/python/bin/python3
+          if [ '${{ matrix.os }}' = windows ]; then worker=desktop/resources/python/python.exe; fi
+          export PYTHONPATH="$PWD/desktop/resources/source"
+          "$worker" -B desktop/verify_tela_tools.py "$RUNNER_TEMP/ffmpeg/$name"
       - name: Build installer
         run: npm --prefix desktop run pack
         env:

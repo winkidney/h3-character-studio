@@ -2,7 +2,8 @@
 
 The bundle file itself is not trusted. Every component is checked against data this
 Studio build already pins: the runtime manifest SHA-256, the model lock and the tela lock.
-A bundle with the tela archive serves both engines; one without it serves ComfyUI only.
+A bundle with the tela archive serves both engines; one without it serves ComfyUI only. Bundles made since
+0.4.1 also carry the pinned FFmpeg archive tela needs; with an older bundle Studio downloads it.
 """
 from pathlib import Path
 import re
@@ -54,22 +55,34 @@ class Bundle:
         return self.folder / name
 
     def parse_tela(self, value):
+        self.tela_tools = None
         if value is None:
             return None
         _, asset = install.tela_asset()
         name = value.get("archive") if isinstance(value, dict) else None
         if name != asset["name"] or value.get("size") != asset["size"] or value.get("sha256") != asset["sha256"]:
             raise Notice("bundle.telaMismatch", "The bundle's tela engine does not match this Studio build")
+        tools = value.get("ffmpeg")
+        if tools is not None:
+            _, pinned = install.ffmpeg_asset()
+            if not isinstance(tools, dict) or any(tools.get(key) != pinned[key] for key in ("name", "size", "sha256")):
+                raise Notice("bundle.telaMismatch", "The bundle's FFmpeg tools do not match this Studio build")
+            self.tela_tools = self.folder / pinned["name"]
         return self.folder / name
 
     def tela_status(self, tela):
         if not self.tela:
             return dict(included=False)
-        status = dict(included=True, installed=bool(tela and tela.ready()), size=tela.asset["size"] if tela else 0,
+        status = dict(included=True, installed=bool(tela and tela.ready()), size=tela.missing_size() if tela else 0,
                       issue=None, skipped=tela is None or bool(tela.override))
         if not status["installed"] and not status["skipped"]:
-            if not self.tela.is_file() or self.tela.stat().st_size != tela.asset["size"]:
-                status["issue"] = {"key": "bundle.fileMissing", "values": {"file": self.tela.name}}
+            wanted = [(self.tela, tela.asset["size"])] if not tela.engine_ready() else []
+            if self.tela_tools and not tela.tools_ready():
+                wanted.append((self.tela_tools, tela.tools_asset["size"]))
+            for path, size in wanted:
+                if not path.is_file() or path.stat().st_size != size:
+                    status["issue"] = {"key": "bundle.fileMissing", "values": {"file": path.name}}
+                    break
         return status
 
     def parse_models(self, rows):
@@ -180,7 +193,7 @@ class Bundle:
             pack.install(self.runtime, progress, cancelled=cancelled, step=step, steps=steps)
         if tela_step:
             step += 1
-            tela.install(self.tela, progress, cancelled=cancelled, step=step, steps=steps)
+            tela.install(self.tela, progress, cancelled=cancelled, step=step, steps=steps, tools_archive=self.tela_tools)
         if mode == "reference":
             # Do not change the active model folder until all requested H3 components have passed.
             install.check_stop(cancelled)

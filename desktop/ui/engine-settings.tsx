@@ -42,11 +42,14 @@ export function EngineSection({state,run,background,busy}:{state:State;run:Invok
     </RadioGroup>
     {!state.models.selectable&&!busy&&<p className="blocked-hint" role="status">{t('h3Setup.configurationBusy')}</p>}
     {tela&&<div className="engine-tela">
+      {/* An install from 0.4.0 has the engine but not the FFmpeg tools tela reads pictures with; only those download. */}
       <p role="status">{engine.tela.ready?t(engine.tela.development?'engine.telaDevelopment':'engine.telaInstalled',
-        {version:engine.tela.version,path:engine.tela.path}):t('engine.telaMissing',{version:engine.tela.version})}</p>
+        {version:engine.tela.version,path:engine.tela.path}):
+        engine.tela.engine_ready?t('engine.telaToolsMissing'):t('engine.telaMissing',{version:engine.tela.version})}</p>
       {!engine.tela.ready&&<div className="inline wrap">
         <Button size="sm" disabled={busy} onClick={()=>void background('tela.install')}>
-          <DownloadIcon aria-hidden/>{t('engine.telaDownload',{size:formatBytes(engine.tela.size)})}</Button>
+          <DownloadIcon aria-hidden/>{t(engine.tela.engine_ready?'engine.telaToolsDownload':'engine.telaDownload',
+            {size:formatBytes(engine.tela.size)})}</Button>
         <small>{t('engine.telaBundle')}</small>
       </div>}
       <Label htmlFor="engine-spark" className="engine-spark">

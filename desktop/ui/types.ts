@@ -100,7 +100,7 @@ export type State = {project: Project | null; recent: string[]; presets: Preset[
   engine?:EngineState};
 export type Engine = 'comfyui'|'tela';
 export type EngineState = {engine:Engine; vram_budget:string; ram_budget:string; spark:boolean; vram_budgets:string[]; ram_budgets:string[]; tela_samplers:string[];
-  tela_schedulers:string[]; tela:{ready:boolean; version:string; archive:string; size:number; path:string; development:boolean}};
+  tela_schedulers:string[]; tela:{ready:boolean; engine_ready?:boolean; tools_ready?:boolean; version:string; archive:string; size:number; path:string; development:boolean}};
 export type SetupProgress = Message & {bytes_done?:number; bytes_total?:number; rate?:number; step?:number; steps?:number; cancellable?:boolean};
 export type SetupNotice = {error:boolean; issue:Issue; warning?:Issue};
 export type BundleReport = {path:string; name:string; release?:string; target_root:string; free_bytes:number|null;

@@ -2,7 +2,9 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
+import stat
 import tarfile
 import tempfile
 import unittest
@@ -49,12 +51,14 @@ class FakeEngine:
 class FakeProcess:
     """Runs the worker in this process so the parent sees the same JSON lines a child would print."""
     env = None
+    tools = []
 
     def __init__(self, arguments, env=None, **_):
         FakeProcess.env = env
         out = io.StringIO()
         with contextlib.redirect_stdout(out), mock.patch.object(tela, "Engine", FakeEngine), \
-                mock.patch.object(tela, "free_vram_mib", lambda root: 3660):
+                mock.patch.object(tela, "free_vram_mib", lambda root: 3660), \
+                mock.patch.object(tela, "use_tools", FakeProcess.tools.append):
             try:
                 tela_worker.main(arguments[3:])
                 self.returncode = 0
@@ -97,6 +101,7 @@ class TelaEngineTests(unittest.TestCase):
     def pack(self):
         pack = mock.Mock()
         pack.location.return_value = self.root / "engine"
+        pack.tools_dir.return_value = self.root / "ffmpeg" / "bin"
         pack.version = "v0.5.20"
         return pack
 
@@ -175,10 +180,13 @@ class TelaEngineTests(unittest.TestCase):
         attempt = self.root / "take"
         attempt.mkdir()
         updates = []
+        FakeProcess.tools = []
         with mock.patch.object(runtime.subprocess, "Popen", FakeProcess):
             source = runtime.h3_tela(self.pack(), dict(engine="tela", vram_budget="auto", ram_budget="8gb"), MODELS,
                                      self.root, attempt, spec, cancelled=lambda: False, progress=updates.append)
         self.assertEqual(FakeProcess.env["H3_HOST_RAM_MB"], "8192")
+        # tela reads the pictures with ffprobe and ffmpeg; the worker puts the pinned ones first on PATH.
+        self.assertEqual(FakeProcess.tools, [str(self.root / "ffmpeg" / "bin")])
         self.assertEqual(len(source["frames"]), 22)
         self.assertEqual(source["provenance"]["engine"], "tela")
         self.assertEqual(FakeEngine.calls[0]["sheets"], [(256, 256), (300, 200)])
@@ -239,42 +247,117 @@ class TelaEngineTests(unittest.TestCase):
             tar.add(stage, arcname="tela-release")
         return path
 
-    def test_pack_installs_only_the_pinned_archive(self):
-        path = self.archive()
+    def tools_archive(self, name="ffmpeg.tar.xz"):
+        stage = self.root / "stage" / "ffmpeg-build"
+        (stage / "bin").mkdir(parents=True)
+        for tool in install.ffmpeg_tools():
+            (stage / "bin" / tool).write_bytes(b"not really ffmpeg")
+        path = self.root / name
+        with tarfile.open(path, "w:xz") as tar:
+            tar.add(stage, arcname="ffmpeg-build")
+        return path
+
+    def pinned(self, path, tools):
+        """Pin the given test archives in place of the real tela and FFmpeg releases."""
         asset = dict(name=path.name, size=path.stat().st_size, sha256=digest(path))
-        with mock.patch.object(install, "tela_asset", return_value=(dict(version="v9", repo="a/b"), asset)):
+        pin = dict(name=tools.name, size=tools.stat().st_size, sha256=digest(tools))
+        return asset, pin, contextlib.ExitStack()
+
+    def patch_locks(self, stack, asset, pin):
+        stack.enter_context(mock.patch.object(install, "tela_asset", return_value=(dict(version="v9", repo="a/b"), asset)))
+        stack.enter_context(mock.patch.object(install, "ffmpeg_asset", return_value=(dict(version="n1", base="https://x/"), pin)))
+        stack.enter_context(mock.patch.dict("os.environ", {"H3_TELA_ENGINE": ""}))
+
+    def test_pack_installs_only_the_pinned_archive(self):
+        path, tools = self.archive(), self.tools_archive()
+        asset, pin, stack = self.pinned(path, tools)
+        with stack:
+            self.patch_locks(stack, asset, pin)
             pack = install.TelaPack(self.root / "home")
             self.assertFalse(pack.ready())
-            status = pack.install(path)
+            status = pack.install(path, tools_archive=tools)
             self.assertTrue(status["ready"])
             self.assertTrue((pack.root / "installed.json").is_file())
+            self.assertEqual(pack.tools_dir(), pack.tools_root / "bin")
             other = self.root / "other.tar.gz"
             other.write_bytes(path.read_bytes() + b"x")
             fresh = install.TelaPack(self.root / "home2")
             with self.assertRaises(ValueError):
-                fresh.install(other)
+                fresh.install(other, tools_archive=tools)
             self.assertFalse(fresh.ready())
 
+    def test_install_from_040_only_adds_the_ffmpeg_tools(self):
+        path, tools = self.archive(), self.tools_archive()
+        asset, pin, stack = self.pinned(path, tools)
+        with stack:
+            self.patch_locks(stack, asset, pin)
+            pack = install.TelaPack(self.root / "home")
+            pack.install_engine(path, lambda _: None, lambda: False, 1, 1)  # what 0.4.0 left behind
+            status = pack.status()
+            self.assertEqual((status["ready"], status["engine_ready"], status["tools_ready"]), (False, True, False))
+            self.assertEqual(status["size"], pin["size"])
+            with mock.patch.object(install, "download") as fetched:
+                fetched.side_effect = lambda url, target, *a, **k: target.parent.mkdir(parents=True, exist_ok=True) \
+                    or target.write_bytes(tools.read_bytes())
+                self.assertTrue(pack.install()["ready"])
+            self.assertEqual([c.args[0] for c in fetched.call_args_list], ["https://x/" + tools.name])
+
+    def test_use_tools_puts_the_pinned_folder_first_and_checks_it_runs(self):
+        if os.name == "nt":
+            self.skipTest("shell stand-ins for ffmpeg")
+        folder = self.root / "bin"
+        folder.mkdir()
+        for tool in ("ffmpeg", "ffprobe"):
+            script = folder / tool
+            script.write_text("#!/bin/sh\necho $0 version\n")
+            script.chmod(script.stat().st_mode | stat.S_IXUSR)
+        with mock.patch.dict("os.environ", {"PATH": "/nonexistent"}):
+            tela.use_tools(folder)
+            self.assertEqual(os.environ["PATH"].split(os.pathsep)[0], str(folder))
+        with mock.patch.dict("os.environ", {"PATH": str(self.root / "empty")}):
+            with self.assertRaises(RuntimeError) as caught:
+                tela.use_tools(None)
+            self.assertIn("ffprobe", str(caught.exception))
+
     def test_bundle_tela_entry_must_match_lock(self):
-        path = self.archive("tela-linux-x86_64.tar.gz")
-        asset = dict(name=path.name, size=path.stat().st_size, sha256=digest(path))
+        path, tools = self.archive("tela-linux-x86_64.tar.gz"), self.tools_archive()
+        asset, pin, stack = self.pinned(path, tools)
         info = dict(schema=bundle.SCHEMA, schema_version=1, release=install.RELEASE, models=[],
-                    tela=dict(archive=path.name, size=asset["size"], sha256=asset["sha256"]))
+                    tela=dict(archive=path.name, size=asset["size"], sha256=asset["sha256"], ffmpeg=dict(pin)))
         manifest = self.root / "h3-offline.json"
         core.write_json(manifest, info)
-        with mock.patch.object(install, "tela_asset", return_value=(dict(version="v9", repo="a/b"), asset)), \
-                mock.patch.dict("os.environ", {"H3_TELA_ENGINE": ""}):
+        with stack:
+            self.patch_locks(stack, asset, pin)
             offline = bundle.Bundle(manifest)
             pack = install.TelaPack(self.root / "home")
-            self.assertEqual(offline.tela_status(pack), dict(included=True, installed=False, size=asset["size"],
-                                                             issue=None, skipped=False))
-            pack.install(offline.tela)
+            self.assertEqual(offline.tela_status(pack), dict(included=True, installed=False,
+                                                             size=asset["size"] + pin["size"], issue=None, skipped=False))
+            pack.install(offline.tela, tools_archive=offline.tela_tools)
             self.assertTrue(offline.tela_status(pack)["installed"])
+            info["tela"]["ffmpeg"]["sha256"] = "0" * 64
+            core.write_json(manifest, info)
+            with self.assertRaises(Notice) as caught:
+                bundle.Bundle(manifest)
+            self.assertEqual(caught.exception.key, "bundle.telaMismatch")
+            info["tela"]["ffmpeg"] = dict(pin)
             info["tela"]["sha256"] = "0" * 64
             core.write_json(manifest, info)
             with self.assertRaises(Notice) as caught:
                 bundle.Bundle(manifest)
             self.assertEqual(caught.exception.key, "bundle.telaMismatch")
+
+    def test_bundle_without_ffmpeg_reports_the_tela_archive_only(self):
+        path, tools = self.archive("tela-linux-x86_64.tar.gz"), self.tools_archive()
+        asset, pin, stack = self.pinned(path, tools)
+        manifest = self.root / "h3-offline.json"
+        core.write_json(manifest, dict(schema=bundle.SCHEMA, schema_version=1, release=install.RELEASE, models=[],
+                                       tela=dict(archive=path.name, size=asset["size"], sha256=asset["sha256"])))
+        with stack:
+            self.patch_locks(stack, asset, pin)
+            offline = bundle.Bundle(manifest)  # a 0.4.0 bundle: Studio downloads the tools afterwards
+            self.assertIsNone(offline.tela_tools)
+            self.assertIsNone(offline.tela_status(install.TelaPack(self.root / "home"))["issue"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -219,6 +219,15 @@ def make_bundle(args):
         info["tela"] = {"archive": asset["name"], "size": asset["size"], "sha256": asset["sha256"],
                         "version": lock["version"]}
         sums[asset["name"]] = asset["sha256"]
+        # tela runs ffmpeg and ffprobe by name and ships neither; the pinned LGPL build travels with it.
+        tools = lock["ffmpeg"]["assets"][platform.rsplit("-", 1)[0]]
+        source = args.ffmpeg_archive
+        if (not source or source.name != tools["name"] or source.stat().st_size != tools["size"]
+                or sha256(source) != tools["sha256"]):
+            raise SystemExit(f"Give --ffmpeg-archive with the pinned {tools['name']}")
+        place(source, out / tools["name"])
+        info["tela"]["ffmpeg"] = dict(tools, version=lock["ffmpeg"]["version"])
+        sums[tools["name"]] = tools["sha256"]
     if args.matting_tool:
         sums.update(copy_matting_tool(args.matting_tool, out / "matting"))
     name = f"h3-offline-{VERSION}-{platform}.json"
@@ -235,6 +244,7 @@ def main():
     parser.add_argument("--output", required=True, type=lambda p: Path(p).resolve())
     parser.add_argument("--cache", type=lambda p: Path(p).resolve())
     parser.add_argument("--models-root", type=lambda p: Path(p).expanduser().resolve(strict=True))
+    parser.add_argument("--ffmpeg-archive", type=lambda p: Path(p).expanduser().resolve(strict=True))
     parser.add_argument("--allow-partial", action="store_true")
     parser.add_argument("--seed", type=lambda p: Path(p).resolve(strict=True))
     parser.add_argument("--uv", default="uv")

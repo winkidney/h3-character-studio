@@ -36,6 +36,7 @@ def render(request_path):
             last[0] = now
             emit(**event, elapsed=round(now - started, 2))
 
+    tela.use_tools(request.get("tools"))
     options = list(request["options"])
     if not any(row.startswith("vram-budget=") for row in options):
         free = tela.free_vram_mib(request["engine_root"])
@@ -68,7 +69,8 @@ def render(request_path):
     emit(stage="sealed", frames=len(records))
 
 
-def probe(root):
+def probe(root, tools=None):
+    tela.use_tools(tools)
     lib = tela.load(root)
     emit(stage="probe", abi=lib.tela_abi_version())
 
@@ -77,7 +79,7 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     try:
         if argv[:1] == ["--probe"]:
-            probe(argv[1])
+            probe(argv[1], argv[2] if len(argv) > 2 else None)
         else:
             render(argv[0])
     except Exception as error:  # the parent shows this line to the user
