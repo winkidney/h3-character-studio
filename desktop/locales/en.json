@@ -775,7 +775,7 @@
   "foreground.failed": "{tool} could not finish. The technical details show the exact error; you can also export the raw clip to the matting workshop.",
   "foreground.frameFailed": "{tool} failed on frame {frame}. The technical details show the exact error.",
   "pixel.emptyFrame": "Frame {frame} has nothing visible. If this is an imported matting result, check that the frame was not cut out completely.",
-  "pixel.touchesCrop": "In frame {frame} the character touches the {sides} edge of the crop and would be cut off. Enlarge the crop in the processing parameters; for an imported matting result, check that no background or specks are left at the picture edges.",
+  "pixel.touchesCrop": "In frame {frame} the character touches the {sides} edge of the crop and would be cut off. Enlarge or move the square source crop in the processing parameters; for an imported matting result, check that no background or specks are left at the picture edges.",
   "side.left": "left",
   "side.top": "top",
   "side.right": "right",

@@ -775,7 +775,7 @@
   "foreground.failed": "{tool} 没能完成处理。技术详情里有具体错误；也可以导出原片到抠图工坊手动处理。",
   "foreground.frameFailed": "{tool} 在第 {frame} 帧处理失败。技术详情里有具体错误。",
   "pixel.emptyFrame": "第 {frame} 帧没有可见内容。如果是导回的抠图结果，请检查这一帧是否被整个抠掉了。",
-  "pixel.touchesCrop": "第 {frame} 帧的角色碰到了裁切框的{sides}边，导出时会被切掉。可以在加工参数里放大裁切范围；如果是导回的抠图结果，请确认画面边缘没有残留的背景或杂点。",
+  "pixel.touchesCrop": "第 {frame} 帧的角色碰到了裁切框的{sides}边，导出时会被切掉。请在加工参数里放大或移动源图方形裁剪；如果是导回的抠图结果，请确认画面边缘没有残留的背景或杂点。",
   "side.left": "左",
   "side.top": "上",
   "side.right": "右",
