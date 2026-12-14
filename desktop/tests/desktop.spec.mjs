@@ -919,11 +919,12 @@ test('a failed pixel render explains which frame edge touches the crop',async({}
   const target=path.join(root,'project');
   await mkdir(target);
   await preset(data);
-  // Like a matting result that left the figure running into the right border of every frame.
+  // A wide canvas crops to its centred square, so a figure reaching the right border runs past that crop.
+  // Touching the canvas edge itself is allowed: a crop on the canvas edge cuts nothing.
   const files=[];
   for(const i of [0,1]){
     const file=path.join(root,`frame-${i}.png`);
-    await writeFile(file,png(256,256,(x,y)=>x>=120+i&&y>=60&&y<220?[90,60,30,255]:[0,0,0,0],true));
+    await writeFile(file,png(320,256,(x,y)=>x>=120+i&&y>=60&&y<220?[90,60,30,255]:[0,0,0,0],true));
     files.push(file);
   }
   let app;
