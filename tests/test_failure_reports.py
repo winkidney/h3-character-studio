@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw
 
 from h3_character_studio import core
@@ -75,16 +76,31 @@ class JobIssueTests(unittest.TestCase):
 
 
 class CropEvidenceTests(unittest.TestCase):
-    def test_a_frame_touching_the_crop_names_the_side(self):
+    def test_a_character_on_the_canvas_edge_passes_the_whole_canvas_crop(self):
+        # H3 never draws past its canvas, so a crop equal to it cuts nothing.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             inside = figure(root / "inside.png")
             edge = figure(root / "edge.png", box=(0, 60, 120, 220))
             source = pixels.ingest(root, root / "source", [inside, edge], label="Sit", direction="E", mode="rgba")
+            pixels.process(root, root / "out", source, {})
+            last = Image.open(root / "out" / "256" / "frames" / "00001.png").convert("RGBA")
+            self.assertTrue(np.asarray(last)[:, 0, 3].any())
+
+    def test_only_crop_edges_inside_the_canvas_are_checked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            on_canvas_edge = figure(root / "left.png", box=(0, 60, 120, 220), size=(320, 320))
+            past_crop = figure(root / "right.png", box=(60, 60, 300, 220), size=(320, 320))
+            source = pixels.ingest(root, root / "source", [on_canvas_edge, on_canvas_edge], label="Sit", direction="E",
+                                   mode="rgba")
+            pixels.process(root, root / "ok", source, {"crop": [0, 0, 256, 256]})
+            source = pixels.ingest(root, root / "source2", [on_canvas_edge, past_crop], label="Sit", direction="E",
+                                   mode="rgba")
             with self.assertRaises(Notice) as raised:
-                pixels.process(root, root / "out", source, {})
+                pixels.process(root, root / "cut", source, {"crop": [0, 0, 256, 256]})
             self.assertEqual(raised.exception.key, "pixel.touchesCrop")
-            self.assertEqual((raised.exception.values["frame"], raised.exception.values["sides"]), (2, ["left"]))
+            self.assertEqual((raised.exception.values["frame"], raised.exception.values["sides"]), (2, ["right"]))
 
 
 if __name__ == "__main__":

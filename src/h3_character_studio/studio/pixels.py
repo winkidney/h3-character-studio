@@ -290,6 +290,14 @@ def validate_options(source, options):
     return crop, pivot, chosen, durations, regions
 
 
+def check_silhouette(frame, open_sides):
+    """Like the vendored check, but open sides lie on the source canvas edge and may hold pixels."""
+    alpha = np.asarray(frame)[..., 3]
+    borders = {"top": alpha[0], "bottom": alpha[-1], "left": alpha[:, 0], "right": alpha[:, -1]}
+    if not alpha.any() or any(edge.any() for side, edge in borders.items() if side not in open_sides):
+        raise ValueError("Empty or clipped target silhouette")
+
+
 def process(root, target, source, options, *, recovered=None, repaired=None, cancelled=lambda: False, progress=lambda _: None):
     crop, pivot, chosen, durations, regions = validate_options(source, options)
     sizes = validate_sizes(options.get("sizes", DEFAULT_SIZES))
@@ -309,6 +317,11 @@ def process(root, target, source, options, *, recovered=None, repaired=None, can
     if len(paths) != len(raw):
         raise ValueError("Recovered sequence does not cover the original")
     target.mkdir(parents=True, exist_ok=False)
+    # A crop edge on the canvas edge cuts nothing: H3 never draws past its canvas.
+    # Only crop edges inside the canvas can cut the character off.
+    w, h = source["size"]
+    open_sides = tuple(name for name, edge in (("left", crop[0] == 0), ("top", crop[1] == 0),
+                                               ("right", crop[2] == w), ("bottom", crop[3] == h)) if edge)
     # Existing native motion recipes still need the 128 grid when exporting only 256.
     render_sizes = sorted(set(sizes) | ({128} if native_motion else set()))
     by_size = {size: [] for size in render_sizes}
@@ -330,14 +343,15 @@ def process(root, target, source, options, *, recovered=None, repaired=None, can
         box = (alpha.point([0] * 128 + [255] * 128) if use_box else alpha).getbbox()
         if not box:
             raise Notice("pixel.emptyFrame", f"Frame {index + 1} is empty", {"frame": index + 1})
-        if not (crop[0] < box[0] and crop[1] < box[1] and crop[2] > box[2] and crop[3] > box[3]):
-            sides = [name for name, hit in (("left", box[0] <= crop[0]), ("top", box[1] <= crop[1]),
-                                            ("right", box[2] >= crop[2]), ("bottom", box[3] >= crop[3])) if hit]
+        sides = [name for name, hit in (("left", box[0] <= crop[0]), ("top", box[1] <= crop[1]),
+                                        ("right", box[2] >= crop[2]), ("bottom", box[3] >= crop[3]))
+                 if hit and name not in open_sides]
+        if sides:
             raise Notice("pixel.touchesCrop", f"Frame {index + 1} touches the crop boundary ({', '.join(sides)})",
                          {"frame": index + 1, "sides": sides, "crop": list(crop), "box": list(box)})
         for size in render_sizes:
             frame = sample.sample(image, size, crop)[0] if use_box else direct.resize_frame(image, crop, size)
-            direct.check_silhouette(frame)
+            check_silhouette(frame, open_sides)
             by_size[size].append(frame)
         progress(Progress("progress.resize", f"Resizing {i + 1}/{len(chosen)}", {"count":i + 1, "total":len(chosen)}))
     motion = None
@@ -350,7 +364,7 @@ def process(root, target, source, options, *, recovered=None, repaired=None, can
         if 256 in sizes:
             by_size[256] = [frame.resize((256, 256), Image.Resampling.NEAREST) for frame in by_size[128]]
         for frame in by_size[128]:
-            direct.check_silhouette(frame)
+            check_silhouette(frame, open_sides)
     boundaries = [0]
     pts = Fraction(0)
     times = []

@@ -117,6 +117,16 @@ class SampleMotionTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Foot lift is too large"):
             locomotion.register([first], {**spec, "max_adjustment": 2})
 
+    def test_floor_registration_only_fails_when_it_pushes_pixels_off_the_grid(self):
+        spec = {"feet": [31, 103, 100, 127], "ground": 120, "max_adjustment": 4}
+        grounded, lifted = [Image.new("RGBA", (128, 128)) for _ in range(2)]
+        ImageDraw.Draw(grounded).rectangle((55, 0, 62, 119), fill="navy")  # touches the top, no shift
+        ImageDraw.Draw(lifted).rectangle((55, 0, 62, 121), fill="navy")  # would move up past the top
+        [fixed], report = locomotion.register([grounded], spec)
+        self.assertEqual((report["vertical_adjustments"], fixed.getbbox()[1]), ([0], 0))
+        with self.assertRaisesRegex(ValueError, "would crop the character"):
+            locomotion.register([lifted], spec)
+
     def test_distinct_pose_guides_share_the_frozen_background_and_reach_the_sampler(self):
         settings = runtime.action_settings({"frames": 39})
         g = workflow.graph("back.png", "back-walk", settings, "two distinct feet", 124,

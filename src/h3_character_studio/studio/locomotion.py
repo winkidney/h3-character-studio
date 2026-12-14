@@ -69,7 +69,7 @@ def register(frames, spec):
     output = []
     for frame, offset in zip(frames, offsets):
         box = frame.getchannel("A").getbbox()
-        if not box or box[1] + offset <= 0 or box[3] + offset >= NATIVE:
+        if not box or box[1] + offset < 0 or box[3] + offset > NATIVE:
             raise ValueError("Foot registration would crop the character silhouette")
         target = Image.new("RGBA", frame.size)
         target.paste(frame, (0, offset))
