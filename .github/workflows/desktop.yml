@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  RELEASE_TAG: v0.4.1
+  RELEASE_TAG: v0.4.2
 
 jobs:
   native:
