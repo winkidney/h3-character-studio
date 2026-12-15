@@ -4,7 +4,7 @@ import {Checkbox} from '@/components/ui/checkbox';
 import {Label} from '@/components/ui/label';
 import {NativeSelect} from '@/components/ui/native-select';
 import {knownMessage, useI18n} from './i18n';
-import {frameAsset} from './postprocess';
+import {frameAsset, PostBadge} from './postprocess';
 import {asset, seconds, type Project} from './types';
 
 export function Preview({project,picked}: {project:Project;picked:string}) {
@@ -80,7 +80,7 @@ export function Preview({project,picked}: {project:Project;picked:string}) {
           <img alt={t('preview.spriteFrame')} src={frameAsset(project,chosen.path)}/>
           {anchor && <i className="pivot" title={t('preview.footPivot')} style={{left:variant.pivot[0]*scale,top:variant.pivot[1]*scale}}/>}
         </div><figcaption>{t('preview.spriteCaption',{size:t('unit.px',{size}),approval:t(knownMessage(approval)?approval:'preview.unreviewed')})}
-          {render&&<> · {t(`pixel.finish.${render.finishing?.mode??'nearest'}`)}</>}</figcaption></figure>}
+          {render&&<> · {t(`pixel.finish.${render.finishing?.mode??'nearest'}`)}</>} <PostBadge project={project}/></figcaption></figure>}
         {peer&&<figure><div className="checker pixel-screen" style={{width:size*scale,height:size*scale}}>
           {previous?<img alt={t('preview.matched')} src={frameAsset(project,previous.path)}/>:<small>{t('preview.unmatched')}</small>}
         </div><figcaption>{t('preview.compareCaption',{version:peer.version?.number??0})}</figcaption></figure>}

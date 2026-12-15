@@ -1,6 +1,4 @@
 /* Palette post-processing */
-.post-dot {width:8px;height:8px;border-radius:50%;border:1px solid var(--muted-ink);display:inline-block}
-.post-dot.on {background:var(--accent-ink);border-color:var(--accent-ink)}
 /* A column, not the dialog grid: notices come and go above the body, which takes the remaining height. */
 .post-dialog {width:min(1240px,calc(100vw - 32px));max-width:none;height:calc(100dvh - 36px);
   display:flex;flex-direction:column;gap:10px;padding:16px;border:1px solid var(--border);box-shadow:none}
@@ -78,3 +76,14 @@ button.post-swatch:enabled, button.post-source:enabled {cursor:grab}
 .post-source.selected {outline:2px solid var(--accent-ink);outline-offset:1px}
 .post-map-tools {display:flex;flex-direction:column;gap:6px;padding-top:4px;border-top:1px dashed var(--border)}
 @media (max-width:1100px) {.post-body {grid-template-columns:1fr} .post-panel {border-left:0;padding-left:0}}
+.post-card {display:grid; gap:8px}
+.post-card-palette > div {display:flex; flex-wrap:wrap; gap:2px; margin-top:3px}
+.post-card-compare {display:flex; gap:8px}
+.post-card-compare figure {margin:0; display:grid; gap:2px}
+.post-card-compare .checker {width:96px; height:96px; display:grid; place-items:center; border:1px solid var(--border); border-radius:4px}
+.post-card-compare img {max-width:100%; max-height:100%; image-rendering:pixelated}
+.post-card-compare figcaption {font-size:.72rem; color:var(--muted-ink)}
+.post-badge-on {display:inline-block; margin:0 2px; padding:0 5px; border-radius:3px; font-size:.68rem;
+  background:color-mix(in oklch,var(--accent-ink) 16%,transparent); color:var(--accent-ink); white-space:nowrap}
+.post-empty {display:flex; flex-direction:column; align-items:flex-start; gap:8px}
+.post-dialog.post-dialog-empty {height:auto}

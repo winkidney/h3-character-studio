@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -285,6 +286,24 @@ class ProjectTests(unittest.TestCase):
         self.assertFalse((self.root / "post-cache" / first["digest"]).exists())
         with self.assertRaises(ValueError):
             self.studio.dispatch("post.asset", {"project": self.id, "path": self.source["frames"][0]["path"]})
+
+    def test_a_canvas_frame_that_cannot_be_processed_shows_the_finished_frame_and_says_why(self):
+        path = self.render["variants"][0]["frames"][0]["path"]
+        self.enable()
+        self.assertIsNone(self.studio.current()["project"]["postprocess_issue"])
+        shutil.rmtree(self.root / "post-cache", ignore_errors=True)
+        good = (self.root / path).read_bytes()
+        (self.root / path).write_bytes(b"not a png")  # a damaged finished frame
+        self.assertEqual(self.studio.dispatch("post.asset", {"project": self.id, "path": path}), str(self.root / path))
+        self.assertTrue(self.studio.current()["project"]["postprocess_issue"])
+        self.assertIsNone(self.studio.post.issue(self.root, []))  # only versions still in the project count
+        gone = "/".join(["runs", "r-gone", *Path(path).parts[2:]])
+        with self.assertRaises(ValueError):  # a deleted version is not a post-processing failure
+            self.studio.dispatch("post.asset", {"project": self.id, "path": gone})
+        self.assertEqual(set(self.studio.post.issues[str(self.root)]), {self.render["id"]})
+        (self.root / path).write_bytes(good)
+        self.enable(mapping={"lightness_weight": 2.5})  # saving new settings starts over
+        self.assertIsNone(self.studio.current()["project"]["postprocess_issue"])
 
     def test_source_frames_are_resolved_for_new_old_and_repaired_renders(self):
         inputs = post.render_inputs(self.p, self.render)

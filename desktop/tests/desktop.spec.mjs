@@ -75,6 +75,12 @@ async function sampleForeground(data,id='deepseek-v1',clip='walk-S') {
 }
 const state=page=>page.evaluate(async()=>(await window.studio.call('state')).result);
 const card=(page,id)=>page.locator('[data-card="'+id+'"]');
+// Direction images are imported the way users do it: open the cell, then import from the reference viewer.
+const viewer=page=>page.getByTestId('reference-viewer');
+const importDirection=async(page,direction,name)=>{
+  await card(page,'design').getByRole('button',{name,exact:true}).click();
+  await viewer(page).getByRole('button',{name:`Import ${direction} reference PNG`}).click();
+};
 async function parameters(page,node) {
   await node.getByRole('button',{name:'Parameters',exact:true}).click();
   const dialog=page.getByRole('dialog');
@@ -333,7 +339,7 @@ test('bundled presets, Mini rails, direction overrides and saved card layout',as
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.locator('.canvas-rail[data-expanded=false]')).toHaveCount(2);
-    await expect(page.getByLabel('Jump to card').locator('option').filter({hasText:/^(Eat white rice|Wear a steel basin)$/})).toHaveCount(2);
+    await expect(page.getByLabel('Jump to card').locator('option').filter({hasText:/^(Eat white rice|Wear a steel basin) · /})).toHaveCount(2);
     // Windows runners clamp the window to their 1024 px screen; the rails must still resize there.
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1040,740));
     await expect.poll(()=>page.evaluate(()=>innerWidth)).toBeLessThanOrEqual(1040);
@@ -564,7 +570,7 @@ test('processes, previews and exports a native 64 px sprite without changing the
     const page=await app.firstWindow();
     await pickFolder(app,target);
     await page.getByLabel('Motion template',{exact:true}).selectOption('original');
-    await page.getByRole('button',{name:'New blank project'}).click();
+    await page.getByRole('button',{name:'New project (your own character)'}).click();
     await expect(card(page,'design')).toBeVisible();
     const files=['000','001'].map(i=>fileURLToPath(new URL('./fixtures/walk-S/'+i+'.png',import.meta.url)));
     await picks(app,files);
@@ -647,13 +653,18 @@ test('one direction unlocks the same card, and external PNGs can start independe
     const page=await app.firstWindow();
     await pickFolder(app,target);
     await page.getByLabel('Motion template',{exact:true}).selectOption('original');
-    await page.getByRole('button',{name:'New blank project'}).click();
+    await page.getByRole('button',{name:'New project (your own character)'}).click();
     await expect(card(page,'design')).toBeVisible();
     const walk=(await state(page)).project.action_nodes[0];
     const motion=card(page,walk.id);
-    await expect(motion).toHaveAttribute('data-state','locked');
-    await expect(card(page,'pixel-'+walk.id)).toHaveCount(0);
-    await expect(card(page,'export')).toHaveCount(0);
+    // The whole flow shows from the start: the reference card is next, every later card waits, greyed out.
+    await expect(card(page,'design')).toHaveAttribute('data-current','true');
+    await expect(card(page,'design').getByTestId('card-next')).toHaveText('Next step');
+    await expect(motion).toHaveAttribute('data-state','waiting');
+    await expect(motion.getByTestId('card-waiting')).toContainText('Finish “Character references” first');
+    for(const id of ['pixel-'+walk.id,'export'])await expect(card(page,id)).toHaveAttribute('data-state','waiting');
+    await expect(card(page,'postprocess')).toHaveAttribute('data-state','off');
+    await expect(page.getByRole('complementary',{name:'Next step'}).getByRole('status')).toHaveText('Add at least one direction image in the reference card.');
     // Add motion stays clickable and explains what unlocks it; the fix closes the dialog and shows the card.
     await page.locator('.flow-tools').getByRole('button',{name:'Add motion',exact:true}).click();
     const adding=page.getByRole('dialog');
@@ -669,7 +680,7 @@ test('one direction unlocks the same card, and external PNGs can start independe
     const imported=(await state(page)).project.sources[0];
     const external='pixel-'+imported.id;
     await jump(page,external);
-    await expect(card(page,external)).toHaveAttribute('data-state','ready');
+    await expect(card(page,external)).toHaveAttribute('data-state','todo');
     await card(page,external).getByRole('button',{name:'Render pixel version'}).click();
     await expect.poll(async()=>(await state(page)).project.renders.length).toBe(1);
     const result=(await state(page)).project.renders[0];
@@ -708,21 +719,23 @@ test('one direction unlocks the same card, and external PNGs can start independe
     await jump(page,'design');
     const mount=await motion.elementHandle();
     await pickFolder(app,fileURLToPath(new URL('../../examples/presets/acheng/N.png',import.meta.url)));
-    await card(page,'design').getByRole('button',{name:'North',exact:true}).click();
-    await card(page,'design').getByRole('button',{name:'Import N master PNG'}).click();
-    await expect(motion).toHaveAttribute('data-state','ready');
+    await importDirection(page,'N','North');
+    await expect(viewer(page).getByRole('img',{name:'N · North'})).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(motion).toHaveAttribute('data-state','todo');
+    await expect(card(page,'design')).toHaveAttribute('data-state','done');
     expect(await motion.evaluate((node,prior)=>node===prior,mount)).toBe(true);
     await expect(motion.getByLabel('Direction to edit or generate')).toHaveValue('N');
-    await expect(card(page,'pixel-'+walk.id)).toHaveAttribute('data-state','ready');
+    // No raw clip yet: the finishing card waits for the motion, but its recipe can be prepared.
+    await expect(card(page,'pixel-'+walk.id)).toHaveAttribute('data-state','waiting');
     await jump(page,'pixel-'+walk.id);
     const recipe=card(page,'pixel-'+walk.id);
     const finishing=await parameters(page,recipe);
     await finishing.locator('summary').filter({hasText:'Advanced finishing'}).click();
     await finishing.getByLabel('Keep motion in regions (JSON)').fill('{}');
-    await expect(recipe).toHaveAttribute('data-state','draft');
     await finishing.getByLabel('Keep motion in regions (JSON)').fill('');
     await closeEditor(finishing);
-    await expect(recipe).toHaveAttribute('data-state','ready');
+    await expect(recipe).toHaveAttribute('data-state','waiting');
     await jump(page,walk.id);
     const walking=await parameters(page,motion);
     await walking.locator('.motion-directions button[title="South"]').click();
@@ -732,11 +745,35 @@ test('one direction unlocks the same card, and external PNGs can start independe
     await motion.getByLabel('Direction to edit or generate').selectOption('N');
     await motion.getByLabel('Generation scope').selectOption('one');
     await expect(motion.getByText('Direction references missing: S',{exact:true})).toHaveCount(0);
-    await expect(card(page,'export')).toHaveAttribute('data-state','ready');
+    await expect(card(page,'export')).toHaveAttribute('data-state','todo');
     await page.screenshot({path:testInfo.outputPath('canvas-progressive.png'),animations:'disabled'});
+    // Removing asks first; declining keeps the card.
+    await page.evaluate(()=>{window.asked=[];window.answer=false;window.confirm=message=>{window.asked.push(message);return window.answer;};});
     const removing=await parameters(page,motion);
     await removing.getByRole('button',{name:'Remove motion node',exact:true}).click();
+    await expect(motion).toHaveCount(1);
+    await expect(removing).toBeVisible();
+    expect(await page.evaluate(()=>window.asked)).toEqual(['Remove the motion “Walk”?']);
+    await page.evaluate(()=>{window.answer=true;});
+    await removing.getByRole('button',{name:'Remove motion node',exact:true}).click();
     await expect(motion).toHaveCount(0);
+    await page.locator('.flow-tools').getByRole('button',{name:'Add motion',exact:true}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'Custom motion',exact:true}).click();
+    const custom=page.locator('[data-card][data-kind=motion]').filter({has:page.getByRole('heading',{name:'Custom motion',exact:true})});
+    await expect(custom).toBeVisible();
+    // The card's own ⋯ menu removes it too, without opening the parameters.
+    const added=card(page,await custom.getAttribute('data-card'));  // the open menu hides the card's heading
+    await added.locator('.canvas-card-header h2').click();
+    await expect(added).toHaveAttribute('data-selected','true');
+    const placed=await added.boundingBox();
+    await custom.getByRole('button',{name:'More actions for Custom motion'}).click();
+    // Moving through the menu with the keys must not move the (selected) card on the canvas.
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    expect(await added.boundingBox()).toEqual(placed);
+    await page.getByRole('menuitem',{name:'Remove motion node'}).click();
+    await expect(custom).toHaveCount(0);
+    expect(await page.evaluate(()=>window.asked.at(-1))).toBe('Remove the motion “Custom motion”?');
     await page.locator('.flow-tools').getByRole('button',{name:'Add motion',exact:true}).click();
     await page.getByRole('dialog').getByRole('button',{name:'Walk',exact:true}).click();
     await expect(page.getByRole('heading',{name:'Walk',exact:true})).toBeVisible();
@@ -880,13 +917,14 @@ test('reference import names image problems and fixes a solid background only af
     app=await launch(path.join(root,'studio'));
     const page=await app.firstWindow();
     await pickFolder(app,target);
-    await page.getByRole('button',{name:'Use my character images'}).click();
+    // A project for the user's own character is the library's first card, ahead of every sample.
+    await expect(page.locator('.preset-gallery > .preset-card').first()).toHaveClass(/new-project-card/);
+    await page.getByRole('button',{name:'New project (your own character)'}).click();
     const design=card(page,'design');
     await expect(design).toBeVisible();
 
     await picks(app,[busy]);
-    await design.getByRole('button',{name:'East',exact:true}).click();
-    await design.getByRole('button',{name:'Import E master PNG'}).click();
+    await importDirection(page,'E','East');
     const check=page.getByTestId('image-check');
     await expect(check.getByText(/has no transparent background, and its background is not one solid color/)).toBeVisible();
     await expect(check.getByText(/Use a PNG with a transparent background/)).toBeVisible();
@@ -898,8 +936,10 @@ test('reference import names image problems and fixes a solid background only af
     expect((await state(page)).project.masters?.E).toBeUndefined();
 
     await picks(app,[solid]);
-    await design.getByRole('button',{name:'South',exact:true}).click();
-    await design.getByRole('button',{name:'Import S master PNG'}).click();
+    // The viewer stays open behind the image check, so the next cell is picked from its own 3 × 3 grid.
+    await expect(viewer(page).getByText('No E reference yet.')).toBeVisible();
+    await viewer(page).getByRole('group',{name:'Reference cells'}).getByRole('button',{name:'South',exact:true}).click();
+    await viewer(page).getByRole('button',{name:'Import S reference PNG'}).click();
     await expect(check.getByText(/background is the solid color #B4E5EA/)).toBeVisible();
     const fixed=check.getByRole('img',{name:'After automatic fixes'});
     await expect.poll(()=>fixed.evaluate(img=>img.naturalWidth)).toBeGreaterThan(0);
@@ -907,6 +947,33 @@ test('reference import names image problems and fixes a solid background only af
     await check.getByRole('button',{name:'Fix and import'}).click();
     await expect(check).toBeHidden();
     await expect.poll(async()=>Object.keys((await state(page)).project.masters??{})).toContain('S');
+    // The imported image shows in the viewer at once; zoom doubles it and the arrow keys move between cells.
+    const shown=viewer(page).getByRole('img',{name:'S · South'});
+    await expect(shown).toBeVisible();
+    const natural=await shown.evaluate(img=>img.naturalWidth);
+    await viewer(page).getByLabel('Preview magnification').selectOption('2');
+    await expect.poll(()=>shown.evaluate(img=>img.getBoundingClientRect().width)).toBe(natural*2);
+    await viewer(page).getByRole('button',{name:'Zoom in'}).click();
+    await expect(viewer(page).getByLabel('Preview magnification')).toHaveValue('4');
+    await page.keyboard.press('ArrowRight');
+    await expect(viewer(page).getByRole('heading',{name:'SE · South east'})).toBeVisible();
+    // An empty cell ignores the zoom: its import box stays centred and clickable.
+    await expect(viewer(page).locator('.reference-stage')).toHaveAttribute('data-zoom','fit');
+    await expect(viewer(page).getByRole('button',{name:'Import SE reference PNG'})).toBeVisible();
+    await viewer(page).getByRole('group',{name:'Reference cells'}).getByRole('button',{name:'Global design',exact:true}).click();
+    await expect(viewer(page).getByRole('button',{name:'Import design PNG'})).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(viewer(page)).toBeHidden();
+    // Reopened, the viewer starts on the cell's thumbnail, so the arrow keys move between cells at once.
+    const before=await design.boundingBox();
+    await design.getByRole('button',{name:'South',exact:true}).click();
+    await page.keyboard.press('ArrowLeft');
+    await expect(viewer(page).getByRole('heading',{name:'SW · South west'})).toBeVisible();
+    await page.keyboard.press('Escape');
+    // Moving through the viewer also moves the card's current direction.
+    await expect(design.getByRole('button',{name:'South west',exact:true})).toHaveAttribute('aria-pressed','true');
+    // The arrow keys stay in the viewer: the canvas does not nudge the selected card.
+    expect(await design.boundingBox()).toEqual(before);
   } finally {
     await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});
@@ -933,7 +1000,7 @@ test('a failed pixel render explains which frame edge touches the crop',async({}
     const page=await app.firstWindow();
     await pickFolder(app,target);
     await page.getByLabel('Motion template',{exact:true}).selectOption('original');
-    await page.getByRole('button',{name:'New blank project'}).click();
+    await page.getByRole('button',{name:'New project (your own character)'}).click();
     await expect(card(page,'design')).toBeVisible();
     await picks(app,files);
     await page.getByRole('button',{name:'Import original PNG frames',exact:true}).click();
@@ -960,15 +1027,16 @@ test('basic template starts with the first available view and supports a batch a
     app=await launch(path.join(root,'studio'));
     const page=await app.firstWindow();
     await pickFolder(app,target);
-    await page.getByRole('button',{name:'Use my character images'}).click();
+    await page.getByRole('button',{name:'New project (your own character)'}).click();
     const design=card(page,'design');
     await expect(design).toBeVisible();
     const nodes=(await state(page)).project.action_nodes;
     expect(nodes.map(n=>n.common.action)).toEqual(['walk','run','idle-breathe']);
     const motion=card(page,nodes[0].id);
     await pickFolder(app,fileURLToPath(new URL('../../examples/presets/acheng/S.png',import.meta.url)));
-    await design.getByRole('button',{name:'South',exact:true}).click();
-    await design.getByRole('button',{name:'Import S master PNG'}).click();
+    await importDirection(page,'S','South');
+    await expect(viewer(page).getByRole('img',{name:'S · South'})).toBeVisible();
+    await page.keyboard.press('Escape');
     await expect(motion.getByLabel('Direction to edit or generate')).toHaveValue('S');
     await expect(motion.getByLabel('Generation scope')).toHaveValue('one');
     await expect(card(page,nodes[2].id).getByLabel('Reference view',{exact:true})).toHaveValue('S');
@@ -1876,7 +1944,7 @@ test('palette post-processing is off by default, edits rules live, keeps profile
     page.on('pageerror',error=>errors.push(String(error)));
     await pickFolder(app,target);
     await page.getByLabel('Motion template',{exact:true}).selectOption('original');
-    await page.getByRole('button',{name:'New blank project'}).click();
+    await page.getByRole('button',{name:'New project (your own character)'}).click();
     await expect(card(page,'design')).toBeVisible();
     const files=['000','001'].map(i=>fileURLToPath(new URL('./fixtures/walk-S/'+i+'.png',import.meta.url)));
     await picks(app,files);
@@ -1885,7 +1953,20 @@ test('palette post-processing is off by default, edits rules live, keeps profile
     await expect.poll(async()=>(await state(page)).project.sources.length).toBe(1);
     const source=(await state(page)).project.sources[0];
     const finishId='pixel-'+source.id;
-    await jump(page,finishId);
+    // Post-processing is a workflow step between finishing and export: optional and off until turned on.
+    const postCard=card(page,'postprocess');
+    await expect(postCard).toHaveAttribute('data-state','off');
+    await expect(postCard.getByTestId('post-card-enabled')).not.toBeChecked();
+    await jump(page,'postprocess');
+    await postCard.getByTestId('postprocess-open').click();
+    const empty=page.getByTestId('postprocess-dialog');
+    await expect(empty.getByTestId('post-no-renders')).toBeVisible();
+    await empty.getByRole('button',{name:'Go to a finishing card'}).click();
+    await expect(empty).toBeHidden();
+    await expect(card(page,finishId)).toHaveAttribute('data-selected','true');
+    await expect(card(page,finishId)).toHaveAttribute('data-state','todo');
+    // Imported clips need no references, so the clip's finishing card is the next step.
+    await expect(card(page,finishId)).toHaveAttribute('data-current','true');
     await card(page,finishId).getByRole('button',{name:'Render pixel version'}).click();
     await expect.poll(async()=>(await state(page)).project.renders.length).toBe(1);
     // Finished sprite frames live under runs/; raw source frames never go through post-processing.
@@ -1893,7 +1974,8 @@ test('palette post-processing is off by default, edits rules live, keeps profile
     await expect(thumbnail).toBeVisible();
     await expect(thumbnail).toHaveAttribute('src',/^(?!.*post=)/);
 
-    await page.getByTestId('postprocess-open').click();
+    await jump(page,'postprocess');
+    await postCard.getByTestId('postprocess-open').click();
     const dialog=page.getByTestId('postprocess-dialog');
     await expect(dialog).toBeVisible();
     await expect(dialog.getByTestId('post-enabled')).not.toBeChecked();
@@ -1971,17 +2053,30 @@ test('palette post-processing is off by default, edits rules live, keeps profile
     await dialog.getByTestId('post-enabled').check();
     await dialog.getByTestId('post-apply').click();
     await expect(dialog).toBeHidden();
+    await expect(page.getByRole('status').filter({hasText:'Post-processing is on'})).toBeVisible();
     await expect.poll(async()=>(await state(page)).project.postprocess?.enabled).toBe(true);
+    // The card says it is on and what it does; every finished frame on the canvas is marked.
+    await expect(postCard).toHaveAttribute('data-state','done');
+    await expect(postCard).toHaveAttribute('data-selected','true');
+    await expect(postCard.getByTestId('post-card-palette').locator('.post-chip')).not.toHaveCount(0);
+    await expect.poll(()=>postCard.getByTestId('post-card-after').evaluate(img=>img.complete&&img.naturalWidth)).toBe(128);
     await expect(thumbnail).toHaveAttribute('src',/post=/);
     await expect.poll(()=>thumbnail.evaluate(img=>img.complete&&img.naturalWidth)).toBe(128);
+    await expect(card(page,finishId).getByTestId('post-badge')).toContainText('Post-processed');
     await jump(page,'export');
     await expect(card(page,'export').getByTestId('export-postprocess')).toBeVisible();
 
-    await page.getByTestId('postprocess-open').click();
-    await expect(dialog.getByTestId('post-enabled')).toBeChecked();
-    await dialog.getByTestId('post-enabled').uncheck();
-    await dialog.getByTestId('post-apply').click();
-    await expect(dialog).toBeHidden();
+    // The card's switch turns it off without opening the dialog, and back on with the same settings.
+    await jump(page,'postprocess');
+    await postCard.getByTestId('post-card-enabled').uncheck();
+    await expect(postCard).toHaveAttribute('data-state','off');
+    await expect(thumbnail).toHaveAttribute('src',/^(?!.*post=)/);
+    await expect(card(page,finishId).getByTestId('post-badge')).toHaveCount(0);
+    const rules=(await state(page)).project.postprocess.profile.rules.length;
+    await postCard.getByTestId('post-card-enabled').check();
+    await expect(postCard).toHaveAttribute('data-state','done');
+    expect((await state(page)).project.postprocess.profile.rules.length).toBe(rules);
+    await postCard.getByTestId('post-card-enabled').uncheck();
     await expect(thumbnail).toHaveAttribute('src',/^(?!.*post=)/);
     expect(errors).toEqual([]);
   } finally {

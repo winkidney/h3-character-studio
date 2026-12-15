@@ -1,0 +1,124 @@
+// Where each canvas card stands in "reference → motion → finishing → post-processing → export", and which card the
+// user should work on next. Cards, links, the outline and the next-step guide all read this one model, and each card
+// disables its own action buttons for the same reasons (`motionBlocker`, `pixelBlocker`).
+import type {Message, Problem} from './i18n';
+import {actionIssue, pixelIssues, selectedDirections, taskActive} from './canvas-model';
+import {telaIssue} from './engine-settings';
+import {h3StatusMessage} from './settings';
+import {isDirectionalMotion, type ActionNode, type Direction, type ExportOptions, type ExportSize, type Job, type PixelSettings, type Project, type PromptLayer, type Render,
+  type Source, type State} from './types';
+
+export type StepStatus='waiting'|'todo'|'running'|'failed'|'done'|'off';
+export type StepKind='reference'|'motion'|'pixels'|'post'|'output';
+/** `waitingFor` is the card to finish first; `reason` says why the card's action is blocked or failed (a `todo` card
+ * without one can run now). */
+/** `progress` is the running task's own report (H3 step, finishing stage) for the card's running banner. */
+export type Step={status:StepStatus; reason?:Problem; waitingFor?:string; count?:number; progress?:Message; activity?:Activity};
+/** What a running card's tasks are doing: `live` really run now; `queued` wait their turn; `unsure` lost track of an H3
+ * submission (or are being checked) and need the task centre. Only live work animates. */
+export type Activity={live:number; queued:number; unsure:number};
+
+function running(active:Job[]):Step {
+  const live=active.filter(job=>job.state==='running'||job.state==='cancelling').length;
+  const unsure=active.filter(job=>job.state==='unknown'||job.state==='reconcile').length;
+  return {status:'running',count:active.length,progress:active.find(job=>job.progress)?.progress,
+    activity:{live,unsure,queued:active.length-live-unsure}};
+}
+
+const newest=(jobs:Job[])=>jobs.slice().sort((a,b)=>b.created-a.created)[0];
+
+/** The directions a motion card's "Generate" starts: every chosen one when all have a reference image (or the user
+ * asked for all), else the one in focus, which defaults to a chosen direction that has a reference. */
+export function motionLaunch(action:ActionNode, project:Project, direction?:Direction, all?:boolean) {
+  const chosen=selectedDirections(action,project);
+  const focused=direction&&chosen.includes(direction)?direction:chosen.find(d=>project.masters[d])??chosen[0]??'S';
+  const batch=all??chosen.every(d=>!!project.masters[d]);
+  const directions=isDirectionalMotion(action.common.action)&&batch?chosen:[focused];
+  return {chosen,focused,batch,directions};
+}
+
+/** Why a motion card cannot generate the given directions now; undefined when it can. */
+export function motionBlocker(action:ActionNode, project:Project, state:State, global:PromptLayer,
+  chosen=selectedDirections(action,project)):Problem|undefined {
+  return actionIssue(action,project,state.h3_options,global,chosen)??telaIssue(action.common,state.engine)
+    ??(state.native_active?{key:'queue.nativeNotice'}:undefined)
+    ??(state.h3?.phase!=='ready'?(state.h3&&'issue' in state.h3?state.h3.issue:h3StatusMessage(state.h3)):undefined);
+}
+
+/** Why a finishing card cannot render its raw clip now; undefined when it can. */
+export function pixelBlocker(settings:PixelSettings, state:State, current?:Source):Problem|undefined {
+  if(!current)return {key:'board.waitForRaw'};
+  const mode=current.mode??'toonout';
+  const toonout=mode==='toonout';
+  return pixelIssues(settings,state,mode,current)[0]
+    ??(toonout&&!state.pack.ready?{key:'error.runtimeRequired'}:undefined)
+    ??(toonout&&!state.models.ready?{key:'error.modelsRequired'}:undefined)
+    ??(toonout&&state.native_active?{key:'queue.nativeNotice'}:undefined);
+}
+
+export function referenceStep(project:Project):Step {
+  if(Object.keys(project.masters).length)return {status:'done'};
+  // Imported clips are finished without references; then references only matter for generating new motions, so a card
+  // that can run now goes first.
+  return project.sources.length?{status:'todo',reason:{key:'guide.referencesForMotion'}}:{status:'todo'};
+}
+
+/** A motion card is done once every chosen direction has a raw clip from it. */
+export function motionStep(action:ActionNode, project:Project, state:State, global:PromptLayer, sources:Source[], reference:string):Step {
+  if(!Object.keys(project.masters).length&&!sources.length)return {status:'waiting',waitingFor:reference};
+  const jobs=project.jobs.filter(job=>job.kind==='h3'&&job.action_id===action.id);
+  const active=jobs.filter(taskActive);
+  if(active.length)return running(active);
+  const last=newest(jobs);
+  const chosen=selectedDirections(action,project);
+  const made=new Set(sources.filter(s=>s.provenance.action_id===action.id).map(s=>s.direction));
+  if(chosen.length&&chosen.every(d=>made.has(d)))return {status:'done'};
+  if(last?.state==='failed')return {status:'failed',reason:last.issue??{key:'board.stepFailed'}};
+  return {status:'todo',reason:motionBlocker(action,project,state,global,motionLaunch(action,project).directions)};
+}
+
+/** A finishing card is done once its raw clip's take group has a finished version. */
+export function pixelStep(project:Project, state:State, sources:Source[], current:Source|undefined, settings:PixelSettings,
+  renders:Render[], previous?:string):Step {
+  if(!current)return {status:'waiting',waitingFor:previous,reason:{key:'board.waitForRaw'}};
+  const ids=new Set(sources.map(s=>s.id));
+  const jobs=project.jobs.filter(job=>job.kind==='pixels'&&!!job.source&&ids.has(job.source));
+  const active=jobs.filter(taskActive);
+  if(active.length)return running(active);
+  const last=newest(jobs.filter(job=>job.source===current.id));
+  if(last?.state==='failed')return {status:'failed',reason:last.issue??{key:'board.stepFailed'}};
+  if(renders.length)return {status:'done'};
+  return {status:'todo',reason:pixelBlocker(settings,state,current)};
+}
+
+/** Optional: off until the user turns it on. */
+export function postStep(project:Project, firstPixel?:string):Step {
+  const value=project.postprocess;
+  if(!value?.enabled)return {status:'off'};
+  if(!project.renders.length)return {status:'waiting',waitingFor:firstPixel,reason:{key:'post.waitRenders'}};
+  if(project.postprocess_issue)return {status:'failed',reason:{key:'post.frameFailed',values:{detail:project.postprocess_issue}}};
+  if(!value.digest)return {status:'running'};
+  return {status:'done'};
+}
+
+/** Why the export card cannot export the chosen finished versions now; undefined when it can. */
+export function exportBlocker(sizes:ExportSize[], options:ExportOptions, chosen:Render[]):Problem|undefined {
+  if(!sizes.length)return {key:'export.needSize'};
+  if(!options.formats.length)return {key:'export.noFormat'};
+  if(!chosen.length)return {key:'export.allSkipped'};
+  return sizes.includes(64)&&chosen.some(r=>!r.variants.some(v=>v.size===64))?{key:'error.exportNeeds64'}:undefined;
+}
+
+/** Export can always run again, so it never counts as done. */
+export function exportStep(project:Project, blocker:Problem|undefined, firstPixel?:string):Step {
+  if(!project.renders.length)return {status:'waiting',waitingFor:firstPixel,reason:{key:'board.needPixel'}};
+  return {status:'todo',reason:blocker};
+}
+
+/** The card to work on next, in flow order: the first that failed or can run now, else the first that needs the user
+ * but is blocked (H3 not ready, say), so a sample with finished versions points at export, not at generating.
+ * Post-processing is optional, so it only counts when it failed. Undefined while everything left runs or waits. */
+export function currentStep<T extends {kind:StepKind;step:Step}>(order:T[]):T|undefined {
+  const open=order.filter(row=>row.kind==='post'?row.step.status==='failed':row.step.status==='todo'||row.step.status==='failed');
+  return open.find(row=>row.step.status==='failed'||!row.step.reason)??open[0];
+}

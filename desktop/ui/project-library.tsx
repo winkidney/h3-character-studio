@@ -1,5 +1,5 @@
-import {useState, type FormEvent, type ReactNode} from 'react';
-import {ArrowRightIcon, BoxesIcon, DownloadIcon, PlayIcon, RefreshCwIcon} from 'lucide-react';
+import {useId, useState, type FormEvent, type ReactNode} from 'react';
+import {ArrowRightIcon, BoxesIcon, DownloadIcon, PlayIcon, PlusIcon, RefreshCwIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {Input} from '@/components/ui/input';
@@ -25,8 +25,23 @@ function BuiltinCover({id,animated}:{id:string;animated:boolean}) {
   </picture>;
 }
 
-export function LibraryGallery({state,busy,refresh,onOpen,templateMode,issue}:{state?:State;busy:boolean;refresh:()=>void;
-  onOpen:(version:LibraryVersion,mode:Mode)=>void;templateMode:ReactNode;issue?:Issue}) {
+/** First card of the library: a new project for the user's own character, without a sample. */
+function NewProjectCard({blank,busy,onNew}:{blank:boolean;busy:boolean;onNew:()=>void}) {
+  const {t}=useI18n();
+  const body=useId();  // the gallery can show twice (home page and the New project dialog)
+  return <article className="preset-card library-card new-project-card">
+    <button className="library-template" type="button" disabled={busy} onClick={onNew}
+      aria-label={t('library.newOwn')} aria-describedby={body}>
+      <div className="preset-art new-project-art"><PlusIcon aria-hidden/></div>
+      <span className="preset-footer"><span><strong>{t('library.newOwn')}</strong>
+        <small id={body}>{t(blank?'library.newBlankBody':'library.newOwnBody')}</small></span>
+        <ArrowRightIcon/></span>
+    </button>
+  </article>;
+}
+
+export function LibraryGallery({state,busy,refresh,onOpen,onNew,blank,templateMode,issue}:{state?:State;busy:boolean;refresh:()=>void;
+  onOpen:(version:LibraryVersion,mode:Mode)=>void;onNew:()=>void;blank:boolean;templateMode:ReactNode;issue?:Issue}) {
   const {t,locale}=useI18n();
   const [chosen,setChosen]=useState<Record<string,number>>({});
   const library=state?.library;
@@ -42,6 +57,7 @@ export function LibraryGallery({state,busy,refresh,onOpen,templateMode,issue}:{s
     {library?.progress&&<ProgressLine progress={library.progress} onCancel={()=>void window.studio.call('library.cancel')}/>}
     {templateMode}
     <div className="preset-gallery">
+      <NewProjectCard blank={blank} busy={busy} onNew={onNew}/>
       {(library?.items??[]).map(({id,versions})=>{
         const row=versions.find(v=>v.revision===chosen[id])??
           versions.find(v=>v.compatible&&v.example_cached)??versions.find(v=>v.compatible&&v.template_cached)??

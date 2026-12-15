@@ -6,7 +6,8 @@
   export variants and the profile library.
 
 Studio uses only this module's names:
-- `Tool(home)`: `call()` for every `post.*` operation, `frame()` for a canvas frame, `exporter()` for export.
+- `Tool(home)`: `call()` for every `post.*` operation, `frame()` for a canvas frame (`issue()` says why a finished
+  version's frame fell back to the finished frame, `reset()` forgets that), `exporter()` for export.
 - `GLOBAL_OPS`, `PROJECT_OPS`, `SAVES` and `BACKGROUND` say which operations need a project, which change it and
   which may run beside commands.
 - `shared()` cleans the settings a shared project carries.
@@ -15,6 +16,8 @@ Studio uses only this module's names:
 post-processed variant folder and returns its manifest path, `files()` gives the palette files for the export root
 and `summary()` the `character.json` entry.
 """
+import threading
+from pathlib import Path
 
 
 def _adapter():
@@ -44,6 +47,10 @@ class Tool:
     def __init__(self, home):
         self.home = home
         self.profiles = _adapter().Profiles(home)
+        # project root -> finished version id -> why its last canvas frame was shown unprocessed. Frames are served
+        # from several threads, so each version keeps its own entry and one good frame does not hide another's failure.
+        self.issues = {}
+        self.lock = threading.Lock()
 
     def call(self, method, args, project=None):
         """Run one `post.*` operation; `PROJECT_OPS` need the open project."""
@@ -60,6 +67,7 @@ class Tool:
             if method == "post.pick":
                 return _project.pick(project, args)
             _project.save(project, args.get("settings"))
+            self.reset(project.root)
             return None
         if method == "post.file":
             return _project.preview_file(self.home, args.get("batch"), args.get("name"))
@@ -76,10 +84,35 @@ class Tool:
             return _project.Profiles.export_file(args.get("profile"), args["path"])
         raise ValueError("Unknown post-processing operation")
 
-    @staticmethod
-    def frame(project, path):
-        """File to show for a finished sprite frame: its post-processed copy when the project turns it on."""
-        return _adapter().cached_frame(project, path)
+    def frame(self, project, path):
+        """File to show for a finished sprite frame: its post-processed copy when the project turns it on. When that
+        copy cannot be made the finished frame is shown as it is, and `issue()` says why."""
+        adapter = _adapter()
+        parts = Path(path).parts
+        version = parts[1] if len(parts) > 1 else path
+        try:
+            out = adapter.cached_frame(project, path)
+        except adapter.NotAFrame:
+            raise
+        except (ValueError, OSError) as error:
+            with self.lock:
+                self.issues.setdefault(str(project.root), {})[version] = str(error)
+            return project.asset_path(path)
+        with self.lock:
+            self.issues.get(str(project.root), {}).pop(version, None)
+        return out
+
+    def issue(self, root, versions):
+        """Why a canvas frame of one of `versions` (finished version ids still in the project at `root`) was last
+        shown without post-processing, or None."""
+        with self.lock:
+            found = self.issues.get(str(root), {})
+            return next((found[v] for v in versions if v in found), None)
+
+    def reset(self, root):
+        """Forget recorded frame failures, after new settings or on opening the project."""
+        with self.lock:
+            self.issues.pop(str(root), None)
 
     @staticmethod
     def exporter(project):

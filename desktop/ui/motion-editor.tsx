@@ -1,3 +1,4 @@
+import {motionBlocker, motionLaunch} from './steps';
 import {isDirectionalMotion} from './types';
 import {useState} from 'react';
 import {CopyIcon, FileTextIcon, ImagePlusIcon, SlidersHorizontalIcon, Trash2Icon} from 'lucide-react';
@@ -12,11 +13,10 @@ import {Field, Need, openWhen} from './field';
 import {Blocked, blockTitle, type Block} from './blocked';
 import {directionImage} from './inputs';
 import {explain, imageTitle, translate, useI18n, type MessageKey, type Problem} from './i18n';
-import {actionIssue, actionIssues, selectedDirections} from './canvas-model';
+import {actionIssues} from './canvas-model';
 import {PromptDialog} from './prompt-editor';
 import {useImageImport} from './image-check';
 import {h3StatusMessage} from './settings';
-import {telaIssue} from './engine-settings';
 import {asset, directions, type ActionNode, type Direction, type DirectionOverride, type Invoke, type MotionCommon,
   type MotionSubmission, type Project, type PromptLayer, type State} from './types';
 
@@ -35,21 +35,19 @@ export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project
   const [prompting,setPrompting]=useState(false);
   const {common}=node;
   const directional=isDirectionalMotion(common.action);
-  const chosen=selectedDirections(node,project);
-  const focused=direction&&chosen.includes(direction)?direction:chosen.find(d=>project.masters[d])??chosen[0]??'S';
-  const batch=batchChoice??chosen.every(d=>!!project.masters[d]);
-  const launchDirections=directional&&batch?chosen:[focused];
-  const issue=actionIssue(node,project,state.h3_options,global,launchDirections)??telaIssue(common,state.engine);
+  const {chosen,focused,batch,directions:launchDirections}=motionLaunch(node,project,direction,batchChoice);
+  // The same reason sets the card's step (steps.ts), so the card and its buttons never disagree.
+  const reason=motionBlocker(node,project,state,global,launchDirections);
   const setupIssue=state.h3&&'issue' in state.h3?state.h3.issue:undefined;
   const launch=(process:boolean)=>onQueue({id:node.id,directions:launchDirections,process});
   // Each block names its cause and the one place that fixes it.
   const fixFor=(problem:Problem)=>problem.key==='board.needDirections'?{label:t('board.toReferences'),run:onReferences}
     :problem.key==='board.needPrompt'||problem.key==='prompt.legacyBlocked'?{label:t('prompt.edit'),run:()=>setPrompting(true)}
+    :problem.key==='queue.nativeNotice'?{label:t('native.resume'),run:()=>void run('native.resume')}
+    :problem===setupIssue?{label:t('h3Setup.openSettings'),run:onH3Settings}
+    :problem.key.startsWith('h3Setup.')?undefined
     :{label:t('board.openParameters'),run:()=>setEditing(true)};
-  const block:Block|undefined=issue?{reason:issue,fix:fixFor(issue)}
-    :state.native_active?{reason:{key:'queue.nativeNotice'},fix:{label:t('native.resume'),run:()=>void run('native.resume')}}
-    :state.h3?.phase!=='ready'?{reason:setupIssue??h3StatusMessage(state.h3),fix:setupIssue?{label:t('h3Setup.openSettings'),run:onH3Settings}:undefined}
-    :undefined;
+  const block:Block|undefined=reason?{reason,fix:fixFor(reason)}:undefined;
   const processBlock:Block|undefined=block??(recipeIssue?{reason:{key:'board.recipeBlocked',values:{problem:explain(t,recipeIssue)}},
     fix:{label:t('board.toFinishing'),run:onFinishing}}:undefined);
   const directionOption=(d:Direction)=><option key={d} value={d}>{d} · {t(`direction.${d}`)}
@@ -218,7 +216,8 @@ function MotionSettings({node,focused,chosen,selectDirection,onChange,onDuplicat
     <div className="inline wrap">
       <DialogClose asChild><Button type="button" variant="outline" size="sm" disabled={!onDuplicate.run}
         title={blockTitle(t,onDuplicate.block)} onClick={onDuplicate.run}><CopyIcon/>{t('action.duplicate')}</Button></DialogClose>
-      <DialogClose asChild><Button type="button" variant="ghost" size="sm" onClick={onRemove}><Trash2Icon/>{t('action.remove')}</Button></DialogClose>
+      {/* Not a DialogClose: declining the confirmation keeps these settings open; removing unmounts them anyway. */}
+      <Button type="button" variant="ghost" size="sm" onClick={onRemove}><Trash2Icon/>{t('action.remove')}</Button>
     </div>
     <Blocked block={onDuplicate.block}/>
   </div>;

@@ -17,6 +17,7 @@ import {exportPicks, pixelIssues, takeGroup, type ExportPick} from './canvas-mod
 import {translate, useI18n, type Issue, type Problem} from './i18n';
 import {IssueText} from './issue';
 import {PostExportNote} from './postprocess';
+import {exportBlocker, pixelBlocker} from './steps';
 import {defaultSpriteSizes, directions, spriteSizes, type ActionNode, type CanvasDraft, type DarkEdgeParameter, type Direction, type ExportOptions, type ExportSize, type Invoke,
   type PixelEdgeFailure, type PixelRecipe, type PixelSettings, type Project, type Render, type SetupProgress, type Source, type State} from './types';
 
@@ -184,12 +185,12 @@ export function FinishingCard({project,state,branch,actions,sources,current,pinn
   const recipeProblems=current?pixelIssues(recipeValue,state,recipeMode):problems;
   const h3Settings={label:t('h3Setup.openSettings'),run:onH3Settings};
   const toonout=mode==='toonout';
-  const block:Block|undefined=!current?{reason:{key:'board.waitForRaw'}}
-    :problems[0]?{reason:problems[0],fix:{label:t('board.openParameters'),run:()=>setEditing(true)}}
-    :toonout&&!state.pack.ready?{reason:{key:'error.runtimeRequired'},fix:h3Settings}
-    :toonout&&!state.models.ready?{reason:{key:'error.modelsRequired'},fix:h3Settings}
-    :toonout&&state.native_active?{reason:{key:'queue.nativeNotice'},fix:{label:t('native.resume'),run:()=>void run('native.resume')}}
-    :undefined;
+  // The same reason sets the card's step (steps.ts), so the card and its button never disagree.
+  const reason=pixelBlocker(sourceValue,state,current);
+  const block:Block|undefined=!reason?undefined:{reason,fix:reason.key==='board.waitForRaw'?undefined
+    :reason.key==='error.runtimeRequired'||reason.key==='error.modelsRequired'?h3Settings
+    :reason.key==='queue.nativeNotice'?{label:t('native.resume'),run:()=>void run('native.resume')}
+    :{label:t('board.openParameters'),run:()=>setEditing(true)}};
   const canRun=!block&&!busy;
   const failedId=toonout&&latestJob?.state==='failed'?latestJob.id:undefined;
   useEffect(()=>{
@@ -283,7 +284,8 @@ export function preferredExportOptions():ExportOptions {
 }
 
 // Shared projects carry their export options without changing the local defaults.
-function useExportOptions():[ExportOptions,(patch:Partial<ExportOptions>)=>void] {
+/** Export options for projects that keep none of their own, remembered on this computer. */
+export function useExportOptions():[ExportOptions,(patch:Partial<ExportOptions>)=>void] {
   const [value,setValue]=useState(preferredExportOptions);
   return [value,patch=>setValue(current=>{
     const next={...current,...patch};
@@ -293,13 +295,13 @@ function useExportOptions():[ExportOptions,(patch:Partial<ExportOptions>)=>void]
 }
 
 /** Exports one finished version per take group: the one each finishing card shows. Groups can be left out. */
-export function ExportCard({project,actions,draft,edit,background,progress,busy}:{
-  project:Project;actions:ActionNode[];draft:CanvasDraft;edit:(patch:Partial<CanvasDraft>)=>void;background:Invoke;
-  progress?:SetupProgress|null;busy:boolean;
+export function ExportCard({project,actions,draft,edit,local,background,progress,busy}:{
+  project:Project;actions:ActionNode[];draft:CanvasDraft;edit:(patch:Partial<CanvasDraft>)=>void;
+  local:ReturnType<typeof useExportOptions>;background:Invoke;progress?:SetupProgress|null;busy:boolean;
 }) {
   const {t,locale}=useI18n();
   const [editing,setEditing]=useState(false);
-  const [localOptions,setLocalOptions]=useExportOptions();
+  const [localOptions,setLocalOptions]=local;
   const options=draft.export_options??localOptions;
   const setOptions=(patch:Partial<ExportOptions>)=>draft.export_options?
     edit({export_options:{...options,...patch}}):setLocalOptions(patch);
@@ -307,16 +309,14 @@ export function ExportCard({project,actions,draft,edit,background,progress,busy}
   const picks=exportPicks(project,actions,draft);
   const chosen=picks.filter(p=>!p.skipped).map(p=>p.render);
   const exporting=!!progress;
-  const missing64=sizes.includes(64)&&chosen.some(r=>!r.variants.some(v=>v.size===64));
   const save=async()=>{
     const [folder]=await window.studio.choose('folder');
     if(folder)await background('sprites.export',{project:project.id,folder,ids:chosen.map(r=>r.id),sizes,...options});
   };
   const params={label:t('board.openParameters'),run:()=>setEditing(true)};
-  const block:Block|undefined=!sizes.length?{reason:{key:'export.needSize'},fix:params}
-    :!options.formats.length?{reason:{key:'export.noFormat'},fix:params}
-    :!chosen.length?{reason:{key:'export.allSkipped'}}
-    :missing64?{reason:{key:'error.exportNeeds64'},fix:params}:undefined;
+  // The same reason sets the card's step (steps.ts).
+  const reason=exportBlocker(sizes,options,chosen);
+  const block:Block|undefined=reason&&{reason,fix:reason.key==='export.allSkipped'?undefined:params};
   const skip=(group:string,left:boolean)=>edit({export_skip:left?[...draft.export_skip.filter(g=>g!==group),group]
     :draft.export_skip.filter(g=>g!==group)});
   return <div className="export-editor">

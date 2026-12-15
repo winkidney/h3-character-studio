@@ -3,9 +3,12 @@ import {ArrowDownIcon, ArrowUpIcon, LockIcon, Trash2Icon, UnlockIcon} from 'luci
 import {Button} from '@/components/ui/button';
 import {Checkbox} from '@/components/ui/checkbox';
 import {NativeSelect} from '@/components/ui/native-select';
-import {useI18n} from '../i18n';
+import {translate, useI18n, type Issue, type Translator} from '../i18n';
 import {deltaE, oklab, percent} from './colour';
 import type {ColourRow, PaletteState, PostProfile, PostRule} from './types';
+
+/** An error with the worker's reason, so the user can tell a missing sample from a broken file. */
+export const describe = (t:Translator, issue:Issue) => translate(t, issue) + (issue.detail ? ' ' + issue.detail : '');
 
 
 /** A colour picker that reports only the colour the user settles on (the native `change` event), not every

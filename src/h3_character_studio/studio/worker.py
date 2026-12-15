@@ -499,6 +499,7 @@ class Studio:
         snapshot = self.active.snapshot() if self.active else None
         if snapshot:
             snapshot["sample"] = self.sample_of(snapshot["root"])
+            snapshot["postprocess_issue"] = self.post.issue(snapshot["root"], [r["id"] for r in snapshot["renders"]])
         progress = self.job_progress
         if snapshot and progress:
             job = next((row for row in snapshot["jobs"] if row["id"] == progress[0] and row["state"] == "running"), None)
@@ -650,6 +651,8 @@ class Studio:
                 locale = args.get("locale", "en")
                 self.open(args["path"], create=method == "project.new", locale=locale,
                           name=args.get("name", "未命名角色" if locale == "zh-CN" else "Untitled character"))
+            if self.active:
+                self.post.reset(self.active.root)  # failures were recorded for frames of the previous session
             return self.current()
         if method == "sample.asset":
             return self.sample_preview(args.get("id"))

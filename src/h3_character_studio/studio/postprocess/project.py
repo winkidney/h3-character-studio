@@ -39,6 +39,10 @@ _building = {}  # basis -> lock, so parallel reads of one project extract its pa
 _previews = {}  # project root -> newest preview generation
 
 
+class NotAFrame(ValueError):
+    """The path is not a finished sprite frame: a caller error, not a post-processing failure."""
+
+
 class Superseded(ValueError):
     """A newer preview of the same project started; this one stopped early."""
 
@@ -315,21 +319,21 @@ def apply_rows(p, render, rows, m, *, inputs=None, cache=None, stop=None):
 def _render_for(p, path):
     parts = Path(path).parts
     if len(parts) < 5 or parts[0] != "runs" or not path.endswith(".png"):
-        raise ValueError("Only finished sprite frames can be post-processed")
-    render = p.artifact(parts[1], "render")
+        raise NotAFrame("Only finished sprite frames can be post-processed")
+    try:
+        render = p.artifact(parts[1], "render")
+    except ValueError:  # e.g. a version deleted while its frame was still being asked for
+        raise NotAFrame("This finished version is not in the project") from None
     for variant in render["variants"]:
         for row in variant["frames"]:
             if row["path"] == path:
                 return render, variant, row
-    raise ValueError("Only finished sprite frames can be post-processed")
+    raise NotAFrame("Only finished sprite frames can be post-processed")
 
 
 def cached_frame(p, path):
     """Path of the post-processed copy of one finished sprite frame (built on first use)."""
-    try:
-        value = ready(p)
-    except (ValueError, OSError):
-        value = {"enabled": False}  # no palette yet (no samples): show the finished frame as it is
+    value = ready(p)  # raises when the palette cannot be resolved; `Tool.frame` then shows the finished frame
     if not value["enabled"]:
         return p.asset_path(path)
     render, variant, row = _render_for(p, path)

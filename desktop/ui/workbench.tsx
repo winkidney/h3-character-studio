@@ -1,21 +1,23 @@
 import {isDirectionalMotion} from './types';
-import {useState} from 'react';
-import {ArrowDownRightIcon, FilmIcon, ImagesIcon, ListChecksIcon, LockKeyholeIcon, PlusIcon} from 'lucide-react';
+import {useEffect, useRef, useState} from 'react';
+import {ArrowDownRightIcon, CopyIcon, FilmIcon, ImagesIcon, ListChecksIcon, PlusIcon, Trash2Icon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogClose, DialogTrigger} from '@/components/ui/dialog';
-import {Canvas, type CardFocus, type CardLink, type CardSpec} from './canvas';
-import {actionIssue, branchFor, branchSources, designId, exportId, exportPicks, firstActionId, pinRender, pixelId, pixelIssue, rawChoice,
-  renderGroup, renderOrder, selectedDirections, takeGroup, taskActive} from './canvas-model';
+import {Canvas, StatusPill, type CardFocus, type CardLink, type CardSpec} from './canvas';
+import {branchFor, branchSources, designId, exportId, exportPicks, firstActionId, pinRender, pixelId, pixelIssue, postId, rawChoice,
+  renderGroup, renderOrder, takeGroup, taskActive} from './canvas-model';
 import {InlinePreview, PlaybackProvider, PreviewContent} from './clip-preview';
-import {ExportCard, FinishingCard, SourceImport} from './finishing';
+import {ExportCard, FinishingCard, SourceImport, useExportOptions} from './finishing';
 import {EditorDialog} from './editor-dialog';
 import {Blocked, blockTitle, type Block} from './blocked';
 import {FrozenDetails, renderTitle, sourceTitle} from './history';
-import {explain, useI18n} from './i18n';
+import {useI18n} from './i18n';
 import {directionImage, ReferenceCard} from './inputs';
 import {MotionEditor} from './motion-editor';
 import {TaskCenter} from './queue';
 import {NextStep} from './onboarding';
+import {PostprocessCard} from './postprocess';
+import {currentStep, exportBlocker, exportStep, motionStep, pixelStep, postStep, referenceStep} from './steps';
 import {Rail} from './rail';
 import {asset, directions, type ActionNode, type ActionTemplate, type CanvasDraft, type Direction, type EditableRecipe, type Invoke, type Job,
   type JobDetails, type Motion, type MotionSubmission, type PixelSettings, type Project, type Source, type State, type Workspace} from './types';
@@ -64,6 +66,7 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
   const [focus,setFocus]=useState<CardFocus>();
   const [jobPreview,setJobPreview]=useState<{picked:string;title:string}>();
   const [frozen,setFrozen]=useState<{info:JobDetails;job:Job}>();
+  const exportLocal=useExportOptions();
   const actions=workspace.action_nodes;
   const canvas=workspace.canvas_draft;
   const global=workspace.global_prompt;
@@ -102,7 +105,16 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
     });
     jump(node.id);
   };
-  const removeAction=(id:string)=>update(current=>{
+  // Removing is not undoable, so it asks first; raw clips the motion already made stay, each on its own finishing card.
+  const removeAction=(id:string)=>{
+    const name=actions.find(row=>row.id===id)?.name||t('action.newName');
+    const clips=branches.get(id)?.length??0;
+    const tasks=project.jobs.filter(job=>job.kind==='h3'&&job.action_id===id&&taskActive(job)).length;
+    const notes=[clips&&t('action.removeKeeps',{count:clips}),tasks&&t('action.removeTasks',{count:tasks})].filter(Boolean);
+    if(!window.confirm([t('action.removeConfirm',{name}),...notes].join('\n\n')))return;
+    dropAction(id);
+  };
+  const dropAction=(id:string)=>update(current=>{
     const {inputs,recipes}=current.canvas_draft;
     const nextInputs={...inputs}, nextRecipes={...recipes};
     delete nextInputs[id];delete nextRecipes[id];
@@ -130,62 +142,54 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
   const cards:CardSpec[]=[];
   const links:CardLink[]=[];
   const card=(entry:CardSpec)=>cards.push({...entry,position:project.canvas_positions[entry.id]??entry.position});
-  const locked=(text:string)=><div className="locked-card" role="status"><LockKeyholeIcon size={16}/><p>{text}</p></div>;
-  card({id:designId,kind:'reference',title:t('inputs.references'),position:{x:0,y:0},
-    state:readyDirections.length?'ready':'draft',badge:readyDirections.length+'/8',
+  card({id:designId,kind:'reference',title:t('inputs.references'),position:{x:0,y:0},step:referenceStep(project),
     body:<ReferenceCard project={project} direction={direction} select={setDirection} name={workspace.name} busy={busy}
       onName={name=>update(current=>({...current,name}))} run={run} onPreset={onPreset}
       global={global} onGlobal={global_prompt=>update(current=>({...current,global_prompt}))}/>});
 
   const actionById=new Map(actions.map(action=>[action.id,action]));
   const finishLinks:string[]=[];
-  let index=0, hasPixel=false, readyPixel=false;
+  let index=0;
   if(!actions.length){
-    card({id:firstActionId,kind:'motion',title:t('stage.actions'),position:{x:382,y:0},state:canAdd?'draft':'locked',
-      body:canAdd?<div className="locked-card"><AddMotion templates={state.action_templates} offerWalk add={addAction}/></div>:locked(t('board.needReference'))});
-    links.push({from:designId,to:firstActionId,locked:!canAdd});
+    card({id:firstActionId,kind:'motion',title:t('board.motionTitle'),position:{x:382,y:0},
+      step:canAdd?{status:'todo'}:{status:'waiting',waitingFor:designId},
+      body:<div className="locked-card"><AddMotion templates={state.action_templates} block={addBlock} offerWalk add={addAction}/></div>});
+    links.push({from:designId,to:firstActionId});
   }
+  // Every card shows from the start, so the whole flow is visible; cards whose earlier step is not done wait, greyed
+  // out, but their settings can be prepared (a finishing recipe is frozen by "Generate & finish").
   for(const [id,sources] of branches){
     const action=actionById.get(id);
-    if(action&&!readyDirections.length&&!sources.length&&id!==actions[0].id)continue;
     const y=index++*440, recipe=canvas.recipes[id]??sharedPixel;
-    const issue=action&&actionIssue(action,project,state.h3_options,global);
-    // Ready when some chosen direction can be generated; the motion card names what blocks the rest.
-    const configured=action&&selectedDirections(action,project)
-      .some(d=>!actionIssue(action,project,state.h3_options,global,[d]));
     const {source:current,pinned}=rawChoice(id,sources,canvas.inputs);
-    const mode=current?.mode??'toonout';
     const overrides=current?workspace.pixel_draft[current.id]??sharedPixel:sharedPixel;
     const loop=action?.loop??sources[0]?.provenance.loop??true;
-    // The card's state follows the settings its render button would use.
-    const recipeReady=!pixelIssue(current?{loop:current.provenance.loop??loop,...recipe,...overrides}:recipe,state,mode,current);
+    const settings=current?{loop:current.provenance.loop??loop,...recipe,...overrides}:{loop,...recipe};
     const group=current&&takeGroup(current,actions);
     const groupRenders=group?project.renders.filter(r=>renderGroup(r,sourceById,actions)===group).sort(renderOrder):[];
     if(action){
-      const open=!!readyDirections.length||sources.length>0;
       const latest=sources[0];
-      const active=project.jobs.filter(job=>job.action_id===id&&taskActive(job)).length;
+      const duplicate={run:canAdd?()=>addAction(action.common.action,undefined,action):undefined,block:addBlock};
       card({id,kind:'motion',title:action.name||t('action.newName'),position:{x:382,y},
-        state:!open?'locked':configured?'ready':'draft',
-        badge:active?t('board.activeBadge',{count:active}):undefined,
-        body:open?<>
+        menu:[{label:t('action.duplicate'),icon:<CopyIcon/>,run:()=>duplicate.run?.(),blocked:duplicate.run?undefined:blockTitle(t,addBlock)},
+          {label:t('action.remove'),icon:<Trash2Icon/>,run:()=>removeAction(id),danger:true}],
+        step:motionStep(action,project,state,global,sources,designId),
+        body:<>
           <MotionEditor node={action} onChange={edit=>update(current=>({...current,action_nodes:current.action_nodes.map(row=>row.id===id?edit(row):row)}))}
-            onDuplicate={{run:canAdd?()=>addAction(action.common.action,undefined,action):undefined,block:addBlock}}
+            onDuplicate={duplicate}
             onRemove={()=>removeAction(id)} onQueue={row=>queue([row])}
             project={project} state={state} global={global} recipeIssue={pixelIssue(recipe,state,'toonout')} busy={busy} run={run}
             onH3Settings={onH3Settings} onFinishing={()=>jump(pixelId(id))} onReferences={()=>jump(designId)}/>
           {latest&&<InlinePreview project={project} picked={'source:'+latest.id} player={id+'/motion'}>
             <Button size="icon-sm" variant="ghost" aria-label={t('history.process')} title={t('history.process')} onClick={()=>jump(pixelId(id))}><ArrowDownRightIcon/></Button>
           </InlinePreview>}
-        </>:locked(t('board.needReference'))});
-      links.push({from:designId,to:id,locked:!open});
-      if(!open)continue;
+        </>});
+      links.push({from:designId,to:id});
     }
-    const open=!!sources.length||!!configured;
     const name=action?.name||sources[0]?.label||t('pixel.imported');
     card({id:pixelId(id),kind:'pixels',title:t('board.finishTitle',{name}),position:{x:764,y},
-      state:!open?'locked':recipeReady?'ready':'draft',
-      body:open?<FinishingCard project={project} state={state} branch={id} actions={actions} sources={sources} current={current} pinned={pinned}
+      step:pixelStep(project,state,sources,current,settings,groupRenders,action?id:undefined),
+      body:<FinishingCard project={project} state={state} branch={id} actions={actions} sources={sources} current={current} pinned={pinned}
         renders={groupRenders} pick={picks.find(p=>p.group===group)} recipe={recipe} overrides={overrides}
         onRecipe={patch=>editCanvas(value=>({...value,recipes:{...value.recipes,[id]:{...value.recipes[id],...patch}}}))}
         onVersion={patch=>{if(!current)return;update(previous=>{
@@ -196,19 +200,43 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
         });}}
         onPin={source=>pin(id,source)} onPinRender={render=>{if(group)editCanvas(value=>pinRender(value,project,actions,group,render));}}
         onUseRecipe={(source:Source)=>void useRecipe({source:source.id})} onH3Settings={onH3Settings}
-        run={run} busy={busy} loop={loop}/>:
-        locked(issue?explain(t,issue):t('board.needAction'))});
-    if(action)links.push({from:id,to:pixelId(id),locked:!open});
-    if(open){hasPixel=true;readyPixel ||= recipeReady;finishLinks.push(id);}
+        run={run} busy={busy} loop={loop}/>});
+    if(action)links.push({from:id,to:pixelId(id)});
+    finishLinks.push(id);
   }
-  if(hasPixel||project.renders.length>0){
-    const open=readyPixel||project.renders.length>0;
-    card({id:exportId,kind:'output',title:t('board.projectExport'),position:{x:1146,y:0},state:open?'ready':'locked',
-      body:open?<ExportCard project={project} actions={actions} draft={canvas} edit={patch=>editCanvas(value=>({...value,...patch}))}
-        background={background} progress={state.export_progress} busy={busy}/>:
-        locked(t('board.needPixel'))});
-    for(const id of finishLinks)links.push({from:pixelId(id),to:exportId,locked:!open});
+  // Post-processing and export work on every finished version of the project, so each has one card.
+  const before=finishLinks.length?pixelId(finishLinks.find(id=>(branches.get(id)?.length??0)>0)??finishLinks[0])
+    :actions[0]?.id??firstActionId;
+  card({id:postId,kind:'post',title:t('post.title'),position:{x:1146,y:0},step:postStep(project,before),
+    body:<PostprocessCard project={project} run={run} busy={busy} locate={jump} finishing={before}/>});
+  for(const id of finishLinks)links.push({from:pixelId(id),to:postId});
+  if(!actions.length&&!finishLinks.length)links.push({from:firstActionId,to:postId});
+  card({id:exportId,kind:'output',title:t('board.projectExport'),position:{x:1528,y:0},
+    step:exportStep(project,exportBlocker(canvas.export_sizes,canvas.export_options??exportLocal[0],
+      picks.filter(p=>!p.skipped).map(p=>p.render)),before),
+    body:<ExportCard project={project} actions={actions} draft={canvas} edit={patch=>editCanvas(value=>({...value,...patch}))} local={exportLocal}
+      background={background} progress={state.export_progress} busy={busy}/>});
+  links.push({from:postId,to:exportId});
+
+  const byId=new Map(cards.map(row=>[row.id,row]));
+  const current=currentStep(cards);
+  for(const row of cards){
+    row.current=row.id===current?.id;
+    const first=row.step.status==='waiting'&&row.step.waitingFor?byId.get(row.step.waitingFor):undefined;
+    if(first)row.waiting={title:first.title,locate:()=>jump(first.id)};
   }
+  for(const link of links){
+    const from=byId.get(link.from), to=byId.get(link.to);
+    link.style=from?.step.status==='off'||to?.step.status==='off'?'bypass':to?.step.status==='waiting'?'waiting'
+      :from?.step.status==='done'?'done':undefined;
+  }
+  // Opening a project shows the card to work on next.
+  const opened=useRef('');
+  useEffect(()=>{
+    if(opened.current===project.id)return;
+    opened.current=project.id;
+    if(current&&current.id!==designId)jump(current.id);
+  });
 
   const locate=(job:Job)=>{
     const render=job.kind==='pixels'?project.renders.find(r=>r.id===job.id):undefined;
@@ -231,15 +259,14 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
             </Button>;
           })}</div>
           <div className="eyebrow">{t('board.outline')}</div>
-          {cards.map(row=><Button className="rail-jump" key={row.id} size="sm" variant="ghost" onClick={()=>jump(row.id)}>{row.title}</Button>)}
+          {cards.map(row=><Button className="rail-jump" key={row.id} size="sm" variant="ghost" onClick={()=>jump(row.id)}>
+            <span>{row.title}</span><StatusPill step={row.step} kind={row.kind}/></Button>)}
         </div>
       </Rail>
       <Canvas cards={cards} links={links} focus={focus} move={(id,position)=>void run('project.position',{id,...position,canvas:true})}
         dark={dark} add={<AddMotion templates={state.action_templates} block={addBlock} offerWalk={needsWalk} add={addAction}/>} onImport={()=>setImporting(true)}
-        guide={<NextStep key={project.id} project={project} state={state} references={readyDirections.length} onJump={jump}
-          onH3Settings={onH3Settings} onImport={()=>setImporting(true)} onResetSample={onResetSample}
-          targets={{references:designId,raw:actions[0]?.id??firstActionId,
-            pixels:pixelId([...branches.entries()].find(([,rows])=>rows.length)?.[0]??actions[0]?.id??''),export:exportId}}/>}/>
+        guide={<NextStep key={project.id} project={project} state={state} cards={cards} current={current} onJump={jump}
+          onH3Settings={onH3Settings} onImport={()=>setImporting(true)} onResetSample={onResetSample}/>}/>
       <Rail side="right" title={t('queue.title')} Icon={ListChecksIcon} open={tasks} toggle={toggleTasks}>
         <TaskCenter project={project} state={state} run={run} busy={busy} locate={locate} actionIds={new Set(actionById.keys())} canRecipe={canAdd}
           recipe={job=>void useRecipe({job:job.id})}

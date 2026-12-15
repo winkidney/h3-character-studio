@@ -82,7 +82,9 @@ export type Project = {id: string; root: string; name: string; sample?: string|n
   identity: string|null; preset: string|null; action_nodes: ActionNode[]; global_prompt:PromptLayer; pixel_draft: PixelDraft; canvas_draft: Partial<CanvasDraft>;
   masters: Partial<Record<Direction,string>>; references: string[]; images: Image[]; sources: Source[]; renders: Render[];
   canvas_positions: Partial<Record<string,{x:number;y:number}>>; saved_templates: Template[]; jobs: Job[];
-  job_counts:Partial<Record<JobState,number>>; postprocess?: PostSettings|null};
+  job_counts:Partial<Record<JobState,number>>; postprocess?: PostSettings|null;
+  /** Why the last canvas frame was shown without post-processing. */
+  postprocess_issue?: string|null};
 export type H3Readiness = {phase:'checking'|'starting'|'ready'} |
   {phase:'blocked'|'failed'; issue:Issue};
 export type State = {project: Project | null; recent: string[]; presets: Preset[]; samples: SampleChoice[]; action_templates: ActionTemplate[]; directions: Record<Direction,string>;
@@ -109,7 +111,8 @@ export type BundleReport = {path:string; name:string; release?:string; target_ro
   runtime:{included:boolean; installed?:boolean; skipped?:boolean; size?:number; issue?:Issue|null};
   models:{id:string; size:number; included:boolean; present:boolean; issue?:Issue|null}[];
   tela?:{included:boolean; installed?:boolean; skipped?:boolean; size?:number; issue?:Issue|null}};
-export type Invoke = (method: string, params?: Record<string,unknown>) => Promise<unknown>;
+/** `raise` hands a failure to the caller (as an Issue) instead of the page's error banner. */
+export type Invoke = (method: string, params?: Record<string,unknown>, options?: {raise?: boolean}) => Promise<unknown>;
 type Reply<T> = {ok:true; result:T} | {ok:false; issue:Issue};
 
 declare global {

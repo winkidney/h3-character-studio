@@ -21,12 +21,15 @@ export function useImageImport(run:Invoke) {
   const {t}=useI18n();
   const [pending,setPending]=useState<Pending>();
   const busy=useRef(false);
+  // `cancel()` bumps this, so a pick still choosing or checking when its caller went away never comes back.
+  const epoch=useRef(0);
   const pick=async(params:Record<string,unknown>&{role:string})=>{
     if(busy.current)return undefined;
+    const mine=epoch.current;
     const [path]=await window.studio.choose('png');
-    if(!path)return undefined;
+    if(!path||mine!==epoch.current)return undefined;
     const check=await run('image.check',{path,role:params.role}) as ImageCheck|undefined;
-    if(!check)return undefined;
+    if(!check||mine!==epoch.current)return undefined;
     if(check.issues.every(issue=>issue.severity==='info'))return run('image.import',{path,...params});
     return new Promise(done=>setPending({path,params,check,done}));
   };
@@ -71,5 +74,6 @@ export function useImageImport(run:Invoke) {
       </DialogFooter>
     </DialogContent>}
   </Dialog>;
-  return {pick,dialog};
+  const cancel=()=>{epoch.current++;if(pending)void finish();};
+  return {pick,dialog,cancel};
 }

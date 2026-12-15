@@ -8,10 +8,10 @@ import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {NativeSelect} from '@/components/ui/native-select';
 import {renderTitle} from '../history';
-import {translate, useI18n, type Issue, type MessageKey} from '../i18n';
+import {useI18n, type Issue, type MessageKey} from '../i18n';
 import {asset, seconds, type Invoke, type Project} from '../types';
 import {deltaE, oklab, percent} from './colour';
-import {ColourInput, RuleRow, Slider, SwatchActions} from './controls';
+import {ColourInput, describe, RuleRow, Slider, SwatchActions} from './controls';
 import {MappingTab} from './mapping';
 import {extractKeys, type ColourRow, type ColourTable, type ExtractKey, type PaletteState, type PostColor, type PostMapping,
   type PostProfile, type PostRule, type PostSettings, type PreviewResult, type ProfileRow} from './types';
@@ -51,12 +51,17 @@ function useDebounced<T>(value:T, ms:number) {
 const fixedFrom = (profile:PostProfile, palette:PaletteState|null):PostProfile => profile.palette.source === 'fixed' || !palette ? profile
   : {...profile, palette:{...profile.palette, source:'fixed', colors:palette.colors.map(c => ({rgb:c.rgb, locked:true}))}};
 
-export function PostprocessDialog({project, run, close}:{project:Project; run:Invoke; close:()=>void}) {
+/** `toFinishing` closes the dialog and shows a finishing card; `applied` runs after the settings are saved. */
+export function PostprocessDialog({project, run, close, toFinishing, applied}:{project:Project; run:Invoke; close:()=>void;
+  toFinishing:()=>void; applied:()=>void}) {
   const {t} = useI18n();
   const [value, setValue] = useState<PostSettings>();
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [defaults, setDefaults] = useState<string[]>([]);
   const [issue, setIssue] = useState<Issue>();
+  // What the saved settings resolve to without a preview (no finished version yet), and why that failed.
+  const [resolved, setResolved] = useState<{palette:PaletteState|null; issue?:string}>({palette:null});
+  const [saving, setSaving] = useState(false);
   const [tab, setTab] = useState<Tab>('palette');
   const renders = project.renders.filter(r => r.variants.length);
   const [renderId, setRenderId] = useState('');
@@ -82,9 +87,10 @@ export function PostprocessDialog({project, run, close}:{project:Project; run:In
     void (async () => {
       try {
         const [state, rows] = await Promise.all([
-          call<{settings:PostSettings; default_samples:string[]}>('post.state', {project:project.id}),
+          call<{settings:PostSettings; default_samples:string[]; palette:PaletteState|null; issue?:string}>('post.state', {project:project.id}),
           call<ProfileRow[]>('post.profiles', {})]);
         setValue(state.settings);
+        setResolved({palette:state.palette, issue:state.issue});
         setDefaults(state.default_samples);
         setProfiles(rows);
       } catch (error) {setIssue(error as Issue);}
@@ -131,11 +137,12 @@ export function PostprocessDialog({project, run, close}:{project:Project; run:In
 
   const merging = useMergePreview(preview?.palette ?? value?.palette ?? null, value?.profile.mapping.merge_threshold ?? 0,
     value?.profile.palette.colors);
-  if (!value) return <DialogContent className="post-dialog"><DialogHeader><DialogTitle>{t('post.title')}</DialogTitle>
-    <DialogDescription>{issue ? translate(t, issue) : t('post.loading')}</DialogDescription></DialogHeader></DialogContent>;
+  if (!value) return <DialogContent className="post-dialog post-dialog-empty"><DialogHeader><DialogTitle>{t('post.title')}</DialogTitle>
+    <DialogDescription>{issue ? describe(t, issue) : t('post.loading')}</DialogDescription></DialogHeader>
+    {issue && <DialogFooter><Button variant="ghost" onClick={close}>{t('post.close')}</Button></DialogFooter>}</DialogContent>;
 
   const profile = value.profile;
-  const palette = preview?.palette ?? value.palette ?? null;
+  const palette = preview?.palette ?? value.palette ?? resolved.palette;
   const edit = (next:PostProfile) => setValue({...value, profile:next});
   const editPalette = (patch:Partial<PostProfile['palette']>, base = profile) => edit({...base, palette:{...base.palette, ...patch}});
   const editMapping = (patch:Partial<PostMapping>) => edit({...profile, mapping:{...profile.mapping, ...patch}});
@@ -265,8 +272,14 @@ export function PostprocessDialog({project, run, close}:{project:Project; run:In
       if (auto) setValue({...value, profile:auto.profile, profile_id:auto.id});
     } catch (error) {setIssue(error as Issue);}
   };
+  // Saved through the app so its state refreshes; a failure stays in this dialog instead of the page behind it.
   const apply = async () => {
-    if (await run('post.save', {settings:{enabled:value.enabled, profile, profile_id:value.profile_id, samples:value.samples}})) close();
+    setSaving(true);
+    try {
+      await run('post.save', {settings:{enabled:value.enabled, profile, profile_id:value.profile_id, samples:value.samples}}, {raise:true});
+      close();
+      applied();
+    } catch (error) {setIssue(error as Issue);} finally {setSaving(false);}
   };
 
   // ---------------------------------------------------------------- render
@@ -318,11 +331,14 @@ export function PostprocessDialog({project, run, close}:{project:Project; run:In
           onClick={() => void deleteProfile()}><Trash2Icon/></Button>}
       </div>
     </div>
-    {issue && <Alert variant="destructive" className="post-issue"><AlertTitle>{translate(t, issue)}</AlertTitle></Alert>}
+    {issue && <Alert variant="destructive" className="post-issue" data-testid="post-issue"><AlertTitle>{describe(t, issue)}</AlertTitle></Alert>}
+    {!issue && !preview && resolved.issue && <Alert variant="destructive" className="post-issue">
+      <AlertTitle>{t('post.paletteFailed', {detail:resolved.issue})}</AlertTitle></Alert>}
     {stalePalette && !issue && <Alert className="post-issue" data-testid="post-stale"><AlertTitle>{t('post.stale')}</AlertTitle></Alert>}
     <div className="post-body">
       <section className="post-preview" aria-label={t('post.preview')}>
-        {!render || !variant ? <p className="muted">{t('post.noRenders')}</p> : <>
+        {!render || !variant ? <div className="post-empty" data-testid="post-no-renders"><p className="muted">{t('post.noRenders')}</p>
+          <Button size="sm" variant="outline" onClick={toFinishing}>{t('post.toFinishing')}</Button></div> : <>
           <div className="inline">
             <NativeSelect size="sm" aria-label={t('post.clip')} value={render.id} onChange={e => setRenderId(e.target.value)}>
               {renders.map(r => <option key={r.id} value={r.id}>{renderTitle(t, project, r)}</option>)}
@@ -468,7 +484,7 @@ export function PostprocessDialog({project, run, close}:{project:Project; run:In
     </div>
     <DialogFooter>
       <Button variant="ghost" onClick={close}>{t('post.cancel')}</Button>
-      <Button onClick={() => void apply()} data-testid="post-apply">{t('post.apply')}</Button>
+      <Button onClick={() => void apply()} disabled={saving} data-testid="post-apply">{t(saving ? 'post.applying' : 'post.apply')}</Button>
     </DialogFooter>
   </DialogContent>;
 }
