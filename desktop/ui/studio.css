@@ -60,6 +60,7 @@
   --selected: #faeee8;
   --canvas-dot: #b9b9c2;
   --canvas-edge: #71717a;
+  --canvas-edge-quiet: #c4c4ca;
   --checker-a: #ececef;
   --checker-b: #dcdce2;
   --alert-fill: #fbf4e5;
@@ -89,6 +90,7 @@
   --selected: #382821;
   --canvas-dot: #3e3e47;
   --canvas-edge: #848490;
+  --canvas-edge-quiet: #4a4a53;
   --checker-a: #242429;
   --checker-b: #303039;
   --alert-fill: #30271c;
@@ -145,6 +147,10 @@ textarea {resize:vertical}
 .preset-gallery {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .preset-card {background:var(--panel);border:1px solid var(--border);border-radius:10px;overflow:hidden;text-align:start;min-width:0}
 .preset-card:hover {border-color:var(--accent-ink)}
+/* The library's first card starts a project without a sample, so it reads as an action, not a character. */
+.new-project-card {border-style:dashed;border-color:var(--accent-ink)}
+.preset-art.new-project-art {display:grid;place-items:center;color:var(--accent-ink);background:var(--selected)}
+.preset-art.new-project-art svg {width:42px;height:42px}
 .preset-art {display:block;height:clamp(125px,26vh,248px);background:var(--quiet);padding:16px}
 .preset-art img {display:block;width:100%;height:100%;object-fit:contain;image-rendering:pixelated}
 .preset-footer {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:12px 14px}
@@ -183,6 +189,7 @@ textarea {resize:vertical}
 .asset-list button {min-width:0; justify-content:flex-start; text-align:start; gap:4px; padding-inline:5px}
 .asset-list img {width:24px; height:30px; object-fit:contain; image-rendering:pixelated; flex:none}
 .rail-jump {justify-content:flex-start; text-align:start; overflow-wrap:anywhere}
+.rail-jump>span:first-child {flex:1; min-width:0}
 .task-counter {gap:0!important; padding-inline:3px!important; border-color:var(--border)!important; white-space:nowrap!important}
 .counter-cell {display:inline-flex; align-items:center; gap:4px; padding:2px 8px; color:var(--muted-ink); font-size:.77rem}
 .counter-cell + .counter-cell {border-left:1px solid var(--border)}
@@ -215,7 +222,49 @@ textarea {resize:vertical}
 .react-flow__node:focus-within,.react-flow__node.selected {z-index:4!important}
 .canvas-card {padding:0; gap:0; width:100%; background:var(--panel); color:var(--foreground); border-radius:9px; min-height:0}
 .canvas-card[data-selected=true] {border-color:var(--accent-ink)}
-.canvas-card[data-state=locked] {border-style:dashed; background:var(--background)}
+.canvas-card[data-state=waiting] {border-style:dashed; background:var(--background)}
+/* Waiting cards stay editable (settings can be prepared), but read as not yet in play until the pointer is on them. */
+.canvas-card[data-state=waiting] .card-body {opacity:.5; filter:grayscale(.85); transition:opacity .12s}
+.canvas-card[data-state=waiting]:is(:hover,:focus-within) .card-body {opacity:.85; filter:grayscale(.4)}
+.canvas-card[data-state=off] .card-mark {color:var(--muted-ink)}
+.canvas-card[data-current=true] {border-color:var(--accent-ink); box-shadow:0 0 0 3px color-mix(in oklch,var(--accent-ink) 22%,transparent)}
+.canvas-card[data-state=failed] {border-color:var(--alert-ink)}
+/* Running work must be seen from across the canvas: a thicker accent border with a breathing halo, and a banner with a
+   moving bar. Only work that really runs animates, and only opacity and transforms, so many busy cards stay cheap. */
+.canvas-card {position:relative}
+.canvas-card[data-live=true] {border-color:var(--accent-ink); outline:1px solid var(--accent-ink)}
+.canvas-card[data-live=true][data-selected=true] {outline:2px solid var(--foreground)}
+.canvas-card[data-live=true]::before {content:''; position:absolute; inset:-1px; border-radius:inherit; pointer-events:none;
+  box-shadow:0 0 0 7px color-mix(in oklch,var(--accent-ink) 16%,transparent); animation:card-halo 1.8s ease-in-out infinite}
+@keyframes card-halo {50% {opacity:.25}}
+.canvas-card[data-state=running][data-live=false] {border-style:dashed; border-color:var(--accent-ink)}
+.card-running {position:relative; overflow:hidden; display:flex; align-items:flex-start; gap:8px; padding:8px 10px 10px;
+  background:color-mix(in oklch,var(--accent-ink) 10%,var(--panel)); color:var(--accent-ink); font-size:.8rem; font-weight:620;
+  border-bottom:1px solid var(--border)}
+.card-running[data-live=false] {background:var(--quiet); color:var(--muted-ink)}
+.card-running svg {flex:none; margin-top:1px}
+.card-running[data-live=true] svg {animation:spin 1.1s linear infinite}
+.card-running small {display:block; font-weight:500; color:var(--foreground); margin-top:2px}
+.card-running[data-live=true]::after {content:''; position:absolute; left:0; bottom:0; height:3px; width:35%;
+  background:linear-gradient(90deg,transparent,var(--accent-ink),transparent); animation:card-bar 1.3s linear infinite}
+@keyframes card-bar {from {transform:translateX(-100%)} to {transform:translateX(290%)}}
+.card-menu-trigger {flex:none; margin-inline-start:-4px}
+.card-menu {z-index:60; min-width:180px; padding:4px; border:1px solid var(--border); border-radius:8px; background:var(--popover,var(--panel));
+  box-shadow:0 8px 24px rgb(0 0 0 / .14)}
+.card-menu-item {display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:5px; font-size:.84rem; cursor:default; outline:none}
+.card-menu-item svg {width:15px; height:15px}
+.card-menu-item[data-highlighted] {background:var(--selected)}
+.card-menu-item[data-disabled] {opacity:.5}
+.card-menu-item[data-danger] {color:var(--error-ink)}
+.card-menu-item span {display:grid}
+.card-menu-item small {color:var(--muted-ink); font-size:.74rem; white-space:normal; max-width:240px}
+.card-next {margin-left:6px; padding:0 5px; border-radius:3px; background:var(--accent-ink); color:var(--panel); font-weight:650}
+.card-waiting {display:flex; align-items:center; gap:6px; padding:6px 10px; border-bottom:1px dashed var(--border);
+  color:var(--muted-ink); font-size:.77rem; line-height:1.35}
+.card-waiting svg {flex:none}
+.card-waiting span {flex:1; min-width:0}
+.card-waiting [data-slot=button] {height:auto; padding:0}
+.card-failure {margin:8px 10px 0}
 .canvas-card-header {display:flex; align-items:center; gap:8px; padding:10px 10px 9px; border-bottom:1px solid var(--border); cursor:grab}
 .canvas-card-header:active {cursor:grabbing}
 .card-mark {display:grid; place-items:center; width:32px; height:32px; border-radius:5px; flex:none; background:var(--quiet); color:var(--accent-ink)}
@@ -224,8 +273,15 @@ textarea {resize:vertical}
 .card-heading h2 {font-size:1rem; line-height:1.25; font-weight:690; margin:2px 0 0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .card-status {display:flex; align-items:center; gap:4px; flex:none; color:var(--muted-ink); font-size:.72rem; padding-left:3px}
 .card-status i {display:block; border-radius:50%; width:6px; height:6px; background:var(--input)}
-.card-status[data-status=ready] i {background:var(--success-ink)}
-.card-status[data-status=draft] i {background:var(--accent-ink)}
+.card-status[data-status=todo] i {background:var(--accent-ink)}
+.card-status[data-status=done] {color:var(--success-ink)}
+.card-status[data-status=failed] {color:var(--alert-ink)}
+.card-status[data-status=running] {color:var(--accent-ink); background:color-mix(in oklch,var(--accent-ink) 15%,transparent);
+  font-weight:680; font-size:.76rem; padding:2px 8px; border-radius:999px}
+.card-status[data-status=running][data-live=false] {color:var(--muted-ink); background:var(--quiet)}
+.card-status[data-live=true] svg {animation:spin 1.1s linear infinite}
+@keyframes spin {to {transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce) {.card-status svg,.card-running svg,.card-running::after,.canvas-card::before {animation:none}}
 .card-body {padding:10px; display:grid; gap:8px; min-width:0; max-height:min(540px,74vh); overflow:auto; scrollbar-width:thin; overscroll-behavior:contain}
 .card-body>*, .card-body section {min-width:0}
 .card-body :is([data-slot=native-select-wrapper],[data-slot=input],[data-slot=textarea]) {min-width:0; max-width:100%}
@@ -242,6 +298,18 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .locked-card svg,.card-hint svg,.clip-empty svg {flex:none}
 .locked-card p {margin:0}
 .checker {background-color:var(--checker-a);background-image:conic-gradient(var(--checker-b) 25%,transparent 0 50%,var(--checker-b) 0 75%,transparent 0);background-size:16px 16px}
+/* Longhands only: thumbnails such as .post-where set their own repeat, size and position. */
+:root[data-preview-bg=gray] .checker {background-color:#808080;background-image:none}
+:root[data-preview-bg=black] .checker {background-color:#000;background-image:none}
+:root[data-preview-bg=white] .checker {background-color:#fff;background-image:none}
+.preview-bg-switch {display:inline-flex;gap:4px;align-items:center}
+.preview-bg-switch button {width:22px;height:22px;border-radius:5px;border:1px solid var(--border);cursor:pointer;padding:0}
+.preview-bg-switch button[data-state=checked] {border:2px solid var(--accent-ink);box-shadow:inset 0 0 0 1px var(--background)}
+.preview-bg-switch button:focus-visible {outline:2px solid var(--accent-ink);outline-offset:3px}
+.preview-bg-switch [data-bg=checker] {background-color:var(--checker-a);background-image:conic-gradient(var(--checker-b) 25%,transparent 0 50%,var(--checker-b) 0 75%,transparent 0);background-size:10px 10px}
+.preview-bg-switch [data-bg=gray] {background:#808080}
+.preview-bg-switch [data-bg=black] {background:#000}
+.preview-bg-switch [data-bg=white] {background:#fff}
 .react-flow__handle {width:8px; height:8px; background:var(--canvas-edge); border-color:var(--panel)}
 .react-flow__controls {box-shadow:none; border:1px solid var(--border); border-radius:6px; background:var(--panel);
   --xy-controls-button-background-color:var(--panel); --xy-controls-button-background-color-hover:var(--quiet);
@@ -278,8 +346,7 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .reference-compass .compass-design {display:grid;grid-template-rows:1fr;place-items:center;color:var(--accent-ink);border-radius:5px}
 .compass-design svg {width:16px;height:16px}
 .reference-compass .compass-design img {height:40px}
-.reference-summary {gap:3px}
-.reference-summary small {font-family:var(--font-mono)}
+.direction-board .field-hint {display:block;margin:-2px 0 6px}
 .motion-directions {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin-top:4px}
 .motion-directions button {justify-content:center;gap:2px;padding:3px!important;font-family:var(--font-mono)}
 .missing-dot {font-weight:bold;color:var(--alert-ink)}
@@ -312,8 +379,30 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .clip-dialog .preview-scroll {min-height:140px;max-height:55vh}
 .clip-dialog .preview {padding-inline:0}
 .import-dialog {width:min(480px,88vw);max-width:none;max-height:88vh;overflow:auto}
-.design-dialog {width:min(840px,90vw);max-width:none;max-height:90vh}
-.design-dialog>img {width:100%;max-height:70vh;object-fit:contain}
+/* Reference viewer: the image takes the room, the 3 × 3 cell picker and the import actions sit on the side. */
+.reference-viewer {width:min(1100px,94vw);max-width:none;height:min(820px,90vh);display:flex;flex-direction:column;gap:10px}
+.reference-viewer-body {flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:14px}
+.reference-viewer-main {display:flex;flex-direction:column;gap:6px;min-height:0;min-width:0}
+.reference-zoom {gap:4px;flex-wrap:wrap}
+.reference-zoom small {margin-inline-start:6px}
+.reference-stage {flex:1;min-height:0;overflow:auto;border:1px solid var(--border);border-radius:8px;display:grid;place-items:center;position:relative}
+/* Fit: pinned to the stage box, since percentage heights do not resolve inside the flexible stage. */
+.reference-stage[data-zoom=fit] {overflow:hidden}
+.reference-stage[data-zoom=fit] img {position:absolute;inset:8px;width:calc(100% - 16px);height:calc(100% - 16px);object-fit:contain}
+.reference-stage:not([data-zoom=fit]) {place-items:start;cursor:grab}
+.reference-stage:not([data-zoom=fit]):active {cursor:grabbing}
+.reference-stage:not([data-zoom=fit]) img {max-width:none;margin:auto}
+.reference-stage[data-small=true] img,.reference-stage[data-zoom="2"] img,.reference-stage[data-zoom="4"] img,.reference-stage[data-zoom="8"] img {image-rendering:pixelated}
+.reference-stage img {display:block;user-select:none}
+.reference-empty {display:grid;justify-items:center;gap:10px;padding:28px;margin:24px;border:1.5px dashed var(--border);
+  border-radius:10px;background:var(--panel);max-width:420px;text-align:center;color:var(--muted-ink)}
+.reference-viewer-side {display:flex;flex-direction:column;gap:12px;min-width:0}
+.reference-thumbs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.reference-thumbs button {height:62px;border:1px solid var(--border);border-radius:6px;background:var(--panel);display:grid;place-items:center;
+  font:.7rem var(--font-mono);color:var(--muted-ink);padding:3px}
+.reference-thumbs button[aria-pressed=true] {border-color:var(--accent-ink);background:var(--selected);color:var(--accent-ink)}
+.reference-thumbs img {max-width:100%;max-height:100%;object-fit:contain;image-rendering:pixelated}
+@media (max-width:760px) {.reference-viewer-body {grid-template-columns:minmax(0,1fr)}}
 .preset-dialog {width:min(780px,90vw);max-width:none;max-height:90vh;overflow:auto}
 .preset-dialog .preset-art {height:clamp(90px,21vh,180px)}
 .recent-dialog {width:min(520px,85vw);max-width:none}
@@ -525,7 +614,7 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 
 .project-template { margin-bottom: .65rem; display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; font-weight: 600; }
 
-.start-cards {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:4px 0 26px}
+.start-cards {display:grid; grid-template-columns:minmax(0,1fr); gap:12px; margin:4px 0 26px}
 .start-card {display:flex; flex-direction:column; gap:8px; text-align:start; border:1px solid var(--border); border-radius:10px;
   padding:14px; background:var(--panel); color:var(--foreground); cursor:pointer; min-width:0}
 .start-card:hover:not(:disabled) {border-color:var(--accent-ink)}
@@ -556,9 +645,11 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .next-step li[data-state=done] span {background:var(--accent-ink); border-color:var(--accent-ink); color:var(--panel)}
 .next-step li[data-state=current] {background:var(--quiet); color:var(--foreground); font-weight:620}
 .next-step li[data-state=current] span {border-color:var(--accent-ink); color:var(--accent-ink)}
+.next-step li[data-state=running] span {border-color:var(--accent-ink); border-style:dashed}
+.next-step li[data-state=optional] {opacity:.75}
+.next-step li small {font-size:.68rem}
 .next-step p {flex:1 1 220px; margin:0; color:var(--foreground)}
 .next-step .inline {gap:4px}
-@media (max-width:1100px) {.start-cards {grid-template-columns:minmax(0,1fr)}}
 .export-formats {border:0; padding:0; margin:8px 0; display:grid; gap:6px}
 .export-formats legend {font-size:.85rem; font-weight:620; margin-bottom:4px}
 .export-formats label span small {display:block; color:var(--muted-ink); font-size:.76rem; font-weight:400}

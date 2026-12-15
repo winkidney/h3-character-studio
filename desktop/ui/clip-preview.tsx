@@ -5,6 +5,7 @@ import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Dia
 import {renderTitle, sourceTitle} from './history';
 import {useI18n} from './i18n';
 import {Preview} from './preview';
+import {frameAsset, PostBadge} from './postprocess';
 import {asset, seconds, type Project} from './types';
 
 const Playback=createContext({active:'',play:(_id:string)=>{}});
@@ -46,9 +47,10 @@ export function InlinePreview({project,picked,player,children}:{project:Project;
   },[playing, index, row?.duration, frames?.length, loop, play]);
   if(!row)return <div className="clip-empty"><FilmIcon size={16}/><small>{t('history.noFrames')}</small></div>;
   return <section className="clip-strip" aria-label={label}>
-    <div className="clip-thumb checker"><img alt="" src={asset(project.id,row.path)} loading="lazy"/></div>
+    <div className="clip-thumb checker"><img alt="" src={render?frameAsset(project,row.path):asset(project.id,row.path)} loading="lazy"/></div>
     <div className="clip-info">
       <strong title={label}>{label}</strong>
+      {render&&<PostBadge project={project}/>}
       <div className="inline">
         <Button size="icon-sm" variant="ghost" aria-label={t(playing?'preview.pause':'preview.play')}
           onClick={()=>{if(!playing)setFrame(0);play(playing?'':player);}}>{playing?<PauseIcon/>:<PlayIcon/>}</Button>

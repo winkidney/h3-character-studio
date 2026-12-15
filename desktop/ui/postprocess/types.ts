@@ -1,0 +1,23 @@
+// Shapes the worker's post.* operations send and take (h3_character_studio.studio.postprocess).
+export type PostRule = {id:string; from:string; range:number; action:'merge'|'keep'; to?:string; enabled:boolean};
+export type PostColor = {rgb:string; locked:boolean; merge?:string};
+export const extractKeys = ['accent_share','accent_dist','hue_dist','hue_deg','min_chroma','accent_slots','fringe_px','fringe_ratio'] as const;
+export type ExtractKey = typeof extractKeys[number];
+export type PostMapping = {lightness_weight:number; accent_protect:boolean; accent_cover:number; protect_share:number;
+  outline_lightness:number; merge_threshold:number; despeckle:boolean; accent_radius:number};
+export type PostProfile = {schema:1; name:string; rules:PostRule[]; mapping:PostMapping;
+  palette:{source:'auto'|'fixed'; count:number|'auto'; colors:PostColor[]; exclude:string[]; extract:Record<ExtractKey,number>}};
+export type PaletteEntry = {rgb:string; share:number; locked:boolean; accent:boolean; merge?:string};
+export type AccentKind = 'dist'|'hue'|'vivid'|'light';
+export type PaletteState = {colors:PaletteEntry[]; outline:string; sha256:string;
+  accents:{rgb:string; share:number; kind:AccentKind; where:{path:string;x:number;y:number}|null; kept:boolean}[]};
+export type PostSettings = {enabled:boolean; profile:PostProfile; profile_id:string|null; samples:string[];
+  palette?:PaletteState|null; digest?:string|null; output?:string[]|null};
+export type Lab = [number, number, number];
+export type ColourRow = {rgb:string; share:number; lab:Lab};
+export type ColourTable = {rgb:string[]; share:number[]; lab:number[]; rest:number};
+export type ProfileRow = {id:string; name:string; builtin:boolean; profile:PostProfile};
+export type PreviewFrame = {original:string; post:string; diff:string; changed:number};
+export type MemberGroup = {colors:number; shades:number; share:number; top:[string, number, number, number][]};
+export type PreviewResult = {batch:string; frames:PreviewFrame[]; size:number; protected:boolean; digest:string; output:string[];
+  palette:PaletteState; highlighted:number[]|null; members:Record<string, MemberGroup>};

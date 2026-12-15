@@ -6,6 +6,7 @@ const readline = require('node:readline');
 const { pathToFileURL } = require('node:url');
 const { preferences } = require('./preferences.cjs');
 const { mattingTool } = require('./matting-window.cjs');
+const postprocess = require('./postprocess-host.cjs');
 
 const offlineDownloads = 'https://slassgear.com/downloads/#h3-character-studio';
 
@@ -17,6 +18,7 @@ const ops = new Set([
   'bundle.inspect', 'bundle.install', 'h3.prepare', 'engine.select', 'tela.install', 'setup.cancel', 'setup.sources', 'source.matte_export', 'source.matte_import',
   'matting.update',
   'library.refresh', 'library.open', 'library.export', 'library.cancel',
+  ...postprocess.ops,
 ]);
 
 protocol.registerSchemesAsPrivileged([{scheme: 'studio-asset', privileges: {standard: true, secure: true}},
@@ -247,13 +249,14 @@ function startApp() {
   protocol.handle('studio-asset', async request => {
     try {
       const url = new URL(request.url);
-      if (request.method !== 'GET' || url.pathname !== '/preview' || !['project','preset','sample','library','intake'].includes(url.host)) return new Response(null, {status: 403});
+      if (request.method !== 'GET' || url.pathname !== '/preview' || !['project','preset','sample','library','intake', ...postprocess.hosts].includes(url.host)) return new Response(null, {status: 403});
       const id = url.searchParams.get('id');
-      const file = url.host === 'project' ? await call('asset.path', {project:id, path:url.searchParams.get('path')}) :
+      const file = await postprocess.asset(url, call) ?? (
+        url.host === 'project' ? await call('asset.path', {project:id, path:url.searchParams.get('path')}) :
         url.host === 'sample' ? await call('sample.asset', {id}) :
         url.host === 'intake' ? await call('intake.asset', {id, kind:url.searchParams.get('kind')}) :
         url.host === 'library' ? await call('library.preview', {id, revision:Number(url.searchParams.get('revision'))}) :
-        await call('preset.asset', {id, role:url.searchParams.get('role')});
+        await call('preset.asset', {id, role:url.searchParams.get('role')}));
       return await net.fetch(pathToFileURL(file).href);
     } catch {
       return new Response(null, {status: 404});
@@ -273,6 +276,11 @@ function startApp() {
         const picked = await dialog.showOpenDialog(win, options);
         if (picked.canceled || !picked.filePaths[0]) return {ok: true, result: null};
         args = {path: picked.filePaths[0]};
+      }
+      if (postprocess.picks.has(method)) {
+        if (exitFlow) throw new StudioError('exit.wait');
+        args = await postprocess.prepare(method, args, {dialog, win, text: key => prefs.text(key)});
+        if (!args) return {ok: true, result: null};
       }
       const result = await call(method, args);
       if (method === 'sprites.export' && result) {

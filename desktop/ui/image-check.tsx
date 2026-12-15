@@ -3,6 +3,7 @@ import {CircleAlertIcon, InfoIcon, WandSparklesIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {knownMessage, useI18n, type Values} from './i18n';
+import {PreviewBackgroundSwitch} from './preview-background';
 import type {Invoke} from './types';
 
 type Severity = 'blocking'|'fixable'|'warn'|'info';
@@ -21,12 +22,15 @@ export function useImageImport(run:Invoke) {
   const {t}=useI18n();
   const [pending,setPending]=useState<Pending>();
   const busy=useRef(false);
+  // `cancel()` bumps this, so a pick still choosing or checking when its caller went away never comes back.
+  const epoch=useRef(0);
   const pick=async(params:Record<string,unknown>&{role:string})=>{
     if(busy.current)return undefined;
+    const mine=epoch.current;
     const [path]=await window.studio.choose('png');
-    if(!path)return undefined;
+    if(!path||mine!==epoch.current)return undefined;
     const check=await run('image.check',{path,role:params.role}) as ImageCheck|undefined;
-    if(!check)return undefined;
+    if(!check||mine!==epoch.current)return undefined;
     if(check.issues.every(issue=>issue.severity==='info'))return run('image.import',{path,...params});
     return new Promise(done=>setPending({path,params,check,done}));
   };
@@ -56,6 +60,7 @@ export function useImageImport(run:Invoke) {
         {check.fixes.length>0&&<figure><img className="checker" src={preview(check.id,'fixed')} alt={t('intake.fixed')}/>
           <figcaption>{t('intake.fixed')}</figcaption></figure>}
       </div>
+      <PreviewBackgroundSwitch/>
       <ul className="image-check-issues">
         {check.issues.map(issue=><li key={issue.code} data-severity={issue.severity}>
           {issue.severity==='fixable'?<WandSparklesIcon/>:issue.severity==='info'?<InfoIcon/>:<CircleAlertIcon/>}
@@ -71,5 +76,6 @@ export function useImageImport(run:Invoke) {
       </DialogFooter>
     </DialogContent>}
   </Dialog>;
-  return {pick,dialog};
+  const cancel=()=>{epoch.current++;if(pending)void finish();};
+  return {pick,dialog,cancel};
 }

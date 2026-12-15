@@ -10,6 +10,7 @@ import {translate, useI18n, type Issue, type Locale, type Message, type Preferen
 import type {H3Readiness, Invoke, SetupNotice, State} from './types';
 import {h3DisplayPhase, SetupGuide} from './setup-guide';
 import {EngineSection} from './engine-settings';
+import {PreviewBackgroundSwitch} from './preview-background';
 
 const themes: Theme[] = ['system','light','dark'];
 const languages: {value: Locale; name: string}[] = [{value:'en',name:'English'},{value:'zh-CN',name:'简体中文'}];
@@ -62,6 +63,9 @@ export function Settings({trigger,preferences,setPreferences,state,run,backgroun
                 onValueChange={theme=>setPreferences({theme:theme as Theme})}>
                 {themes.map(theme=><Label key={theme} htmlFor={`theme-${theme}`}><RadioGroupItem id={`theme-${theme}`} value={theme}/>{t(`settings.${theme}`)}</Label>)}
               </RadioGroup>
+            </div>
+            <div className="preference-row"><span id="preview-bg-label">{t('preview.background')}</span>
+              <PreviewBackgroundSwitch labelledBy="preview-bg-label"/>
             </div>
             <div className="preference-row"><span id="locale-label">{t('settings.language')}</span>
               <RadioGroup aria-labelledby="locale-label" className="preference-options" value={preferences.locale}

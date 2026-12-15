@@ -6,6 +6,7 @@ import sys
 
 import yaml
 from . import __version__, core, delivery, extraction, generation, normals, recipe, setup, reference
+from .studio.postprocess import cli as postprocess
 
 
 def parser():
@@ -48,6 +49,7 @@ def parser():
     q = sub.add_parser("verify-normals"); q.add_argument("animation", type=Path); q.add_argument("normals", type=Path)
     q = sub.add_parser("assemble"); q.add_argument("spec", type=Path); q.add_argument("--output", required=True, type=Path)
     q = sub.add_parser("verify"); q.add_argument("bundle", type=Path)
+    postprocess.add_parser(sub)
     return p
 
 
@@ -96,6 +98,7 @@ def execute(args):
     if c == "verify-normals": return normals.verify(args.animation, args.normals)
     if c == "assemble": return delivery.assemble(args.spec, args.output)
     if c == "verify": return delivery.verify(args.bundle)
+    if c == "postprocess": return postprocess.execute(args)
 
 
 def main():

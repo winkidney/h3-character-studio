@@ -1,14 +1,14 @@
-import {FileImageIcon, ImagePlusIcon, ShapesIcon, SlidersHorizontalIcon} from 'lucide-react';
+import {useState} from 'react';
+import {FileImageIcon, ShapesIcon, SlidersHorizontalIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
-import {Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger} from '@/components/ui/dialog';
+import {Dialog, DialogClose, DialogTrigger} from '@/components/ui/dialog';
 import {Input} from '@/components/ui/input';
-import {NativeSelect} from '@/components/ui/native-select';
 import {Field, Need} from './field';
 import {Textarea} from '@/components/ui/textarea';
 import {promptLimit} from './prompt-model';
 import {EditorDialog} from './editor-dialog';
-import {useImageImport} from './image-check';
-import {imageTitle, useI18n} from './i18n';
+import {useI18n} from './i18n';
+import {ReferenceViewer, type ReferenceCell} from './reference-viewer';
 import {asset, type Direction, type Invoke, type Project, type PromptLayer} from './types';
 
 const compass: (Direction|null)[] = ['NW','N','NE','W',null,'E','SW','S','SE'];
@@ -23,39 +23,28 @@ export function ReferenceCard({project,direction,select,name,onName,run,onPreset
   run:Invoke;onPreset:()=>void;busy:boolean;global:PromptLayer;onGlobal:(layer:PromptLayer)=>void;
 }) {
   const {t}=useI18n();
+  const [viewing,setViewing]=useState<ReferenceCell>();
   const design=project.images.find(image=>image.id===project.identity);
-  const view=directionImage(project,direction);
-  const options=project.images.filter(i=>i.provenance.provider!=='approved-master');
-  const {pick,dialog}=useImageImport(run);
-  const upload=async(role:'master'|'identity')=>{await pick({role,direction});};
+  // Every cell opens the same viewer; a direction cell also becomes the current direction (new motions start there).
+  const open=(cell:ReferenceCell)=>{if(cell!=='design')select(cell);setViewing(cell);};
   return <div className="reference-editor">
-    {dialog}
+    <ReferenceViewer project={project} cell={viewing} onCell={open} onClose={()=>setViewing(undefined)} run={run} busy={busy}/>
     <div className="direction-board">
       <div className="inline spread input-label"><span>{t('inputs.directions')}<Need need="required"/></span><span className="mono soft-count">{Object.keys(project.masters).length}/8</span></div>
-      {!Object.keys(project.masters).length&&<small className="field-hint">{t('inputs.directionsNeed')}</small>}
+      <small className="field-hint">{t(Object.keys(project.masters).length?'inputs.directionsOpen':'inputs.directionsNeed')}</small>
       <div className="reference-compass" aria-label={t('inputs.directions')}>
         {compass.map(d=>{
-          if(!d)return design?<Dialog key="design">
-            <DialogTrigger asChild><button type="button" className="compass-design" aria-label={t('inputs.openDesign')} title={t('inputs.openDesign')}>
-              <img src={asset(project.id,design.path)} alt=""/>
-            </button></DialogTrigger>
-            <DialogContent className="design-dialog">
-              <DialogHeader><DialogTitle>{design.label}</DialogTitle><DialogDescription>{t('h3.identityHint')}</DialogDescription></DialogHeader>
-              <img src={asset(project.id,design.path)} alt={design.label}/>
-            </DialogContent>
-          </Dialog>:<button key="design" type="button" disabled={busy} className="compass-design" aria-label={t('inputs.importDesign')}
-            title={t('inputs.importDesign')} onClick={()=>void upload('identity')}><FileImageIcon/></button>;
+          if(!d)return <button key="design" type="button" className="compass-design"
+            aria-label={design?t('inputs.openDesign'):`${t('h3.identity')} · ${t('inputs.missing')}`}
+            title={design?t('inputs.openDesign'):`${t('h3.identity')} · ${t('inputs.missing')}`}
+            onClick={()=>open('design')}>{design?<img src={asset(project.id,design.path)} alt=""/>:<FileImageIcon/>}</button>;
           const master=project.images.find(image=>image.id===project.masters[d]);
           return <Button key={d} variant="outline" size="sm" aria-pressed={d===direction}
-            aria-label={t(`direction.${d}`)} title={master?t(`direction.${d}`):`${t(`direction.${d}`)} · ${t('inputs.missing')}`} onClick={()=>select(d)}>
+            aria-label={t(`direction.${d}`)} title={master?t(`direction.${d}`):`${t(`direction.${d}`)} · ${t('inputs.missing')}`} onClick={()=>open(d)}>
             {master&&<img src={asset(project.id,master.path)} alt=""/>}<span>{d}</span>
           </Button>;
         })}
       </div>
-    </div>
-    <div className="inline spread reference-summary">
-      <small>{direction} · {view?.size?.join(' × ')??t('inputs.missing')}</small>
-      <Button disabled={busy} variant="outline" size="sm" onClick={()=>void upload('master')}><ImagePlusIcon/>{t('masters.import',{direction})}</Button>
     </div>
     <details className="character-note">
       <summary>{t('inputs.characterTraits')}</summary>
@@ -71,21 +60,6 @@ export function ReferenceCard({project,direction,select,name,onName,run,onPreset
         <EditorDialog title={t('board.referenceOptions')} description={t('editor.referenceHelp')}>
           <div className="editor-settings">
             <Field label={t('design.projectName')} need="required" error={name.trim()?undefined:t('field.empty')}><Input value={name} maxLength={120} onChange={e=>onName(e.target.value)}/></Field>
-            <Field label={t('h3.identity')} need="optional"><NativeSelect disabled={busy} value={project.identity??''}
-              onChange={e=>void run('image.identity',{id:e.target.value})}>
-              <option value="">{t('inputs.noDesign')}</option>
-              {options.map(i=><option key={i.id} value={i.id}>{imageTitle(t,i)}</option>)}
-            </NativeSelect></Field>
-            <div className="inline wrap">
-              <Button disabled={busy} variant="outline" size="sm" onClick={()=>void upload('identity')}><ImagePlusIcon/>{t('inputs.importDesign')}</Button>
-              <small className="muted">{t('h3.identityHint')}</small>
-            </div>
-            <Field label={t('inputs.useExisting')+' · '+direction} need="optional">
-              <NativeSelect disabled={busy} value="" onChange={e=>{if(e.target.value)void run('image.master',{id:e.target.value,direction});}}>
-                <option value="">{t('inputs.chooseExisting')}</option>
-                {options.map(i=><option key={i.id} value={i.id}>{imageTitle(t,i)}</option>)}
-              </NativeSelect>
-            </Field>
             <DialogClose asChild><Button size="sm" variant="outline" onClick={onPreset}><ShapesIcon/>{t('board.fromPreset')}</Button></DialogClose>
           </div>
         </EditorDialog>

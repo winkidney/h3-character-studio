@@ -15,6 +15,7 @@ import {Workbench} from './workbench';
 import {StartCards} from './onboarding';
 import {LibraryGallery, ShareDialog} from './project-library';
 import {preferredExportOptions} from './finishing';
+import {PreviewBackgroundProvider} from './preview-background';
 import type {Invoke, LibraryVersion, MotionSubmission, SetupNotice, State, Workspace} from './types';
 import './studio.css';
 
@@ -37,14 +38,16 @@ function Desktop({initial}:{initial:Preferences}) {
   const [preferenceError,setPreferenceError]=useState(false);
   const dark=useDark(preferences.theme);
   useEffect(()=>{document.documentElement.lang=preferences.locale;},[preferences.locale]);
+  useEffect(()=>{document.documentElement.dataset.previewBg=preferences.previewBackground;},[preferences.previewBackground]);
   const updatePreferences=async(change:Partial<Preferences>)=>{
     try {
       setPreferences(await window.studio.preferences(change));
       setPreferenceError(false);
     } catch {setPreferenceError(true);}
   };
-  return <Language locale={preferences.locale}><App preferences={preferences} updatePreferences={updatePreferences}
-    preferenceError={preferenceError} dismissPreferenceError={()=>setPreferenceError(false)} dark={dark}/></Language>;
+  return <Language locale={preferences.locale}><PreviewBackgroundProvider value={{value:preferences.previewBackground,
+    set:previewBackground=>void updatePreferences({previewBackground})}}><App preferences={preferences} updatePreferences={updatePreferences}
+    preferenceError={preferenceError} dismissPreferenceError={()=>setPreferenceError(false)} dark={dark}/></PreviewBackgroundProvider></Language>;
 }
 
 type Feedback = SetupNotice & {scope?:'setup'|'matting'|'library';reveal?:string};
@@ -101,15 +104,19 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   },[draft,project?.id]);
   useEffect(()=>window.studio.onSavedOnClose(()=>{setEdits(undefined);void refresh();}),[refresh]);
 
-  const run:Invoke=async(method,params={})=>{
+  const run:Invoke=async(method,params={},options={})=>{
     const silent=method==='project.position';
     const setupControl=['models.select','runtime.select','runtime.auto','h3.check','engine.select'].includes(method);
     const failed=(issue:Issue)=>{
+      if(options.raise)throw issue;
       if(issue.key==='exit.wait')return;
       if(setupControl)setNotice({error:true,issue,scope:'setup'});
       else showError(issue);
     };
-    if(closing||(currentCommand.current&&!silent))return;
+    if(closing||(currentCommand.current&&!silent)){
+      if(options.raise)throw {key:'error.busy'} satisfies Issue;
+      return;
+    }
     if(!silent){currentCommand.current=true;++epoch.current;setBusy(true);setNotice(undefined);}
     try {
       const response=await window.studio.call<unknown>(method,{project:project?.id,locale,...params});
@@ -127,8 +134,16 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
         setNotice({error:false,issue:{key:'matte.exported',values:{path:zip}},reveal:zip});
       }
       if(method==='source.matte_import')setNotice({error:false,issue:{key:'matte.imported'}});
+      if(method==='post.save'&&value&&typeof value==='object'&&'project' in value){
+        const post=(value as State).project?.postprocess;
+        setNotice({error:false,issue:post?.enabled?{key:'post.applied',values:{count:post.output?.length??0}}:{key:'post.turnedOff'}});
+      }
       return value;
-    } catch(error){if(!silent)failed({key:'error.operation',detail:String(error)});}
+    } catch(error){
+      // A worker issue already raised for the caller passes through as it is.
+      if(options.raise&&error&&typeof error==='object'&&'key' in error)throw error;
+      if(!silent)failed({key:'error.operation',detail:String(error)});
+    }
     finally{if(!silent){currentCommand.current=false;setBusy(false);}}
   };
 
@@ -235,7 +250,8 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   </label>;
   const gallery=<LibraryGallery state={state} busy={busy||libraryPending||closing} templateMode={templateMode}
     issue={notice?.scope==='library'&&notice.error?notice.issue:undefined}
-    refresh={()=>void background('library.refresh',{force:true})} onOpen={(row,mode)=>void openLibrary(row,mode)}/>;
+    refresh={()=>void background('library.refresh',{force:true})} onOpen={(row,mode)=>void openLibrary(row,mode)}
+    onNew={()=>void pickProject('new')} blank={template==='original'}/>;
   const recent=state?.recent.map(path=><Button variant="ghost" key={path} title={path} onClick={()=>void changeProject('project.open',{path})}>
     <FolderOpenIcon/>{path.split(/[\\/]/).at(-1)}</Button>);
 
@@ -275,8 +291,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
     {!project||!workspace?<main className="welcome">
       <header className="welcome-heading"><div className="eyebrow">{t('welcome.eyebrow')}</div>
         <h1>{t('welcome.heading')}</h1><p>{t('start.description')}</p></header>
-      <StartCards state={state} busy={busy||libraryPending} ownLabel={t(template==='original'?'welcome.blank':'welcome.ownReferences')} onSetup={openH3Settings}
-        onOwn={()=>void pickProject('new')}/>
+      <StartCards state={state} onSetup={openH3Settings}/>
       {gallery}
       <div className="welcome-actions">
         <Button variant="outline" onClick={()=>void pickProject('open')}><FolderOpenIcon/>{t('shell.open')}</Button>
@@ -293,7 +308,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       {projectDialog&&<DialogContent className={projectDialog==='new'?'preset-dialog':'recent-dialog'}>
         <DialogHeader><DialogTitle>{t(projectDialog==='new'?'shell.new':'shell.open')}</DialogTitle>
           <DialogDescription>{t(projectDialog==='new'?'welcome.simpleDescription':'welcome.recent')}</DialogDescription></DialogHeader>
-        {projectDialog==='new'?<>{gallery}<Button variant="outline" disabled={libraryPending} title={libraryPending?t('library.busy'):undefined} onClick={()=>void pickProject('new')}>{t(template==='original'?'welcome.blank':'welcome.ownReferences')}</Button></>:
+        {projectDialog==='new'?gallery:
           <><div className="recent">{recent}</div><Button variant="outline" onClick={()=>void pickProject('open')}><FolderOpenIcon/>{t('edit.browse')}</Button></>}
       </DialogContent>}
     </Dialog>
@@ -310,8 +325,9 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
 }
 
 async function start() {
-  const initial=await window.studio.preferences().catch(():Preferences=>({theme:'system',locale:'en'}));
+  const initial=await window.studio.preferences().catch(():Preferences=>({theme:'system',locale:'en',previewBackground:'checker'}));
   document.documentElement.lang=initial.locale;
+  document.documentElement.dataset.previewBg=initial.previewBackground;
   document.documentElement.classList.toggle('dark',initial.theme==='dark'||(initial.theme==='system'&&matchMedia('(prefers-color-scheme: dark)').matches));
   createRoot(document.getElementById('root')!).render(<Desktop initial={initial}/>);
 }

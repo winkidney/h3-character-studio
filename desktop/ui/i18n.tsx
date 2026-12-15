@@ -1,9 +1,13 @@
 import {createContext, useContext, type ReactNode} from 'react';
 import en from '../locales/en.json';
 import zh from '../locales/zh-CN.json';
+import postEn from './postprocess/locales/en.json';
+import postZh from './postprocess/locales/zh-CN.json';
 import type {Image, Job, Source, Template} from './types';
 
-export type MessageKey = keyof typeof en;
+// Tool modules keep their own text; the interface sees one table per language.
+const english = {...en, ...postEn};
+export type MessageKey = keyof typeof english;
 export type Values = Record<string, string | number | string[]>;
 export type Translator = (key: MessageKey, values?: Values) => string;
 export type Message = {key: string; values?: Values};
@@ -12,9 +16,10 @@ export type Issue = Message & {detail?: string};
 export type Problem = Message & {field?: string; label?: MessageKey};
 export type Locale = 'en' | 'zh-CN';
 export type Theme = 'system' | 'light' | 'dark';
-export type Preferences = {locale: Locale; theme: Theme};
+export type PreviewBackground = 'checker' | 'gray' | 'black' | 'white';
+export type Preferences = {locale: Locale; theme: Theme; previewBackground: PreviewBackground};
 
-const catalogs: Record<Locale, typeof en> = {en, 'zh-CN': zh};
+const catalogs: Record<Locale, typeof english> = {en: english, 'zh-CN': {...zh, ...postZh}};
 // List values (canvas sides, colors) read as one phrase; side names are translated.
 const listValue = (locale: Locale, name: string, items: string[]) => items
   .map(item => name === 'sides' ? catalogs[locale][`side.${item}` as MessageKey] ?? item : item).join(locale === 'zh-CN' ? '、' : ', ');
@@ -31,7 +36,7 @@ export function Language({locale, children}: {locale: Locale; children: ReactNod
 }
 
 export const useI18n = () => useContext(I18n);
-export const knownMessage = (key: string): key is MessageKey => Object.hasOwn(en, key);
+export const knownMessage = (key: string): key is MessageKey => Object.hasOwn(english, key);
 export const translate = (t: Translator, message: Message) =>
   t(knownMessage(message.key) ? message.key : 'error.operation', message.values);
 export const explain = (t: Translator, problem: Problem) => problem.label

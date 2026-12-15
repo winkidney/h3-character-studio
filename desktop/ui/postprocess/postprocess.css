@@ -1,0 +1,89 @@
+/* Palette post-processing */
+/* A column, not the dialog grid: notices come and go above the body, which takes the remaining height. */
+.post-dialog {width:min(1240px,calc(100vw - 32px));max-width:none;height:calc(100dvh - 36px);
+  display:flex;flex-direction:column;gap:10px;padding:16px;border:1px solid var(--border);box-shadow:none}
+.post-dialog > * {flex:none}
+.post-dialog > .post-body {flex:1 1 0}
+.post-dialog [data-slot=dialog-header] {padding-right:28px;text-align:left}
+.post-toolbar {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.post-toolbar [data-slot=native-select-wrapper] {max-width:15rem}
+.post-enable span {display:flex;flex-direction:column}
+.post-enable small, .post-accents small, .post-rule small {color:var(--muted-ink)}
+.post-changed {color:var(--accent-ink);font-weight:600}
+/* Beats `.inline input`, which would stretch the name field across the toolbar. */
+.post-toolbar .inline input.post-name {width:11rem;flex:none}
+.post-issue {padding:6px 10px}
+.post-body {display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:14px;min-height:0}
+.post-preview {display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0}
+.post-views {display:flex;gap:2px}
+.post-screens {flex:1;min-height:0;overflow:auto;display:flex;gap:12px;align-items:flex-start;justify-content:safe center;padding:4px}
+.post-screens figure {margin:0;flex:none}
+.post-screens.split figure {flex:0 1 auto;min-width:0}
+.post-screens.split .pixel-screen {max-width:calc(100% - 2px);height:auto !important;aspect-ratio:1}
+.post-screens figcaption {color:var(--muted-ink);margin-top:3px;font:.75rem/1.4 var(--font-mono)}
+.post-screens.picking img {cursor:crosshair}
+.post-status {color:var(--muted-ink);font-size:.78rem;min-height:1.2em;margin:0}
+.post-panel {display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--border);padding-left:12px}
+.post-tabs {display:flex;gap:4px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.post-count {margin-left:4px;font:.7rem var(--font-mono);color:var(--muted-ink)}
+.post-section {display:flex;flex-direction:column;gap:9px;overflow:auto;min-height:0;padding:8px 2px 8px 0;scrollbar-width:thin}
+.post-section h4 {font-size:.82rem;font-weight:650;margin:6px 0 0}
+.post-swatches {display:grid;grid-template-columns:repeat(auto-fill,minmax(30px,1fr));gap:4px}
+.post-swatch {position:relative;height:30px;border-radius:5px;border:1px solid var(--border);display:grid;place-items:center;color:#fff;
+  filter:drop-shadow(0 0 1px #0008)}
+.post-swatch.selected {outline:2px solid var(--accent-ink);outline-offset:1px}
+.post-swatch.merging, .post-swatch.merged {opacity:.45;border-style:dashed}
+.post-swatch svg {filter:drop-shadow(0 0 1px #000)}
+.post-accent-mark {position:absolute;right:2px;top:2px;width:6px;height:6px;border-radius:50%;background:#fff;border:1px solid #000}
+.post-swatch-actions {display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:6px;border:1px solid var(--border);border-radius:6px}
+.post-chip {display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid var(--border);flex:none}
+.post-add {display:inline-flex;align-items:center;gap:4px;font-size:.8rem;cursor:pointer;position:relative;
+  padding:3px 8px;border:1px solid var(--border);border-radius:6px}
+.post-add input[type=color] {position:absolute;inset:0;opacity:0;cursor:pointer}
+.post-accents {list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.post-accents li {display:flex;align-items:center;justify-content:space-between;gap:6px}
+.post-accents span {display:flex;flex-direction:column;font:.8rem var(--font-mono)}
+.post-where {width:48px;height:48px;border-radius:5px;border:1px solid var(--border);background-repeat:no-repeat;position:relative;flex:none;
+  image-rendering:pixelated}
+.post-where i {position:absolute;left:20px;top:20px;width:8px;height:8px;border:1px solid #fff;outline:1px solid #000}
+.post-samples {display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.post-sample {display:flex;align-items:center;gap:4px}
+.post-sample img {width:52px;height:52px;object-fit:contain;border-radius:4px;border:1px solid var(--border)}
+.post-rules {list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.post-rule {border:1px solid var(--border);border-radius:7px;padding:7px;display:flex;flex-direction:column;gap:6px}
+.post-rule.focused {border-color:var(--accent-ink)}
+.post-rule.disabled {opacity:.6}
+.post-rule-tools {margin-left:auto;display:flex}
+.post-inside > div {display:flex;flex-wrap:wrap;gap:2px;margin-top:3px}
+.post-inside .post-chip {width:12px;height:12px}
+.post-slider {display:flex;flex-direction:column;gap:2px;font-size:.82rem}
+.post-slider > span {display:flex;justify-content:space-between;font-weight:550}
+.post-slider input[type=range] {width:100%}
+.post-export-note {display:block;margin:2px 0}
+.post-mapping {list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.post-map-row {border:1px solid var(--border);border-radius:7px;padding:5px 7px;display:flex;flex-direction:column;gap:5px}
+.post-map-row.open {border-color:var(--accent-ink)}
+.post-map-row.unused {opacity:.6}
+.post-map-head {display:flex;align-items:center;gap:7px;background:none;border:0;padding:0;text-align:left;cursor:pointer;font:inherit;color:inherit}
+.post-map-head small {color:var(--muted-ink)}
+.post-chip.big {width:20px;height:20px}
+.post-badge {margin-left:auto;font:.7rem var(--font-mono);border:1px solid var(--border);border-radius:4px;padding:0 4px}
+.post-map-members {display:flex;flex-wrap:wrap;gap:2px;align-items:center}
+.post-source {width:14px;height:14px;padding:0}
+/* Draggable; beats the global `button:enabled` pointer. */
+button.post-swatch:enabled, button.post-source:enabled {cursor:grab}
+.post-source.remapped {outline:1px dashed var(--accent-ink);outline-offset:1px}
+.post-source.selected {outline:2px solid var(--accent-ink);outline-offset:1px}
+.post-map-tools {display:flex;flex-direction:column;gap:6px;padding-top:4px;border-top:1px dashed var(--border)}
+@media (max-width:1100px) {.post-body {grid-template-columns:1fr} .post-panel {border-left:0;padding-left:0}}
+.post-card {display:grid; gap:8px}
+.post-card-palette > div {display:flex; flex-wrap:wrap; gap:2px; margin-top:3px}
+.post-card-compare {display:flex; gap:8px}
+.post-card-compare figure {margin:0; display:grid; gap:2px}
+.post-card-compare .checker {width:96px; height:96px; display:grid; place-items:center; border:1px solid var(--border); border-radius:4px}
+.post-card-compare img {max-width:100%; max-height:100%; image-rendering:pixelated}
+.post-card-compare figcaption {font-size:.72rem; color:var(--muted-ink)}
+.post-badge-on {display:inline-block; margin:0 2px; padding:0 5px; border-radius:3px; font-size:.68rem;
+  background:color-mix(in oklch,var(--accent-ink) 16%,transparent); color:var(--accent-ink); white-space:nowrap}
+.post-empty {display:flex; flex-direction:column; align-items:flex-start; gap:8px}
+.post-dialog.post-dialog-empty {height:auto}
