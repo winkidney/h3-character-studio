@@ -796,6 +796,8 @@ test('one Settings dialog changes theme and language without losing a draft',asy
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1040,720));
     await pickFolder(app,target);
     await page.getByRole('button',{name:/A-Cheng .*8 views/}).click();
+    // Centre the card: in a small window the left rail can cover its Parameters button.
+    await jump(page,'design');
     const reference=await parameters(page,card(page,'design'));
     await reference.getByLabel('Project name',{exact:true}).fill('同步验证 · draft');
     await closeEditor(reference);
@@ -2051,6 +2053,8 @@ test('palette post-processing is off by default, edits rules live, keeps profile
     await test.step('Eyedropper makes a rule whose range list follows the slider',async()=>{
       await dialog.getByTestId('post-eyedropper').click();
       const image=dialog.getByTestId('post-post');
+      // On a short screen (Windows runners are 1024×768) the 4× frame is taller than its scroll area.
+      await image.evaluate(img=>img.scrollIntoView({block:'center'}));
       const box=await image.boundingBox();
       // The fixture figure stands in the middle of the frame.
       await page.mouse.click(box.x+box.width/2,box.y+box.height*0.55);
