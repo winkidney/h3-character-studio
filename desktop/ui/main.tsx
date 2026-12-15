@@ -15,6 +15,7 @@ import {Workbench} from './workbench';
 import {StartCards} from './onboarding';
 import {LibraryGallery, ShareDialog} from './project-library';
 import {preferredExportOptions} from './finishing';
+import {PreviewBackgroundProvider} from './preview-background';
 import type {Invoke, LibraryVersion, MotionSubmission, SetupNotice, State, Workspace} from './types';
 import './studio.css';
 
@@ -37,14 +38,16 @@ function Desktop({initial}:{initial:Preferences}) {
   const [preferenceError,setPreferenceError]=useState(false);
   const dark=useDark(preferences.theme);
   useEffect(()=>{document.documentElement.lang=preferences.locale;},[preferences.locale]);
+  useEffect(()=>{document.documentElement.dataset.previewBg=preferences.previewBackground;},[preferences.previewBackground]);
   const updatePreferences=async(change:Partial<Preferences>)=>{
     try {
       setPreferences(await window.studio.preferences(change));
       setPreferenceError(false);
     } catch {setPreferenceError(true);}
   };
-  return <Language locale={preferences.locale}><App preferences={preferences} updatePreferences={updatePreferences}
-    preferenceError={preferenceError} dismissPreferenceError={()=>setPreferenceError(false)} dark={dark}/></Language>;
+  return <Language locale={preferences.locale}><PreviewBackgroundProvider value={{value:preferences.previewBackground,
+    set:previewBackground=>void updatePreferences({previewBackground})}}><App preferences={preferences} updatePreferences={updatePreferences}
+    preferenceError={preferenceError} dismissPreferenceError={()=>setPreferenceError(false)} dark={dark}/></PreviewBackgroundProvider></Language>;
 }
 
 type Feedback = SetupNotice & {scope?:'setup'|'matting'|'library';reveal?:string};
@@ -322,8 +325,9 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
 }
 
 async function start() {
-  const initial=await window.studio.preferences().catch(():Preferences=>({theme:'system',locale:'en'}));
+  const initial=await window.studio.preferences().catch(():Preferences=>({theme:'system',locale:'en',previewBackground:'checker'}));
   document.documentElement.lang=initial.locale;
+  document.documentElement.dataset.previewBg=initial.previewBackground;
   document.documentElement.classList.toggle('dark',initial.theme==='dark'||(initial.theme==='system'&&matchMedia('(prefers-color-scheme: dark)').matches));
   createRoot(document.getElementById('root')!).render(<Desktop initial={initial}/>);
 }

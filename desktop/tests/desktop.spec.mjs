@@ -835,6 +835,71 @@ async function listen(handler) {
   return {server,url:`http://127.0.0.1:${server.address().port}`};
 }
 
+test('preview background is one remembered choice shared by every preview and Settings',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-preview-bg-'));
+  const data=path.join(root,'studio');
+  const target=path.join(root,'project');
+  await mkdir(target);
+  await mkdir(data,{recursive:true});
+  await writeFile(path.join(data,'studio-preferences.json'),JSON.stringify({locale:'en',theme:'light',previewBackground:'purple'}));
+  let app;
+  try {
+    app=await launch(data);
+    let page=await app.firstWindow();
+    const html=page.locator('html');
+    await expect(html).toHaveAttribute('data-preview-bg','checker');
+    await pickFolder(app,target);
+    await page.getByRole('button',{name:/A-Cheng .*8 views/}).click();
+    await card(page,'design').getByRole('button',{name:'South',exact:true}).click();
+    const stage=viewer(page).locator('.reference-stage');
+    expect(await stage.evaluate(node=>getComputedStyle(node).backgroundImage)).toContain('conic-gradient');
+    const swatches=viewer(page).getByRole('radiogroup',{name:'Preview background'});
+    await swatches.getByRole('radio',{name:'Black'}).click();
+    await expect(html).toHaveAttribute('data-preview-bg','black');
+    await expect.poll(()=>stage.evaluate(node=>getComputedStyle(node).backgroundColor)).toBe('rgb(0, 0, 0)');
+    expect(await stage.evaluate(node=>getComputedStyle(node).backgroundImage)).toBe('none');
+    // Plain colours must not reset what a thumbnail sets for itself, such as the colour-location crop's no-repeat.
+    expect(await page.evaluate(()=>{
+      const crop=document.createElement('span');
+      crop.className='post-where checker';
+      document.body.append(crop);
+      const repeat=getComputedStyle(crop).backgroundRepeat;
+      crop.remove();
+      return repeat;
+    })).toBe('no-repeat');
+    // Arrow keys walk the swatches without switching the viewed cell.
+    // Radix checks a radio when focus arrives while the arrow is still held, as it is for a person pressing it.
+    await swatches.getByRole('radio',{name:'Black'}).focus();
+    await page.keyboard.down('ArrowRight');
+    await expect(swatches.getByRole('radio',{name:'White'})).toBeFocused();
+    await page.keyboard.up('ArrowRight');
+    await expect(html).toHaveAttribute('data-preview-bg','white');
+    await expect(viewer(page).getByRole('heading',{name:'S · South'})).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(viewer(page)).toBeHidden();
+
+    await page.getByRole('button',{name:'Settings',exact:true}).click();
+    const settings=page.getByRole('dialog');
+    const shared=settings.getByRole('radiogroup',{name:'Preview background'});
+    await expect(shared.getByRole('radio',{name:'White'})).toBeChecked();
+    await shared.getByRole('radio',{name:'Gray'}).click();
+    await expect(html).toHaveAttribute('data-preview-bg','gray');
+    await page.keyboard.press('Escape');
+    await card(page,'design').getByRole('button',{name:'South',exact:true}).click();
+    await expect.poll(()=>stage.evaluate(node=>getComputedStyle(node).backgroundColor)).toBe('rgb(128, 128, 128)');
+    await page.keyboard.press('Escape');
+    expect(JSON.parse(await readFile(path.join(data,'studio-preferences.json'),'utf8')).previewBackground).toBe('gray');
+
+    await cleanupDesktop(app);
+    app=await launch(data);
+    page=await app.firstWindow();
+    await expect(page.locator('html')).toHaveAttribute('data-preview-bg','gray');
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
 test('busy close can be aborted, then stops the owned service even with its native session open', async () => {
   const data=await mkdtemp(path.join(tmpdir(),'h3-studio-exit-'));
   await preset(data,'zh-CN');

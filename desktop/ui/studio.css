@@ -298,6 +298,18 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .locked-card svg,.card-hint svg,.clip-empty svg {flex:none}
 .locked-card p {margin:0}
 .checker {background-color:var(--checker-a);background-image:conic-gradient(var(--checker-b) 25%,transparent 0 50%,var(--checker-b) 0 75%,transparent 0);background-size:16px 16px}
+/* Longhands only: thumbnails such as .post-where set their own repeat, size and position. */
+:root[data-preview-bg=gray] .checker {background-color:#808080;background-image:none}
+:root[data-preview-bg=black] .checker {background-color:#000;background-image:none}
+:root[data-preview-bg=white] .checker {background-color:#fff;background-image:none}
+.preview-bg-switch {display:inline-flex;gap:4px;align-items:center}
+.preview-bg-switch button {width:22px;height:22px;border-radius:5px;border:1px solid var(--border);cursor:pointer;padding:0}
+.preview-bg-switch button[data-state=checked] {border:2px solid var(--accent-ink);box-shadow:inset 0 0 0 1px var(--background)}
+.preview-bg-switch button:focus-visible {outline:2px solid var(--accent-ink);outline-offset:3px}
+.preview-bg-switch [data-bg=checker] {background-color:var(--checker-a);background-image:conic-gradient(var(--checker-b) 25%,transparent 0 50%,var(--checker-b) 0 75%,transparent 0);background-size:10px 10px}
+.preview-bg-switch [data-bg=gray] {background:#808080}
+.preview-bg-switch [data-bg=black] {background:#000}
+.preview-bg-switch [data-bg=white] {background:#fff}
 .react-flow__handle {width:8px; height:8px; background:var(--canvas-edge); border-color:var(--panel)}
 .react-flow__controls {box-shadow:none; border:1px solid var(--border); border-radius:6px; background:var(--panel);
   --xy-controls-button-background-color:var(--panel); --xy-controls-button-background-color-hover:var(--quiet);

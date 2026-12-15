@@ -8,6 +8,7 @@ import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {NativeSelect} from '@/components/ui/native-select';
 import {renderTitle} from '../history';
+import {PreviewBackgroundSwitch} from '../preview-background';
 import {useI18n, type Issue, type MessageKey} from '../i18n';
 import {asset, seconds, type Invoke, type Project} from '../types';
 import {deltaE, oklab, percent} from './colour';
@@ -355,6 +356,7 @@ export function PostprocessDialog({project, run, close, toFinishing, applied}:{p
             </div>
             <Button size="sm" variant={picking ? 'secondary' : 'outline'} aria-pressed={picking} data-testid="post-eyedropper"
               onClick={() => setPicking(!picking)} title={t('post.eyedropperHelp')}><PipetteIcon/>{t('post.eyedropper')}</Button>
+            <PreviewBackgroundSwitch/>
           </div>
           <div className={`post-screens ${picking ? 'picking' : ''} ${view === 'split' ? 'split' : ''}`}>
             {shown.map(kind => <figure key={kind}>

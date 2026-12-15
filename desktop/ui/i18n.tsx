@@ -16,7 +16,8 @@ export type Issue = Message & {detail?: string};
 export type Problem = Message & {field?: string; label?: MessageKey};
 export type Locale = 'en' | 'zh-CN';
 export type Theme = 'system' | 'light' | 'dark';
-export type Preferences = {locale: Locale; theme: Theme};
+export type PreviewBackground = 'checker' | 'gray' | 'black' | 'white';
+export type Preferences = {locale: Locale; theme: Theme; previewBackground: PreviewBackground};
 
 const catalogs: Record<Locale, typeof english> = {en: english, 'zh-CN': {...zh, ...postZh}};
 // List values (canvas sides, colors) read as one phrase; side names are translated.

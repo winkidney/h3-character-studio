@@ -5,6 +5,7 @@ import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} fro
 import {NativeSelect} from '@/components/ui/native-select';
 import {Field} from './field';
 import {useImageImport} from './image-check';
+import {PreviewBackgroundSwitch} from './preview-background';
 import {imageTitle, useI18n} from './i18n';
 import {asset, type Direction, type Invoke, type Project} from './types';
 
@@ -87,6 +88,8 @@ export function ReferenceViewer({project,cell,onCell,onClose,run,busy}:{project:
         // React bubbles keys through portals: ignore the nested image check, and keep the canvas from moving the card.
         if(!(event.target instanceof HTMLElement)||!event.currentTarget.contains(event.target))return;
         if(event.key!=='ArrowRight'&&event.key!=='ArrowLeft')return;
+        // Swatches step through their own radios, which listen on document (nokey already keeps the canvas still).
+        if(event.target.closest('[role=radio]'))return;
         event.stopPropagation();
         if(event.target.closest('select,input,textarea'))return;
         event.preventDefault();
@@ -109,6 +112,7 @@ export function ReferenceViewer({project,cell,onCell,onClose,run,busy}:{project:
             <Button size="icon-sm" variant="ghost" aria-label={t('reference.zoomIn')} title={t('reference.zoomIn')}
               disabled={zoom===zooms.at(-1)} onClick={()=>step(1)}><ZoomInIcon/></Button>
             <small className="muted">{t('reference.zoomHint')}</small>
+            <PreviewBackgroundSwitch/>
           </div>}
           <div ref={setStage} className="reference-stage checker" data-zoom={view}
             data-small={view==='fit'&&!!size&&!!stage&&size[0]<stage.clientWidth&&size[1]<stage.clientHeight}

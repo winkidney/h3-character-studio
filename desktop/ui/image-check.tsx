@@ -3,6 +3,7 @@ import {CircleAlertIcon, InfoIcon, WandSparklesIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {knownMessage, useI18n, type Values} from './i18n';
+import {PreviewBackgroundSwitch} from './preview-background';
 import type {Invoke} from './types';
 
 type Severity = 'blocking'|'fixable'|'warn'|'info';
@@ -59,6 +60,7 @@ export function useImageImport(run:Invoke) {
         {check.fixes.length>0&&<figure><img className="checker" src={preview(check.id,'fixed')} alt={t('intake.fixed')}/>
           <figcaption>{t('intake.fixed')}</figcaption></figure>}
       </div>
+      <PreviewBackgroundSwitch/>
       <ul className="image-check-issues">
         {check.issues.map(issue=><li key={issue.code} data-severity={issue.severity}>
           {issue.severity==='fixable'?<WandSparklesIcon/>:issue.severity==='info'?<InfoIcon/>:<CircleAlertIcon/>}

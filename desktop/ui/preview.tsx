@@ -5,6 +5,7 @@ import {Label} from '@/components/ui/label';
 import {NativeSelect} from '@/components/ui/native-select';
 import {knownMessage, useI18n} from './i18n';
 import {frameAsset, PostBadge} from './postprocess';
+import {PreviewBackgroundSwitch} from './preview-background';
 import {asset, seconds, type Project} from './types';
 
 export function Preview({project,picked}: {project:Project;picked:string}) {
@@ -66,6 +67,7 @@ export function Preview({project,picked}: {project:Project;picked:string}) {
         {variant&&peers.length>0&&<NativeSelect size="sm" aria-label={t('preview.compare')} value={peer?.id||''} onChange={e=>setComparison(e.target.value)}>
           <option value="">{t('preview.another')}</option>{peers.map(r=><option key={r.id} value={r.id}>v{r.version?.number??0} · {t(`pixel.finish.${r.finishing?.mode??'nearest'}`)}</option>)}
         </NativeSelect>}
+        <PreviewBackgroundSwitch/>
       </>}
     </div>
     {chosen ? <>
