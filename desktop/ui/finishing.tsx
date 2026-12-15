@@ -16,6 +16,7 @@ import {renderTitle, sourceTitle, versionDate} from './history';
 import {exportPicks, pixelIssues, takeGroup, type ExportPick} from './canvas-model';
 import {translate, useI18n, type Issue, type Problem} from './i18n';
 import {IssueText} from './issue';
+import {PostExportNote} from './postprocess';
 import {defaultSpriteSizes, directions, spriteSizes, type ActionNode, type CanvasDraft, type DarkEdgeParameter, type Direction, type ExportOptions, type ExportSize, type Invoke,
   type PixelEdgeFailure, type PixelRecipe, type PixelSettings, type Project, type Render, type SetupProgress, type Source, type State} from './types';
 
@@ -339,6 +340,7 @@ export function ExportCard({project,actions,draft,edit,background,progress,busy}
         <DownloadIcon/>{t('export.chosen',{count:chosen.length})}</Button>
       <Blocked block={block} testId="export-blocked"/>
     </>}
+    <PostExportNote project={project}/>
     {progress&&<ProgressLine progress={progress}/>}
     <Dialog open={editing} onOpenChange={setEditing}>
       <DialogTrigger asChild><Button size="sm" variant="ghost"><SlidersHorizontalIcon/>{t('editor.parameters')}</Button></DialogTrigger>

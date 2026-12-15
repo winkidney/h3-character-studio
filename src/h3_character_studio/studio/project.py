@@ -75,7 +75,7 @@ class Project:
                 ("branches", "[]"), ("masters_by_design", "{}"), ("identity", json.dumps(self.get("selected"))),
                 ("preset", "null"), ("library_origin", "null"), ("action_nodes", "null"), ("pixel_draft", "{}"),
                 ("canvas_draft", "{}"), ("canvas_positions", "{}"), ("global_prompt", "{}"),
-                ("action_migration_archive", "{}"),
+                ("action_migration_archive", "{}"), ("postprocess", "null"),
             ))
             db.execute("CREATE INDEX IF NOT EXISTS job_newest ON job(created DESC,id DESC)")
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='version'").fetchone():
@@ -405,8 +405,10 @@ class Project:
         return str(path)
 
     def export(self, folder, ids, sizes=DEFAULT_SIZES, formats=EXPORT_FORMATS, *, archive=False, metadata=None,
-               progress=lambda _: None, cancelled=lambda: False):
-        """Copy chosen renders into a new folder. ``metadata(render)`` returns each clip's provenance, or None."""
+               progress=lambda _: None, cancelled=lambda: False, post=None):
+        """Copy chosen renders into a new folder. ``metadata(render)`` returns each clip's provenance, or None.
+        ``post`` is `postprocess.Tool.exporter()` (see that package for the interface): it writes recoloured
+        variants that are copied instead of the originals, plus palette files at the export root."""
         sizes = validate_sizes(sizes)
         if not isinstance(formats, (list, tuple)) or not formats or any(f not in EXPORT_FORMATS for f in formats):
             raise ValueError("Choose PNG frames, the atlas, the animated WebP or several of them")
@@ -451,6 +453,10 @@ class Project:
                     path = core.contained(self.root, variant["manifest"])
                     if core.digest(path) != variant["sha256"]:
                         raise ValueError("Export manifest was modified")
+                    manifest_sha = variant["sha256"]
+                    if post:
+                        path = post.variant(render, variant, stage / ".post" / folder_name / str(variant["size"]))
+                        manifest_sha = core.digest(path)
                     manifest = read_json(path)
                     destination = stage / folder_name / str(variant["size"])
                     destination.mkdir(parents=True)
@@ -466,7 +472,7 @@ class Project:
                     if "webp" in formats:
                         copy(core.contained(path.parent, "preview.webp"), destination / "preview.webp", manifest["preview_sha256"])
                         row["preview"] = relative(stage, destination / "preview.webp")
-                    copy(path, destination / "animation.json", variant["sha256"])
+                    copy(path, destination / "animation.json", manifest_sha)
                     row["manifest"] = relative(stage, destination / "animation.json")
                     clip["variants"].append(row)
                 if not clip["variants"]:
@@ -478,9 +484,16 @@ class Project:
                         clip["metadata"] = f"{folder_name}/metadata.json"
                         sums[clip["metadata"]] = core.digest(stage / folder_name / "metadata.json")
                 clips.append(clip)
+            extra = {}
+            if post:
+                shutil.rmtree(stage / ".post", ignore_errors=True)
+                for name, data in post.files().items():
+                    (stage / name).write_bytes(data)
+                    sums[name] = core.digest(stage / name)
+                extra["postprocess"] = post.summary()
             core.write_json(stage / "character.json", dict(schema_version=1, format="h3-studio-character",
                             name=self.get("name"), exported_at=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-                            formats=list(formats), sizes=sorted(sizes), clips=clips))
+                            formats=list(formats), sizes=sorted(sizes), clips=clips, **extra))
             sums["character.json"] = core.digest(stage / "character.json")
             (stage / "SHA256SUMS.txt").write_text("".join(f"{sha}  {path}\n" for path, sha in sorted(sums.items())),
                                                  encoding="utf-8")

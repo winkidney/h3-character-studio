@@ -290,6 +290,19 @@ def validate_options(source, options):
     return crop, pivot, chosen, durations, regions
 
 
+def finish_manifest(destination, times, extra=None):
+    """Add digests and exact source timing to the manifest `export_frames` wrote."""
+    manifest = json.loads((destination / "animation.json").read_text(encoding="utf-8"))
+    manifest["atlas_sha256"] = digest(destination / manifest["atlas"])
+    manifest["preview_sha256"] = digest(destination / "preview.webp")
+    manifest["preview_timebase"] = "integer milliseconds for WebP only"
+    for frame, timing in zip(manifest["frames"], times):
+        frame.update(timing)
+    manifest.update(extra or {})
+    write_json(destination / "animation.json", manifest)
+    return manifest
+
+
 def check_silhouette(frame, open_sides):
     """Like the vendored check, but open sides lie on the source canvas edge and may hold pixels."""
     alpha = np.asarray(frame)[..., 3]
@@ -393,13 +406,7 @@ def process(root, target, source, options, *, recovered=None, repaired=None, can
             if use_box and size == 256:
                 report["processing"].update(resize="nearest", base_sampling="box", derived_from=128)
         export_frames(frames, report, destination)
-        manifest = json.loads((destination / "animation.json").read_text(encoding="utf-8"))
-        manifest["atlas_sha256"] = digest(destination / manifest["atlas"])
-        manifest["preview_sha256"] = digest(destination / "preview.webp")
-        manifest["preview_timebase"] = "integer milliseconds for WebP only"
-        for frame, timing in zip(manifest["frames"], times):
-            frame.update(timing)
-        write_json(destination / "animation.json", manifest)
+        manifest = finish_manifest(destination, times)
         variants.append(dict(size=size, manifest=relative(root, destination / "animation.json"),
                              sha256=digest(destination / "animation.json"), pivot=report["pivot"],
                              atlas=relative(root, destination / manifest["atlas"]),
@@ -407,6 +414,8 @@ def process(root, target, source, options, *, recovered=None, repaired=None, can
                              frames=[dict(path=relative(root, destination / item["path"]), **timing)
                                      for item, timing in zip(manifest["frames"], times)]))
     result = dict(schema_version=1, label=source["label"], direction=source["direction"], source=source.get("id"),
-                  frame_count=len(chosen), options=options, variants=variants, finishing=finishing, visual_approval="pending")
+                  frame_count=len(chosen), options=options, variants=variants, finishing=finishing, visual_approval="pending",
+                  # The original-resolution frames that were sampled, by source index (palette post-processing reads them).
+                  inputs=[relative(root, path) for path in paths])
     write_json(target / "result.json", result)
     return result

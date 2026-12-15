@@ -1861,3 +1861,131 @@ test('the embedded matting workshop gets the raw frames and its result becomes a
     await rm(root,{recursive:true,force:true,maxRetries:3});
   }
 });
+
+test('palette post-processing is off by default, edits rules live, keeps profiles and only changes previews when applied',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-post-'));
+  const data=path.join(root,'studio');
+  const target=path.join(root,'project');
+  await mkdir(target);
+  await preset(data);
+  let app;
+  try {
+    app=await launch(data);
+    const page=await app.firstWindow();
+    const errors=[];
+    page.on('pageerror',error=>errors.push(String(error)));
+    await pickFolder(app,target);
+    await page.getByLabel('Motion template',{exact:true}).selectOption('original');
+    await page.getByRole('button',{name:'New blank project'}).click();
+    await expect(card(page,'design')).toBeVisible();
+    const files=['000','001'].map(i=>fileURLToPath(new URL('./fixtures/walk-S/'+i+'.png',import.meta.url)));
+    await picks(app,files);
+    await page.getByRole('button',{name:'Import original PNG frames',exact:true}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'Choose ordered PNG files'}).click();
+    await expect.poll(async()=>(await state(page)).project.sources.length).toBe(1);
+    const source=(await state(page)).project.sources[0];
+    const finishId='pixel-'+source.id;
+    await jump(page,finishId);
+    await card(page,finishId).getByRole('button',{name:'Render pixel version'}).click();
+    await expect.poll(async()=>(await state(page)).project.renders.length).toBe(1);
+    // Finished sprite frames live under runs/; raw source frames never go through post-processing.
+    const thumbnail=page.locator('.clip-thumb img[src*="runs%2F"]').first();
+    await expect(thumbnail).toBeVisible();
+    await expect(thumbnail).toHaveAttribute('src',/^(?!.*post=)/);
+
+    await page.getByTestId('postprocess-open').click();
+    const dialog=page.getByTestId('postprocess-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId('post-enabled')).not.toBeChecked();
+    await expect(dialog.getByTestId('post-status')).toContainText(/colours/,{timeout:30_000});
+    await expect.poll(()=>dialog.getByTestId('post-post').evaluate(img=>img.naturalWidth)).toBe(128);
+    await expect(dialog.getByTestId('post-swatches').locator('button')).not.toHaveCount(0);
+
+    await test.step('Eyedropper makes a rule whose range list follows the slider',async()=>{
+      await dialog.getByTestId('post-eyedropper').click();
+      const image=dialog.getByTestId('post-post');
+      const box=await image.boundingBox();
+      // The fixture figure stands in the middle of the frame.
+      await page.mouse.click(box.x+box.width/2,box.y+box.height*0.55);
+      const rule=dialog.getByTestId('post-rule');
+      await expect(rule).toHaveCount(1);
+      const inside=rule.getByTestId('post-inside').locator('small').first();
+      const count=async()=>Number((await inside.textContent()).match(/^(\d+)/)[1]);
+      await expect.poll(count).toBeGreaterThan(0);
+      const narrow=await count();
+      await rule.getByTestId('post-range').fill('25');
+      await expect.poll(count).toBeGreaterThan(narrow);
+      await expect(dialog.getByTestId('post-diff')).toBeVisible();
+    });
+
+    const exported=path.join(root,'warm profile.json');
+    await test.step('Profiles save, export and import',async()=>{
+      await dialog.getByRole('button',{name:'Save as…'}).click();
+      await dialog.getByLabel('Profile name').fill('Warm test');
+      await dialog.getByRole('button',{name:'Save',exact:true}).click();
+      await expect(dialog.getByLabel('Profile',{exact:true})).toHaveValue(/^u-/);
+      await app.evaluate(({dialog},file)=>{dialog.showSaveDialog=async()=>({canceled:false,filePath:file});},exported);
+      await dialog.getByRole('button',{name:'Export',exact:true}).click();
+      await expect.poll(async()=>JSON.parse(await readFile(exported,'utf8').catch(()=>'{}')).format).toBe('h3-studio-postprocess');
+      const saved=JSON.parse(await readFile(exported,'utf8'));
+      expect(saved.profile.name).toBe('Warm test');
+      expect(saved.profile.rules).toHaveLength(1);
+      await picks(app,[exported]);
+      await dialog.getByRole('button',{name:'Import',exact:true}).click();
+      await expect(dialog.getByLabel('Profile',{exact:true}).locator('option',{hasText:'Warm test'})).toHaveCount(2);
+    });
+
+    await test.step('Mapping lists every final colour, remaps a source shade and takes a reach',async()=>{
+      const rulesTab=dialog.getByRole('tab',{name:/Colour rules/});
+      const before=Number(await rulesTab.locator('.post-count').textContent());
+      await dialog.getByRole('tab',{name:'Mapping'}).click();
+      const rows=dialog.getByTestId('post-map-row');
+      const rowOf=rgb=>rows.filter({has:page.locator('.post-map-head',{hasText:rgb})});
+      // Edits reach the backend after a 180 ms debounce; give a queued preview time to start before waiting on it.
+      const settled=async()=>{await page.waitForTimeout(300);await expect(dialog.getByTestId('post-status')).not.toContainText('Updating preview');};
+      await expect(rows.first()).toBeVisible();
+      await settled();
+      // Move one source shade to another final colour; the next preview lists it there and not in its old row.
+      const from=rows.filter({has:page.locator('.post-source')}).nth(1);
+      const fromRgb=(await from.locator('.post-map-head .mono').textContent()).trim();
+      const source=from.locator('.post-source').first();
+      const rgb=await source.getAttribute('aria-label');
+      await source.click();
+      const remapTo=dialog.getByTestId('post-source-actions').getByLabel('Map to…');
+      const target=await remapTo.locator('option').nth(1).getAttribute('value');
+      await remapTo.selectOption(target);
+      await expect(rowOf(target).locator(`.post-map-members .post-source[aria-label="${rgb}"]`)).toHaveCount(1);
+      await expect(rowOf(fromRgb).locator(`.post-map-members .post-source[aria-label="${rgb}"]`)).toHaveCount(0);
+      await settled();
+      // A reach on a row without a rule yet; the diff view highlights what becomes that colour.
+      const plain=rows.filter({hasNot:page.locator('.post-badge')}).filter({has:page.locator('.post-source')}).first();
+      const plainRgb=(await plain.locator('.post-map-head .mono').textContent()).trim();
+      await plain.locator('.post-map-head').click();
+      await expect(dialog.getByTestId('post-diff')).toBeVisible();
+      await expect(dialog.locator('figcaption')).toContainText(/become this colour/);
+      await dialog.getByTestId('post-reach').fill('6');
+      await expect(rowOf(plainRgb).locator('.post-badge')).toHaveText('ΔE 6');
+      await expect(rulesTab.locator('.post-count')).toHaveText(String(before+2));
+    });
+
+    await dialog.getByTestId('post-enabled').check();
+    await dialog.getByTestId('post-apply').click();
+    await expect(dialog).toBeHidden();
+    await expect.poll(async()=>(await state(page)).project.postprocess?.enabled).toBe(true);
+    await expect(thumbnail).toHaveAttribute('src',/post=/);
+    await expect.poll(()=>thumbnail.evaluate(img=>img.complete&&img.naturalWidth)).toBe(128);
+    await jump(page,'export');
+    await expect(card(page,'export').getByTestId('export-postprocess')).toBeVisible();
+
+    await page.getByTestId('postprocess-open').click();
+    await expect(dialog.getByTestId('post-enabled')).toBeChecked();
+    await dialog.getByTestId('post-enabled').uncheck();
+    await dialog.getByTestId('post-apply').click();
+    await expect(dialog).toBeHidden();
+    await expect(thumbnail).toHaveAttribute('src',/^(?!.*post=)/);
+    expect(errors).toEqual([]);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});

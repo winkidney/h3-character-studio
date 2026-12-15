@@ -18,13 +18,14 @@ import urllib.error
 
 from .. import core, generation, workflow
 from . import bundle, canvas, tela, edge_worker, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, runtime, samples, shares
+from . import postprocess
 from .aw import chroma, dark_edges
 from .messages import Notice, Progress
 from .process_tree import OwnedTree
 
 
 BACKGROUND_READS = {"state", "asset.path", "intake.asset", "preset.asset", "sample.asset", "matting.path", "project.position", "pixels.edge_failure", "h3.details",
-                    "h3.previewPrompt", "queue.history", "library.refresh", "library.preview"}
+                    "h3.previewPrompt", "queue.history", "library.refresh", "library.preview"} | postprocess.BACKGROUND
 
 
 class Studio:
@@ -41,6 +42,7 @@ class Studio:
                                        checkout=checkout, override=dev_runtime)
         self.presets = presets.Catalog(preset_folder or self.sample.parent / "presets")
         self.samples = samples.Samples(self.sample, self.home)
+        self.post = postprocess.Tool(self.home)
         self.library = library.Library(self.home, self.presets, self.samples, opener=library_opener, enabled=online_library)
         self.lock = threading.RLock()
         self.gpu = threading.RLock()
@@ -660,14 +662,16 @@ class Studio:
             return str(folder / f'{args["kind"]}.png')
         if method == "preset.asset":
             return str(self.presets.asset(args["id"], args["role"])[0])
-        if method == "asset.path":
+        if method in ("asset.path", "post.asset"):
             with self.lock:
                 p = self.active
                 if not p or p.get("id") != args["project"]:
                     p = next((p for p in self.opened.values() if p.get("id") == args["project"]), None)
             if not p:
                 raise ValueError("Project preview is not open")
-            return p.asset_path(args["path"])
+            return p.asset_path(args["path"]) if method == "asset.path" else self.post.frame(p, args["path"])
+        if method in postprocess.GLOBAL_OPS:
+            return self.post.call(method, args)
         if method == "setup.cancel":
             if self.setup_lock.locked() and (self.setup_progress or {}).get("cancellable", True):
                 self.setup_cancel.set()
@@ -768,6 +772,10 @@ class Studio:
             raise Notice("error.projectRequired", "Open a Studio project first, or refresh the active project")
         if method == "project.save":
             p.save_workspace(self.workspace(p, args))
+        elif method in postprocess.PROJECT_OPS:
+            result = self.post.call(method, args, p)
+            if method not in postprocess.SAVES:
+                return result
         elif method == "h3.enqueueNodes":
             return self.queue_nodes(p, args)
         elif method == "h3.previewPrompt":
@@ -971,7 +979,7 @@ class Studio:
                 return p.export(args["folder"], args["ids"], args.get("sizes", pixels.DEFAULT_SIZES),
                                 tuple(args.get("formats") or project.EXPORT_FORMATS), archive=args.get("zip") is True,
                                 metadata=(lambda render: self.clip_metadata(p, render)) if args.get("metadata", True) else None,
-                                progress=progress, cancelled=self.stop.is_set)
+                                progress=progress, cancelled=self.stop.is_set, post=self.post.exporter(p))
             finally:
                 self.export_progress = None
         elif method == "queue.pause":

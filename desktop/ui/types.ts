@@ -1,4 +1,5 @@
 import type {Issue, Message, Preferences} from './i18n';
+import type {PostSettings} from './postprocess';
 
 export type Direction = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
 export type Motion = 'walk' | 'run' | 'idle-breathe' | 'idle-look' | 'idle-tail' | 'dance' | 'custom';
@@ -81,7 +82,7 @@ export type Project = {id: string; root: string; name: string; sample?: string|n
   identity: string|null; preset: string|null; action_nodes: ActionNode[]; global_prompt:PromptLayer; pixel_draft: PixelDraft; canvas_draft: Partial<CanvasDraft>;
   masters: Partial<Record<Direction,string>>; references: string[]; images: Image[]; sources: Source[]; renders: Render[];
   canvas_positions: Partial<Record<string,{x:number;y:number}>>; saved_templates: Template[]; jobs: Job[];
-  job_counts:Partial<Record<JobState,number>>};
+  job_counts:Partial<Record<JobState,number>>; postprocess?: PostSettings|null};
 export type H3Readiness = {phase:'checking'|'starting'|'ready'} |
   {phase:'blocked'|'failed'; issue:Issue};
 export type State = {project: Project | null; recent: string[]; presets: Preset[]; samples: SampleChoice[]; action_templates: ActionTemplate[]; directions: Record<Direction,string>;

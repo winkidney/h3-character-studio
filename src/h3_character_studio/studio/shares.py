@@ -12,6 +12,7 @@ from PIL import Image
 
 from .. import core
 from . import canvas, install, motion, pixels, project, runtime
+from . import postprocess
 from .messages import Notice
 
 
@@ -25,7 +26,7 @@ DIGEST = re.compile(r"[a-f0-9]{64}")
 EXAMPLE_COVER_DIRECTIONS = ("S", "SE", "SW")
 PROJECT_FIELDS = ("name", "draft", "positions", "canvas_positions", "selected", "masters", "references",
                   "identity", "masters_by_design", "preset", "action_nodes", "global_prompt",
-                  "saved_templates", "canvas_draft", "pixel_draft")
+                  "saved_templates", "canvas_draft", "pixel_draft", "postprocess")
 IMAGE_ORIGIN = ("provider", "preset", "asset_role", "direction", "design", "source", "source_sha256", "framing")
 SOURCE_ORIGIN = ("provider", "direction", "action", "action_id", "branch", "name", "loop", "background",
                  "derived_from", "tool", "master", "shared_recipe")
@@ -159,6 +160,8 @@ def definition(snapshot):
     if "export_options" in draft:
         workspace["canvas_draft"]["export_options"] = canvas.export_options(draft["export_options"])
     workspace["pixel_draft"] = {k: v for k, v in workspace["pixel_draft"].items() if k in active}
+    if workspace.get("postprocess"):
+        workspace["postprocess"] = postprocess.shared(workspace["postprocess"])
     return {"workspace": workspace, "images": [shared_image(row) for row in snapshot["images"]]}
 
 
@@ -353,6 +356,8 @@ def populate(store, definition_path, result_path=None, *, definition_sha=None, c
             raise ValueError("A project reference is missing from the share")
     if set(settings["masters"]) - set(runtime.DIRECTIONS):
         raise ValueError("Unknown project direction")
+    if settings.get("postprocess") is not None:
+        settings["postprocess"] = postprocess.shared(settings["postprocess"])
     store.save_workspace(settings)
     actions = [motion.node(store, row, editing=True) for row in settings["action_nodes"]]
     if len(actions) > 32 or len({row["id"] for row in actions}) != len(actions):

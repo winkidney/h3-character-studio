@@ -883,5 +883,6 @@
   "engine.ramBudget": "Memory limit",
   "engine.ramAuto": "Automatic",
   "engine.advanced": "Memory and VRAM limits",
-  "engine.limitsHelp": "Automatic is fastest: tela checks free VRAM on this computer (6 GB cards work) and keeps as many weights in memory as it can, about 18 GB on large machines. Lower limits leave room for other programs and run somewhat slower; 8 GB of memory uses about 5.5 GB. Results are the same."
+  "engine.limitsHelp": "Automatic is fastest: tela checks free VRAM on this computer (6 GB cards work) and keeps as many weights in memory as it can, about 18 GB on large machines. Lower limits leave room for other programs and run somewhat slower; 8 GB of memory uses about 5.5 GB. Results are the same.",
+  "picker.postProfile": "Post-processing profile"
 }

@@ -15,6 +15,7 @@ import {Workbench} from './workbench';
 import {StartCards} from './onboarding';
 import {LibraryGallery, ShareDialog} from './project-library';
 import {preferredExportOptions} from './finishing';
+import {PostprocessButton} from './postprocess';
 import type {Invoke, LibraryVersion, MotionSubmission, SetupNotice, State, Workspace} from './types';
 import './studio.css';
 
@@ -252,6 +253,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
         {project&&<Button variant="outline" size="sm" disabled={!draft||busy} onClick={()=>void save()} title={draft?'Ctrl+S':t('edit.noChanges')}><SaveIcon/>{t('edit.save')}</Button>}
         {project&&<Button variant="outline" size="sm" disabled={busy||libraryPending} title={libraryPending?t('library.busy'):undefined} onClick={()=>setShareOpen(true)}>
           <PackageIcon/>{t('library.share')}</Button>}
+        {project&&<PostprocessButton key={project.id} project={project} run={run}/>}
         {project&&<TaskCounter project={project} open={tasks} toggle={toggleTasks}/>}
         <H3Status state={state} setupPending={pendingBackground.setup} onOpen={openH3Settings}/>
         <Settings preferences={preferences} setPreferences={updatePreferences} state={state} run={run} background={background}

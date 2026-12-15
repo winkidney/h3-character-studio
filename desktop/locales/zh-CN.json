@@ -883,5 +883,6 @@
   "engine.ramBudget": "内存上限",
   "engine.ramAuto": "自动",
   "engine.advanced": "内存与显存上限",
-  "engine.limitsHelp": "自动最快：tela 按本机空闲显存选择用量（6 GB 显卡可用），并把尽量多的权重放进内存，大内存机器上约占 18 GB。限定更低可给其他程序留出空间，速度会慢一些；内存 8 GB 时约占 5.5 GB。结果都相同。"
+  "engine.limitsHelp": "自动最快：tela 按本机空闲显存选择用量（6 GB 显卡可用），并把尽量多的权重放进内存，大内存机器上约占 18 GB。限定更低可给其他程序留出空间，速度会慢一些；内存 8 GB 时约占 5.5 GB。结果都相同。",
+  "picker.postProfile": "后处理 profile"
 }
