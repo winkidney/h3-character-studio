@@ -322,8 +322,11 @@ def compile_node(p, action, *, pixel_options=None, global_layer=None):
                        else action["view_id"] if direction in action["directions"] else "")
         view = checked_reference(p, override_id or master["provenance"].get("source")) or master
         path = core.contained(p.root, view["path"])
-        if core.digest(path) != view["sha256"]:
-            raise ValueError("The recorded direction reference has changed")
+        if not path.is_file() or core.digest(path) != view["sha256"]:
+            # Every direction feeds the shared layout, so one edited file blocks all of them.
+            raise Notice("error.actionReferenceChanged" if override_id else "error.directionReferenceChanged",
+                         f"The recorded {direction} reference has changed: {view['path']}",
+                         {"direction": direction})
         with pixels.read_png(path) as image:
             if box := reference.subject_bounds(image):
                 bounds[direction] = box

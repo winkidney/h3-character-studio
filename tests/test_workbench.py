@@ -141,6 +141,41 @@ class WorkbenchTest(unittest.TestCase):
                 if sizes == [64]:
                     self.assertIn("64*64 真像素生成", p.get("name"))
 
+    def test_edited_reference_names_its_direction_until_replaced(self):
+        p = self.create("acheng")
+        walk = next(a for a in p.get("action_nodes") if a["common"]["action"] == "walk")
+        idle = {**walk, "directions": ["S"]}
+        view = p.artifact(p.artifact(p.get("masters")["E"], "image")["provenance"]["source"], "image")
+        path = core.contained(p.root, view["path"])
+        backup = self.temp / "east.png"
+        backup.write_bytes(path.read_bytes())
+        with Image.open(backup) as image:
+            image.transpose(Image.Transpose.FLIP_LEFT_RIGHT).save(path)
+        # The shared layout reads every direction, so an S-only take is blocked by E too.
+        for node in (walk, idle):
+            with self.assertRaises(project.Notice) as raised:
+                motion.compile_node(p, node)
+            self.assertEqual((raised.exception.key, raised.exception.values),
+                             ("error.directionReferenceChanged", {"direction": "E"}))
+        path.unlink()
+        with self.assertRaises(project.Notice):
+            motion.compile_node(p, idle)
+        p.accept_master(p.import_png(backup)["id"], "E")
+        self.assertEqual(len(motion.compile_node(p, walk)), 8)
+
+    def test_edited_action_direction_image_points_to_the_action_card(self):
+        p = self.create("acheng")
+        walk = next(a for a in p.get("action_nodes") if a["common"]["action"] == "walk")
+        source = core.contained(p.root, p.artifact(p.get("masters")["W"], "image")["path"])
+        image = p.import_png(source, provenance={"provider": "motion-reference"})
+        walk["overrides"]["W"] = {**walk["overrides"].get("W", {}), "view_id": image["id"]}
+        motion.compile_node(p, walk)
+        core.contained(p.root, image["path"]).write_bytes(b"edited")
+        with self.assertRaises(project.Notice) as raised:
+            motion.compile_node(p, walk)
+        self.assertEqual((raised.exception.key, raised.exception.values),
+                         ("error.actionReferenceChanged", {"direction": "W"}))
+
     def test_unknown_template_leaves_new_project_folder_empty(self):
         folder = self.temp / "project"
         folder.mkdir()
