@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw
 
 from h3_character_studio import core
 from h3_character_studio.studio import matte_worker, pixels, project
+from h3_character_studio.studio.aw import chroma
 from h3_character_studio.studio.messages import Notice
 
 
@@ -62,6 +63,32 @@ class ToonOutPreflightTests(unittest.TestCase):
         report["details"]["pixels"][0]["fit_error"] = 3.4
         notice = pixels.failure_notice(report, "ToonOut", "fallback")
         self.assertEqual((notice.key, notice.values["max"]), ("foreground.edgeBeyondMax", "3"))
+
+    def test_a_detached_edge_does_not_suggest_a_limit(self):
+        # The fox's blade trail: the faded tip is far from the body and fits well, so no limit clears it.
+        report = {"error_code": "edge_recovery_ambiguous", "frame": 13, "error": "Ambiguous edge requires review",
+                  "details": {"uncertain_count": 2, "max_edge_fit_error": 0.04, "raisable": False,
+                              "pixels": [{"x": 713, "y": 161, "fit_error": 0.00001, "interior_distance": 24.1},
+                                         {"x": 712, "y": 162, "fit_error": 0.0003, "interior_distance": 24.2}]}}
+        notice = pixels.failure_notice(report, "ToonOut", "fallback")
+        self.assertEqual((notice.key, notice.values), ("foreground.edgeDetached", {"tool": "ToonOut", "frame": 14, "count": 2}))
+        # Reports written before the flag judge by the worst error against the limit.
+        del report["details"]["raisable"]
+        self.assertEqual(pixels.failure_notice(report, "ToonOut", "fallback").key, "foreground.edgeDetached")
+        with tempfile.TemporaryDirectory() as temp:
+            attempt = Path(temp)
+            (attempt / "foreground").mkdir()
+            path = (attempt / "foreground" / "quality-failure.json").resolve()
+            def write():
+                path.write_text(json.dumps({**report, "status": "failed", "algorithm_version": chroma.VERSION,
+                                            "evidence": str(path)}))
+            write()
+            # The pixel card offers no one-click limit for it either.
+            self.assertIsNone(pixels.edge_failure(attempt, {}))
+            report["details"]["raisable"] = True
+            report["details"]["pixels"][0]["fit_error"] = 0.057
+            write()
+            self.assertEqual(pixels.edge_failure(attempt, {})["frame"], 13)
 
 class JobIssueTests(unittest.TestCase):
     def test_failed_jobs_carry_their_localized_reason(self):

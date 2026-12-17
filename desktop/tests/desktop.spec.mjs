@@ -138,6 +138,9 @@ test('installed canvas applies version choices at once and exports what the card
     let page=await app.firstWindow();
     const errors=[];
     page.on('pageerror', error=>errors.push(String(error)));
+    // The welcome label names the running release, the same one the installer carries.
+    const release=await app.evaluate(({app})=>app.getVersion());
+    await expect(page.locator('.welcome-heading .eyebrow')).toHaveText('OFFLINE WORKSHOP · '+release);
     await page.getByRole('button',{name:'Open the DeepSeek Whale Girl sample',exact:true}).click();
     await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
     const before=await test.step('Finish all 19 bundled clips', async()=>{

@@ -535,7 +535,7 @@ class Studio:
         models["issue"] = self.model_issue(models)
         native_active = self.runtime.native_active()
         models["selectable"] = not (self.setup_lock.locked() or self.h3_configuration_busy(native_active))
-        return dict(project=snapshot, recent=self.recent,
+        return dict(project=snapshot, recent=self.recent, release=install.RELEASE.lstrip("v"),
                     presets=self.presets.choices(), samples=self.samples.choices(), library=self.library.state(), directions=runtime.DIRECTIONS,
                     action_templates=self.presets.action_templates(),
                     actions=runtime.ACTIONS,

@@ -203,12 +203,15 @@ def recover_edges(image, alpha, foreground, *, key, actual, palette, frame=None,
         cost=error+.01*((colors[None]-local[:,None])**2).sum(-1)+.002*(weights-a[y,x,None])**2
         choice=cost.argmin(-1);n=np.arange(len(y));scale=rgb.shape[1]/256
         fit=error[n,choice]
-        uncertain=(distance[y,x]>8*scale)|((distance[y,x]>3*scale)&(fit>.01))|(fit>max_edge_fit_error)
+        detached=(distance[y,x]>8*scale)|((distance[y,x]>3*scale)&(fit>.01))
+        uncertain=detached|(fit>max_edge_fit_error)
         if uncertain.any():
             points=[dict(x=int(px),y=int(py),fit_error=float(e),interior_distance=float(d))
                     for px,py,e,d in zip(x[uncertain],y[uncertain],fit[uncertain],distance[y,x][uncertain])]
             raise ChromaError('edge_recovery_ambiguous','Ambiguous edge requires review; no fallback or erosion applied',frame=frame,
-                              details={'uncertain_count':len(points),'pixels':points,'max_edge_fit_error':max_edge_fit_error})
+                              details={'uncertain_count':len(points),'pixels':points,'max_edge_fit_error':max_edge_fit_error,
+                                       # Pixels far from the character fail at any limit; only fit errors yield to a higher one.
+                                       'raisable':not bool(detached[uncertain].any())})
         a[y,x]=weights[n,choice];repaired[y,x]=colors[choice]
         removed+=int((a[y,x]<.5).sum())
     return repaired,a,{'despilled_pixels':len(xs),'removed_subthreshold_edge_pixels':removed,'mode':'raw-composite-fit-to-shared-palette'}

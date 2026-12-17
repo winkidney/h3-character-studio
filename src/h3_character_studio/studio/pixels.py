@@ -107,6 +107,14 @@ def hex_color(rgb):
     return "#" + "".join(f"{int(c):02X}" for c in rgb)
 
 
+def raisable(details, worst):
+    """Whether a higher edge fit limit can clear an ambiguous edge; reports before the flag judge by the worst error."""
+    flag = details.get("raisable")
+    if type(flag) is bool:
+        return flag
+    return worst > details.get("max_edge_fit_error", chroma.DEFAULT_MAX_EDGE_FIT_ERROR)
+
+
 def failure_notice(report, tool, fallback):
     """Turn a foreground worker report into a Studio notice the user can act on."""
     code, details = report.get("error_code"), report.get("details") or {}
@@ -126,7 +134,12 @@ def failure_notice(report, tool, fallback):
                       limit=f'{details.get("max_edge_fit_error", chroma.DEFAULT_MAX_EDGE_FIT_ERROR):g}',
                       # Round up to the next hundredth so the suggested limit clears every reported pixel.
                       suggest=f"{min(chroma.MAX_EDGE_FIT_ERROR, math.floor(worst * 100) / 100 + .01):.2f}")
-    if code == "edge_recovery_ambiguous" and worst >= chroma.MAX_EDGE_FIT_ERROR:
+    if code == "edge_recovery_ambiguous" and not raisable(details, worst):
+        # Detached pixels, such as the faded tip of a blade trail, fail at any limit.
+        key = "foreground.edgeDetached"
+        for name in ("error", "limit", "suggest"):
+            values.pop(name)
+    elif code == "edge_recovery_ambiguous" and worst >= chroma.MAX_EDGE_FIT_ERROR:
         # No limit clears these pixels, so do not suggest raising it.
         key = "foreground.edgeBeyondMax"
         values["max"] = f"{chroma.MAX_EDGE_FIT_ERROR:g}"
@@ -150,7 +163,7 @@ def edge_failure(attempt, options):
             return None
         frame, detail = report["frame"], report["details"]
         point = max(detail.get("pixels", []), key=lambda p: p["fit_error"], default=None)
-        if not point or any(type(i) is not int or i < 0 for i in (frame, point["x"], point["y"])):
+        if not point or not raisable(detail, point["fit_error"]) or any(type(i) is not int or i < 0 for i in (frame, point["x"], point["y"])):
             return None
         limit = chroma.edge_fit_limit(detail.get("max_edge_fit_error",
             options.get("max_edge_fit_error", chroma.DEFAULT_MAX_EDGE_FIT_ERROR)))
