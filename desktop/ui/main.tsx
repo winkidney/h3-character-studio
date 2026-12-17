@@ -289,7 +289,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       <Button size="icon-sm" variant="ghost" aria-label={t('shell.dismiss')} onClick={()=>{setNotice(undefined);dismissPreferenceError();}}><XIcon/></Button>
     </Alert>}
     {!project||!workspace?<main className="welcome">
-      <header className="welcome-heading"><div className="eyebrow">{t('welcome.eyebrow')}</div>
+      <header className="welcome-heading"><div className="eyebrow">{t('welcome.eyebrow',{version:state?.release??''})}</div>
         <h1>{t('welcome.heading')}</h1><p>{t('start.description')}</p></header>
       <StartCards state={state} onSetup={openH3Settings}/>
       {gallery}
