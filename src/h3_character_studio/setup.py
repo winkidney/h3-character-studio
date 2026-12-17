@@ -20,6 +20,11 @@ def models():
     return json.loads((DATA / "models.lock.json").read_text())["models"]
 
 
+def reference_models():
+    """Optional model groups: never part of H3 readiness, only of the features that use them."""
+    return json.loads((DATA / "reference-models.lock.json").read_text())["groups"]
+
+
 def model_root():
     return Path.home() / "Models" / "shared"
 

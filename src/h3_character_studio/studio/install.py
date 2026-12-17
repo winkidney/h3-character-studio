@@ -11,6 +11,7 @@ import stat
 import tarfile
 import tempfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -92,6 +93,31 @@ def free_space(path):
     while not path.exists() and path.parent != path:
         path = path.parent
     return shutil.disk_usage(path).free
+
+
+MODELSCOPE = "https://modelscope.cn/models"
+
+
+def model_url(endpoint, item):
+    base = endpoint.rstrip("/")
+    # ModelScope mirrors the same repositories under its own commit ids; the pinned size and
+    # SHA-256 still decide what gets installed, so a changed upstream file fails instead of landing.
+    revision = "master" if urllib.parse.urlsplit(base).hostname in ("modelscope.cn", "www.modelscope.cn") else item["revision"]
+    return f'{base}/{item["repo"]}/resolve/{revision}/{item["file"]}'
+
+
+def fetch_model(endpoint, item, path, progress, *, cancelled, meter):
+    """Mirrors do not carry every repository (ModelScope has no ToonOut); a file a mirror lacks comes from the default
+    source, verified against the same lock."""
+    done = meter.done
+    try:
+        download(model_url(endpoint, item), path, item["size"], item["sha256"], progress, cancelled=cancelled, meter=meter)
+    except urllib.error.HTTPError as error:
+        if error.code != 404 or endpoint.rstrip("/") == MODEL_ENDPOINT.rstrip("/"):
+            raise
+        meter.done = done
+        download(model_url(MODEL_ENDPOINT, item), path, item["size"], item["sha256"], progress, cancelled=cancelled,
+                 meter=meter)
 
 
 def mirror_url(value, *, slash=False):
@@ -260,8 +286,77 @@ class Models:
         folder = selected.resolve(strict=True)
         if not folder.is_dir():
             raise ValueError("Choose a folder containing the model weights")
-        core.write_json(self.path, dict(root=str(folder), selected_root=str(selected)))
+        extra = {k: v for k, v in self.stored().items() if k == "reference_files"}
+        core.write_json(self.path, dict(root=str(folder), selected_root=str(selected), **extra))
         return self.inspect()
+
+    def groups(self):
+        """Optional weights for reference motion and reference video, found by size, never downloaded silently."""
+        stored = self.stored()
+        root = Path(stored.get("selected_root") or stored["root"]).expanduser()
+        chosen = stored.get("reference_files", {})
+        result = {}
+        for group, rows in setup.reference_models().items():
+            files = []
+            for model in rows:
+                path = Path(chosen.get(model["id"]) or setup.model_path(root, model)).expanduser()
+                try:
+                    info = path.stat()
+                    status = "found" if stat.S_ISREG(info.st_mode) and info.st_size == model["size"] else "mismatch"
+                except (FileNotFoundError, NotADirectoryError):
+                    status = "missing"
+                except OSError:
+                    status = "unreadable"
+                files.append(dict(id=model["id"], path=str(path), status=status, size=model["size"],
+                                  subdir=model["subdir"], optional=model.get("optional", False),
+                                  chosen=model["id"] in chosen))
+            result[group] = dict(files=files, ready=all(f["status"] == "found" for f in files if not f["optional"]))
+        return result
+
+    def choose_file(self, model_id, path):
+        """Reference an existing weight in place, e.g. one another tool keeps outside the model folder."""
+        rows = {m["id"]: m for group in setup.reference_models().values() for m in group}
+        if model_id not in rows:
+            raise ValueError("Unknown optional model")
+        stored = self.stored()
+        chosen = dict(stored.get("reference_files", {}))
+        if path:
+            file = Path(path).expanduser().absolute()
+            if not file.is_file() or file.stat().st_size != rows[model_id]["size"]:
+                raise Notice("models.wrongFile", "This file is not the expected model (size differs)")
+            chosen[model_id] = str(file)
+        else:
+            chosen.pop(model_id, None)
+        core.write_json(self.path, {**stored, "reference_files": chosen})
+        return self.groups()
+
+    def obtain_group(self, group, progress, *, cancelled=lambda: False, endpoint=MODEL_ENDPOINT):
+        """Download the missing files of one optional group into the selected model folder."""
+        groups = self.groups()
+        if group not in groups:
+            raise ValueError("Unknown optional model group")
+        by_id = {m["id"]: m for m in setup.reference_models()[group]}
+        files = [row for row in groups[group]["files"] if row["status"] != "found"]
+        if any(row["status"] != "missing" for row in files):
+            raise Notice("models.wrongFile", "A model file exists but is not the expected one; move it or choose the right file")
+        needed = sum(row["size"] for row in files)
+        free = free_space(Path(files[0]["path"]).parent if files else self.home)
+        if files and free is not None and free < needed:
+            raise Notice("setup.noSpace", "Not enough free space in the model folder for the missing weights")
+        meter = Meter(progress, "progress.prepareDownload", needed)
+        for row in files:
+            item = by_id[row["id"]]
+            fetch_model(endpoint, item, Path(row["path"]), progress, cancelled=cancelled, meter=meter)
+        return self.groups()
+
+    def optional_paths(self):
+        """Found optional weights, keyed like paths(); missing ones simply stay unavailable."""
+        found = {}
+        for group in self.groups().values():
+            for row in group["files"]:
+                if row["status"] == "found":
+                    found[row["id"]] = dict(path=row["path"], identity=fingerprint(Path(row["path"])), subdir=row["subdir"])
+        return found
 
     def obtain(self, progress, *, cancelled=lambda: False, endpoint=MODEL_ENDPOINT, step=1, steps=1):
         check_stop(cancelled)
@@ -276,8 +371,7 @@ class Models:
         for row in files:
             if row["status"] == "missing":
                 item = by_id[row["id"]]
-                url = f'{endpoint.rstrip("/")}/{item["repo"]}/resolve/{item["revision"]}/{item["file"]}'
-                download(url, Path(row["path"]), item["size"], item["sha256"], progress, cancelled=cancelled, meter=meter)
+                fetch_model(endpoint, item, Path(row["path"]), progress, cancelled=cancelled, meter=meter)
         return self.inspect()
 
     def paths(self):

@@ -17,16 +17,18 @@ import {actionIssues} from './canvas-model';
 import {PromptDialog} from './prompt-editor';
 import {useImageImport} from './image-check';
 import {h3StatusMessage} from './settings';
+import {MotionSourceSection, sourceFrames} from './reference-motion';
 import {asset, directions, type ActionNode, type Direction, type DirectionOverride, type Invoke, type MotionCommon,
   type MotionSubmission, type Project, type PromptLayer, type State} from './types';
 
 type EditNode=(edit:(node:ActionNode)=>ActionNode)=>void;
 
+/** `onMotionRef` opens a reference motion's dialog, or imports a new clip without an id. */
 export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project,state,global,recipeIssue,busy,run,onH3Settings,
-  onFinishing,onReferences}:{
+  onFinishing,onReferences,onMotionRef}:{
   node:ActionNode; onChange:EditNode; onDuplicate:{run?:()=>void;block?:Block}; onRemove:()=>void;
   onQueue:(row:MotionSubmission)=>void; project:Project;state:State;global:PromptLayer;recipeIssue?:Problem;busy:boolean;run:Invoke;
-  onH3Settings:()=>void; onFinishing:()=>void; onReferences:()=>void;
+  onH3Settings:()=>void; onFinishing:()=>void; onReferences:()=>void; onMotionRef:(id?:string)=>void;
 }) {
   const {t}=useI18n();
   const [direction,onDirection]=useState<Direction>();
@@ -44,7 +46,9 @@ export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project
   const fixFor=(problem:Problem)=>problem.key==='board.needDirections'?{label:t('board.toReferences'),run:onReferences}
     :problem.key==='board.needPrompt'||problem.key==='prompt.legacyBlocked'?{label:t('prompt.edit'),run:()=>setPrompting(true)}
     :problem.key==='queue.nativeNotice'?{label:t('native.resume'),run:()=>void run('native.resume')}
-    :problem===setupIssue?{label:t('h3Setup.openSettings'),run:onH3Settings}
+    :problem===setupIssue||problem.key==='motionRef.modelsMissing'?{label:t('h3Setup.openSettings'),run:onH3Settings}
+    :['motionRef.preparing','motionRef.notExtracted','motionRef.scopeUnusable','motionRef.noClip','motionRef.videoLength'].includes(problem.key)&&node.motion_source
+      ?{label:t('motionRef.openRef'),run:()=>onMotionRef(node.motion_source!.ref)}
     :problem.key.startsWith('h3Setup.')?undefined
     :{label:t('board.openParameters'),run:()=>setEditing(true)};
   const block:Block|undefined=reason?{reason,fix:fixFor(reason)}:undefined;
@@ -54,10 +58,13 @@ export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project
     {!project.masters[d]?' · '+t('inputs.missing'):''}</option>;
   const selectView=(d:Direction)=>onChange(current=>({...current,directions:[d],view_id:''}));
   const oneView=directions.filter(d=>d===focused||project.masters[d]);
+  const cap=sourceFrames(node,project,state.h3_options.frames);
+  const frames=cap?Math.min(cap,common.frames):common.frames;
   return <div className="motion-editor">
     <div className="inline spread motion-card-meta">
       <span className="editor-tag">{t(directional?'motionCard.directional':'motionCard.single')}</span>
-      <small className="mono">{common.frames} {t('motionCard.frames')} · {common.steps} {t('motionCard.steps')}</small>
+      <small className="mono">{node.motion_source&&<span className="editor-tag">{t(`motionSource.${node.motion_source.kind}`)}</span>}
+        {frames} {t('motionCard.frames')} · {node.motion_source?.kind==='video'?12:common.steps} {t('motionCard.steps')}</small>
     </div>
     {directional?<div className={chosen.length>1?'motion-grid launch-scope':undefined}>
       <Field label={t('action.editDirection')}><NativeSelect value={focused} onChange={e=>onDirection(e.target.value as Direction)}>
@@ -82,16 +89,18 @@ export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project
         <DialogTrigger asChild><Button size="sm" variant="ghost"><SlidersHorizontalIcon/>{t('editor.parameters')}</Button></DialogTrigger>
         <EditorDialog title={node.name||t('action.newName')} description={t('motionCard.settingsHelp')}>
           <MotionSettings node={node} focused={focused} chosen={chosen} selectDirection={onDirection}
-            onChange={onChange} onDuplicate={onDuplicate} onRemove={onRemove} project={project} state={state} run={run}/>
+            onChange={onChange} onDuplicate={onDuplicate} onRemove={onRemove} project={project} state={state} run={run}
+            onMotionRef={id=>{setEditing(false);onMotionRef(id);}} onH3Settings={()=>{setEditing(false);onH3Settings();}}/>
         </EditorDialog>
       </Dialog>
     </div>
   </div>;
 }
 
-function MotionSettings({node,focused,chosen,selectDirection,onChange,onDuplicate,onRemove,project,state,run}:{
+function MotionSettings({node,focused,chosen,selectDirection,onChange,onDuplicate,onRemove,project,state,run,onMotionRef,onH3Settings}:{
   node:ActionNode;focused:Direction;chosen:Direction[];selectDirection:(d:Direction)=>void;onChange:EditNode;
   onDuplicate:{run?:()=>void;block?:Block};onRemove:()=>void;project:Project;state:State;run:Invoke;
+  onMotionRef:(id?:string)=>void;onH3Settings:()=>void;
 }) {
   const {t}=useI18n();
   const {common}=node;
@@ -125,6 +134,7 @@ function MotionSettings({node,focused,chosen,selectDirection,onChange,onDuplicat
   const choice=(key:'sampler'|'scheduler',label:MessageKey,items:string[])=><Field label={t(label)} need="required" error={error(key)}>
     <NativeSelect value={common[key]} onChange={e=>set(key,e.target.value)}>{items.map(v=><option key={v}>{v}</option>)}</NativeSelect>
   </Field>;
+  const followed=sourceFrames(node,project,state.h3_options.frames);
   const nativeBlock:Block|undefined=state.h3?.phase!=='ready'?{reason:h3StatusMessage(state.h3)}:undefined;
   return <div className="editor-settings">
     {checkDialog}
@@ -176,11 +186,28 @@ function MotionSettings({node,focused,chosen,selectDirection,onChange,onDuplicat
         </NativeSelect></Field>
       </div>
     </section>
+    {!directional&&<MotionSourceSection node={node} project={project} state={state} direction={focused}
+      onChange={motion_source=>onChange(row=>{
+        const next={...row,motion_source};
+        const limit=sourceFrames(next,project,state.h3_options.frames);
+        const common={...row.common};
+        // A skeleton ends wherever the clip ends; pinning the last frame to the start pose would fight it.
+        if(motion_source?.kind==='skeleton'&&row.motion_source?.kind!=='skeleton')common.anchor_end=false;
+        // A new reference starts at the longest length it covers; the user can shorten it when VRAM is tight.
+        if(limit&&(motion_source?.ref!==row.motion_source?.ref||common.frames>limit))common.frames=limit;
+        return {...next,common};
+      })}
+      onOpenRef={onMotionRef} onSettings={onH3Settings}
+      onDirection={d=>onChange(row=>({...row,directions:[d],view_id:''}))}/>}
     <section className="editor-section">
       <h3>{t('h3.advancedParameters')}</h3>
       <div className="motion-grid">
-        {range('frames','h3.frames',state.h3_options.frames)}
-        <Field label={t('action.duration')}><div className="duration-readout mono">{(common.frames/common.fps).toFixed(2)} s</div></Field>
+        {followed?<Field label={t('h3.frames')} need="required" hint={t('motionSource.framesFollow',{frames:followed})}>
+          <NativeSelect value={Math.min(common.frames,followed)} onChange={e=>set('frames',+e.target.value)}>
+            {state.h3_options.frames.filter(n=>n<=followed).map(n=><option key={n}>{n}</option>)}</NativeSelect>
+        </Field>:range('frames','h3.frames',state.h3_options.frames)}
+        <Field label={t('action.duration')}><div className="duration-readout mono">
+          {((followed?Math.min(common.frames,followed):common.frames)/common.fps/(node.motion_source?.kind==='skeleton'&&node.motion_source.clean?2:1)).toFixed(2)} s</div></Field>
         {range('width','h3.width',state.h3_options.canvas)}{range('height','h3.height',state.h3_options.canvas)}
         {numeric('steps','h3.steps',1,100)}{numeric('fps','h3.outputFps',1,60,'any')}
         <Field label={t('h3.seed')} need="optional" hint={t('action.seedHint')} error={error('seed')}>

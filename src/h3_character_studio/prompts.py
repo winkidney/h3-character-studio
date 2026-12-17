@@ -45,6 +45,11 @@ _ROLE_TAG = re.compile(r"\[(?:Shot\s+\d+|keyframe completion \+ reference genera
 _LITERAL_TAG = str.maketrans("[]<>", "［］＜＞")
 
 
+# The clip only lends its movement; the character, view and framing stay with the pictures.
+VIDEO_REFERENCE = ("<Video 1> 只是动作参考：<Subject 1> 按 <Video 1> 中人物的动作路线与节奏完成动作，手持物件随动作移动。"
+                   "不采用 <Video 1> 中人物的外观、服装、镜头距离、视角和背景。\n")
+
+
 def literal_body(text):
     # Parts are prose, not protocol. Keep literal headings and labels legible
     # without letting them create a second H3 field, shot or reference.
@@ -173,7 +178,8 @@ def motion_parts(action, direction, *, layers=(), default_direction_detail=True)
             for key, value in defaults.items()}
 
 
-def motion_prompt(action, direction, background, *, frames, anchor_end, with_identity, notes="", parts=None):
+def motion_prompt(action, direction, background, *, frames, anchor_end, with_identity, notes="", parts=None,
+                  motion_video=False):
     """Write a new take from the actual reference roles, not from archived text."""
     structured = parts is not None
     if parts is None:
@@ -212,7 +218,8 @@ def motion_prompt(action, direction, background, *, frames, anchor_end, with_ide
     return (
         f"subject_definitions:\n<Subject 1> 是 <Picture 1> 中的{character}。画风、比例和朝向以 <Picture 1> 为准。"
         "<Picture 2> 仅用于核对同一角色的身份和服装。\n"
-        f"<Picture 1> 是 [Shot 1] 的{endpoints}参考。"
+        + (VIDEO_REFERENCE if motion_video else "")
+        + f"<Picture 1> 是 [Shot 1] 的{endpoints}参考。"
         + (f"\n{subject}" if subject else "") + "\n\n"
         f"summary:\n[keyframe completion + reference generation] <Subject 1> 在固定镜头中{summary}。\n\n"
         f"retention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - {keep}。\n"

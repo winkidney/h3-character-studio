@@ -1,6 +1,8 @@
 import {useId, useState, type FormEvent, type ReactNode} from 'react';
 import {ArrowRightIcon, BoxesIcon, DownloadIcon, PlayIcon, PlusIcon, RefreshCwIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
+import {Checkbox} from '@/components/ui/checkbox';
+import {Label} from '@/components/ui/label';
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {Input} from '@/components/ui/input';
 import {Field} from './field';
@@ -10,7 +12,8 @@ import {formatBytes, ProgressLine} from './setup-guide';
 import {presetAsset, type LibraryVersion, type Project, type State} from './types';
 
 type Mode = 'template'|'example';
-type Share = {id:string; revision:number; name:string; summary:string; author:string; license:string; example:boolean};
+type Share = {id:string; revision:number; name:string; summary:string; author:string; license:string; example:boolean;
+  include_video:boolean};
 
 const preview=(id:string,revision:number)=>'studio-asset://library/preview?'+new URLSearchParams({id,revision:String(revision)});
 
@@ -115,7 +118,7 @@ export function ShareDialog({project,state,pending,close,save,issue}:{project:Pr
   const {t}=useI18n();
   const [share,setShare]=useState<Share>(()=>({name:project.name,summary:'',author:'',license:'',
     id:project.library_origin?.id??('project-'+project.id.slice(2,14)),revision:(project.library_origin?.revision??0)+1,
-    example:project.renders.length>0}));
+    example:project.renders.length>0,include_video:false}));
   const fields=['name','id','author','license','summary'] as const;
   const submit=async(event:FormEvent)=>{
     event.preventDefault();
@@ -141,6 +144,12 @@ export function ShareDialog({project,state,pending,close,save,issue}:{project:Pr
           <option value="template">{t('library.templateOnly')}</option>
           <option value="example" disabled={!project.renders.length}>{t('library.withExample')}</option>
         </NativeSelect></Field>
+        {project.reference_motions.some(row=>row.clip)&&<div>
+          {/* Source videos are often someone else's footage, so a share leaves them out unless asked. */}
+          <Label className="toggle"><Checkbox checked={share.include_video} disabled={pending}
+            onCheckedChange={value=>setShare({...share,include_video:value===true})}/>{t('library.includeVideo')}</Label>
+          <small className="field-hint">{t('library.includeVideoHint')}</small>
+        </div>}
         {progress&&<ProgressLine progress={progress} onCancel={()=>void window.studio.call('library.cancel')}/>}
         {issue&&<p role="alert" className="notice">{translate(t,issue)}</p>}
         {pending&&!progress&&<p role="status">{translate(t,{key:'library.packing'})}</p>}

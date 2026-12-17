@@ -11,7 +11,8 @@ import zipfile
 from PIL import Image
 
 from .. import core
-from . import canvas, install, motion, pixels, project, runtime
+from ..motion_ref import fit
+from . import canvas, install, motion, pixels, project, reference_motion, runtime
 from . import postprocess
 from .messages import Notice
 
@@ -75,7 +76,8 @@ def asset_name(value):
     if (value != path.as_posix() or len(path.parts) < 3 or path.parts[0] not in ("assets", "runs")
             or any(re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*", p) is None or p.endswith(".")
                    or re.fullmatch(r"con|prn|aux|nul|com[1-9]|lpt[1-9]", p.split(".")[0], re.I) for p in path.parts)
-            or (path.suffix not in (".png", ".webp") and path.name != "animation.json")):
+            or (path.suffix not in (".png", ".webp", *reference_motion.VIDEO_SUFFIXES)
+                and path.name not in ("animation.json", "raw.json"))):
         raise ValueError("Invalid project media path")
     project.assert_id(path.parts[1])
     return value
@@ -128,7 +130,65 @@ def render_files(root, variant):
 
 
 def definition_files(data):
-    return {row["path"]: row["sha256"] for row in data["images"]}
+    files = {row["path"]: row["sha256"] for row in data["images"]}
+    for row in data.get("motions", ()):
+        if row["clip"]:
+            files[row["clip"]["path"]] = row["clip"]["sha256"]
+        for item in (row.get("preview") or {}).values():
+            files[item["path"]] = item["sha256"]
+        if row["motion"]:
+            files[row["motion"]["poses"]["path"]] = row["motion"]["poses"]["sha256"]
+            for item in row["motion"]["previews"].values():
+                files[item["path"]] = item["sha256"]
+    return files
+
+
+MOTION_FIELDS = ("id", "name", "view", "scope", "area", "start", "end", "speed", "subject_box", "probe", "approved")
+MOTION_RECORD = ("id", "poses", "frames", "canvas", "window", "area", "issues", "issue_count", "scopes")
+
+
+def shared_motions(store, snapshot, include_video):
+    """Reference motions travel as their read poses. The source clip, often someone else's video, only on request."""
+    def file(path):
+        return {"path": path, "sha256": media(store.root, path)[1]}
+    rows = []
+    for row in snapshot.get("reference_motions", []):
+        shared = {**pick(row, MOTION_FIELDS), "clip": None, "preview": None, "motion": None}
+        if include_video and row["clip"]:
+            shared["clip"] = pick(row["clip"], ("id", "path", "sha256"))
+            shared["preview"] = {key: file(path) for key, path in (row["preview"] or {}).items()}
+        if row["motion"]:
+            record = store.artifact(row["motion"], "motion")
+            shared["motion"] = {**pick(record, MOTION_RECORD),
+                                "previews": {key: file(path) for key, path in record["previews"].items()}}
+        rows.append(shared)
+    return rows
+
+
+def restore_motions(store, rows):
+    entries = []
+    for row in rows:
+        entry = reference_motion.shared_entry(pick(row, MOTION_FIELDS))
+        clip = row.get("clip")
+        if clip:
+            media(store.root, clip["path"], clip["sha256"])
+            store.put("motion-clip", {**pick(clip, ("path", "sha256")), "label": entry["name"]}, project.assert_id(clip["id"]))
+            entry["clip"] = pick(clip, ("id", "path", "sha256"))
+            entry["preview"] = {key: item["path"] for key, item in (row.get("preview") or {}).items()}
+        if row.get("motion"):
+            record = row["motion"]
+            media(store.root, record["poses"]["path"], record["poses"]["sha256"])
+            poses = install.read_json(store.root / record["poses"]["path"])
+            store.put("motion", {**pick(record, MOTION_RECORD), "reference_motion": entry["id"],
+                                 "scopes": fit.usable_scopes(poses),
+                                 "previews": {key: item["path"] for key, item in record["previews"].items()}},
+                      project.assert_id(record["id"]))
+            entry["motion"] = record["id"]
+        entry["approved"] = entry["approved"] and bool(entry["motion"])
+        entries.append(entry)
+    if len(entries) > reference_motion.MAX_ENTRIES or len({row["id"] for row in entries}) != len(entries):
+        raise ValueError("Invalid shared reference motions")
+    store.set(reference_motion.KEY, entries)
 
 
 def result_files(root, data):
@@ -151,7 +211,7 @@ def result_files(root, data):
     return files
 
 
-def definition(snapshot):
+def definition(snapshot, store=None, *, include_video=False):
     workspace = pick(snapshot, PROJECT_FIELDS)
     active = {node["id"] for node in workspace["action_nodes"]}
     draft = workspace["canvas_draft"]
@@ -162,7 +222,10 @@ def definition(snapshot):
     workspace["pixel_draft"] = {k: v for k, v in workspace["pixel_draft"].items() if k in active}
     if workspace.get("postprocess"):
         workspace["postprocess"] = postprocess.shared(workspace["postprocess"])
-    return {"workspace": workspace, "images": [shared_image(row) for row in snapshot["images"]]}
+    result = {"workspace": workspace, "images": [shared_image(row) for row in snapshot["images"]]}
+    if store is not None and snapshot.get("reference_motions"):
+        result["motions"] = shared_motions(store, snapshot, include_video)
+    return result
 
 
 def sample_result(store, snapshot, recipe_for):
@@ -253,7 +316,7 @@ def export_share(store, folder, info, recipe_for, *, cancelled=lambda: False):
     dest = folder / f"{ident}-r{rev}.h3share.zip"
     if dest.exists():
         raise Notice("library.exists", "That share already exists. Choose a new revision or destination")
-    base = definition(snapshot)
+    base = definition(snapshot, store, include_video=info.get("include_video") is True)
     result = sample_result(store, snapshot, recipe_for) if example else None
     with tempfile.TemporaryDirectory(prefix=".studio-share-", dir=folder) as temp:
         stage = Path(temp)
@@ -359,6 +422,8 @@ def populate(store, definition_path, result_path=None, *, definition_sha=None, c
     if settings.get("postprocess") is not None:
         settings["postprocess"] = postprocess.shared(settings["postprocess"])
     store.save_workspace(settings)
+    # Before the cards: a card's motion source must find its reference to survive validation.
+    restore_motions(store, base.get("motions", []))
     actions = [motion.node(store, row, editing=True) for row in settings["action_nodes"]]
     if len(actions) > 32 or len({row["id"] for row in actions}) != len(actions):
         raise ValueError("Invalid shared action cards")

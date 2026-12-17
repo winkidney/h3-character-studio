@@ -2153,3 +2153,118 @@ test('palette post-processing is off by default, edits rules live, keeps profile
     await rm(root,{recursive:true,force:true,maxRetries:3});
   }
 });
+
+test('a reference video becomes a project card, drives a motion card and needs its optional models',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-reference-motion-'));
+  const profile=path.join(root,'studio'), target=path.join(root,'project'), output=path.join(root,'exports');
+  // Import only copies the clip; its preview waits for the runtime, which this profile does not have.
+  const clip=path.join(root,'sword flourish.mp4');
+  await Promise.all([preset(profile),mkdir(target),mkdir(output),writeFile(clip,randomBytes(4096))]);
+  let app;
+  try {
+    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    const page=await app.firstWindow();
+    await pickFolder(app,target);
+    await page.getByRole('button',{name:/A-Cheng .*8 views/}).click();
+    await expect(card(page,'design')).toBeVisible();
+    // Projects without reference motion keep their usual canvas.
+    await expect(card(page,'motion-refs')).toHaveCount(0);
+    const before=(await state(page)).project.action_nodes.length;
+
+    await picks(app,[clip]);
+    await page.locator('.flow-tools').getByRole('button',{name:'Add motion',exact:true}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'From a reference video…',exact:true}).click();
+    const dialog=page.getByRole('dialog',{name:'sword flourish'});
+    await expect(dialog.getByText('Studio is making a playable preview',{exact:false})).toBeVisible();
+    await expect(dialog.getByRole('tab',{name:'2 · Performer'})).toBeDisabled();
+    // Clip previews play from studio-asset:; the page's CSP must let media load from there (tests have no real preview).
+    const blocked=[];
+    page.on('console',message=>{if(/Content Security Policy/.test(message.text()))blocked.push(message.text());});
+    await page.evaluate(()=>{const video=document.createElement('video');video.src='studio-asset://project/preview?id=x&path=y.webm';});
+    await page.waitForTimeout(500);
+    expect(blocked).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    const refs=card(page,'motion-refs');
+    await expect(refs).toBeVisible();
+    await expect(refs.getByTestId('motion-ref-row')).toContainText('Preparing');
+    await expect(refs.getByTestId('motion-ref-row')).toContainText('used by 1 card(s)');
+    await page.keyboard.press('Control+s');
+    await expect.poll(async()=>(await state(page)).project.action_nodes.length).toBe(before+1);
+    const snapshot=(await state(page)).project;
+    const [entry]=snapshot.reference_motions;
+    expect(entry).toMatchObject({name:'sword flourish',start:0,speed:1,view:'front',scope:'body',area:'track',approved:false});
+    const added=snapshot.action_nodes.at(-1);
+    expect(added).toMatchObject({name:'Motion from video',directions:['S'],
+      motion_source:{kind:'skeleton',ref:entry.id,strength:1,clean:false},common:{action:'custom',anchor_end:false},
+      prompt_layer:{detailed_description:expect.stringContaining('reference motion')}});
+    expect(snapshot.jobs.filter(job=>job.kind==='motion-preview').map(job=>[job.reference_motion,job.state]))
+      .toEqual([[entry.id,'queued']]);
+
+    // The motion card says what blocks it and opens the reference that fixes it.
+    const motion=card(page,added.id);
+    await jump(page,added.id);
+    await expect(motion.getByRole('button',{name:'Generate',exact:true})).toBeDisabled();
+    await expect(motion.getByTestId('generate-blocked')).toContainText('Wait until the video preview is ready.');
+    await motion.getByTestId('generate-blocked').getByRole('button',{name:'Open reference'}).click();
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    const editing=await parameters(page,motion);
+    const source=editing.getByTestId('motion-source');
+    await expect(source.getByRole('radio',{name:'Skeleton control'})).toHaveAttribute('aria-checked','true');
+    await expect(source.getByLabel('Reference motion')).toHaveValue(entry.id);
+    await expect(source.getByRole('checkbox',{name:'Remove smears'})).not.toBeChecked();
+    // Back to a prompt: the card is an ordinary custom motion again.
+    await source.getByRole('radio',{name:'Prompt'}).click();
+    await expect(source.getByLabel('Reference motion')).toHaveCount(0);
+    await closeEditor(editing);
+    await expect(motion.getByTestId('generate-blocked')).not.toContainText('video preview');
+    await expect(refs.getByTestId('motion-ref-row')).not.toContainText('used by');
+    const again=await parameters(page,motion);
+    await again.getByTestId('motion-source').getByRole('radio',{name:'Skeleton control'}).click();
+    await expect(again.getByTestId('motion-source').getByLabel('Reference motion')).toHaveValue(entry.id);
+    await closeEditor(again);
+    await page.screenshot({path:testInfo.outputPath('reference-motion-canvas.png'),animations:'disabled'});
+    await jump(page,'motion-refs');
+    await expect(refs).toBeInViewport();
+    await page.screenshot({path:testInfo.outputPath('reference-motion-card.png'),animations:'disabled'});
+
+    // Optional models stay outside "H3 ready" and come from Settings, from any download source.
+    await page.getByRole('button',{name:'H3 · Needs setup',exact:true}).click();
+    const settings=page.getByRole('dialog',{name:'Settings'});
+    await settings.getByText('Advanced settings',{exact:true}).click();
+    for(const name of ['reference-motion','reference-video']){
+      const group=settings.getByTestId('model-group-'+name);
+      await expect(group).toContainText('file(s) missing');
+      await expect(group.getByRole('button',{name:/^Download \(/})).toBeEnabled();
+    }
+    await expect(settings.getByTestId('model-group-reference-motion').getByRole('listitem')).toHaveCount(3);
+    await settings.getByText('Download sources (optional mirrors)',{exact:true}).click();
+    await settings.getByRole('radio',{name:'ModelScope (China)'}).click();
+    await expect(settings.getByRole('textbox',{name:'Model weights (Hugging Face compatible)'})).toHaveValue('https://modelscope.cn/models');
+    await settings.getByRole('button',{name:'Save sources',exact:true}).click();
+    await expect.poll(async()=>(await state(page)).sources.models).toBe('https://modelscope.cn/models');
+    await settings.getByRole('radio',{name:'Default'}).click();
+    await settings.getByRole('button',{name:'Save sources',exact:true}).click();
+    await expect.poll(async()=>(await state(page)).sources.models).toBeNull();
+    await settings.getByRole('button',{name:'Close settings'}).click();
+
+    // Shares leave the source video out unless asked.
+    await page.getByRole('button',{name:'Share project',exact:true}).click();
+    const share=page.getByRole('dialog',{name:'Share project',exact:true});
+    await expect(share.getByRole('checkbox',{name:'Include source videos'})).not.toBeChecked();
+    await share.getByLabel('Library ID',{exact:true}).fill('reference-motion-share');
+    await share.getByLabel('Credit',{exact:true}).fill('Test studio');
+    await share.getByLabel('Sharing terms',{exact:true}).fill('Test fixture');
+    await pickFolder(app,output);
+    await share.getByRole('button',{name:'Export share package',exact:true}).click();
+    await expect(share).toBeHidden();
+    const bytes=await readFile(path.join(output,'reference-motion-share-r1.h3share.zip'));
+    expect(bytes.includes(await readFile(clip))).toBe(false);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
