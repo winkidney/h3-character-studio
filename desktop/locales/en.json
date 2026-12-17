@@ -473,6 +473,8 @@
   "history.framedInput": "H3 input canvas",
   "history.framedSize": "Figure target {height} px · baseline {ground} px",
   "error.chromaConflict": "The chosen key color overlaps the character. Use Automatic or change the background.",
+  "error.directionReferenceChanged": "The {direction} reference image was edited or removed outside Studio and no longer matches the imported copy. In References, open {direction} and choose “Replace {direction} reference…”, then generate again. Don't edit images inside the project folder.",
+  "error.actionReferenceChanged": "This action's {direction} direction image was edited or removed outside Studio. Choose or upload that direction image again on the action card, then generate again. Don't edit images inside the project folder.",
   "board.actionManage": "Manage motion",
   "board.actionRecipe": "Default finishing recipe",
   "board.assets": "Assets",
