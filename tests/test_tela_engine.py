@@ -121,6 +121,17 @@ class TelaEngineTests(unittest.TestCase):
         self.assertEqual(tela.unsupported(dict(settings, scheduler="karras")), "scheduler")
         self.assertEqual(tela.unsupported(dict(settings, denoise=.6)), "denoise")
 
+    def test_reference_motion_inputs_stay_on_comfyui(self):
+        spec = self.spec()
+        attempt = self.root / "take"
+        attempt.mkdir()
+        frozen = runtime.freeze_inputs(self.root, attempt, spec)
+        for key in ("motion_control", "reference_video"):
+            with self.assertRaises(Notice) as caught:
+                runtime.tela_request(attempt, {**spec, key: {"path": "x", "sha256": "0"}}, frozen, self.pack(),
+                                     dict(engine="tela"), MODELS)
+            self.assertEqual(caught.exception.values, {"setting": key})
+
     def test_first_last_mode_matches_image_to_video_graph(self):
         spec = self.spec()
         attempt = self.root / "take"

@@ -17,7 +17,8 @@ import traceback
 import urllib.error
 
 from .. import core, generation, workflow
-from . import bundle, canvas, tela, edge_worker, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, runtime, samples, shares
+from . import bundle, canvas, tela, edge_worker, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, reference_motion, runtime, samples, shares
+from ..motion_ref import graphs as motion_graphs
 from . import postprocess
 from .aw import chroma, dark_edges
 from .messages import Notice, Progress
@@ -195,6 +196,14 @@ class Studio:
                 receipt = None
             if isinstance(receipt, dict) and receipt.get("submission_attempts"):
                 return True
+        if task["kind"] == "motion-preview":
+            return self.runtime.available()
+        if task["kind"] == "motion-extract":
+            try:
+                return (status["phase"] not in ("checking", "blocked") and self.runtime.available()
+                        and self.models.inspect()["ready"] and self.models.groups()["reference-motion"]["ready"])
+            except (OSError, ValueError, KeyError, TypeError):
+                return False
         source = task["spec"].get("source")
         toonout = task["kind"] == "pixels" and isinstance(source, dict) and source.get("mode") == "toonout"
         if not (h3 or toonout):
@@ -207,6 +216,21 @@ class Studio:
         except (OSError, ValueError, KeyError, TypeError):
             # Files can disappear between or during readiness checks. Leave the task queued.
             return False
+
+    def require_reference_models(self, takes):
+        """Say what is missing before queueing, instead of a take failing later."""
+        needs = {("reference-motion" if spec.get("motion_control") else "reference-video")
+                 for spec in takes if spec.get("motion_control") or spec.get("reference_video")}
+        if not needs:
+            return
+        if self.engine.get()["engine"] == "tela":
+            raise Notice("h3.telaUnsupported", "tela cannot run reference motions; switch the engine to ComfyUI",
+                         {"setting": "reference_motion"})
+        groups = self.models.groups()
+        for group in sorted(needs):
+            if not groups[group]["ready"]:
+                raise Notice("motionRef.modelsMissing", f"Download or choose the {group} models in Settings first",
+                             {"group": group})
 
     def require_h3(self):
         self.runtime.layout()
@@ -318,6 +342,7 @@ class Studio:
             takes.extend(motion.compile_node(p, validated, pixel_options=options, global_layer=workspace["global_prompt"]))
         if len(takes) > 32:
             raise ValueError("Generate at most 32 clips at once")
+        self.require_reference_models(takes)
         self.require_h3()
         p.enqueue([("h3", row, None) for row in takes], workspace=workspace)
         self.wake.set()
@@ -525,7 +550,8 @@ class Studio:
                           "installable": bool(self.pack.manifest_sha256),
                           "local": self.runtime.locations.allows_local, "path": str(location.path) if location else None,
                           "source": location.source if location else None},
-                    models=models, h3=self.current_h3(location, models), setup_progress=self.setup_progress,
+                    models=models, model_groups=self.models.groups(), h3=self.current_h3(location, models),
+                    setup_progress=self.setup_progress,
                     sources=self.sources.get(), export_progress=self.export_progress, matting=self.matting.status(),
                     native_active=native_active, engine=dict(self.engine.get(), tela=self.tela.status(),
                                                              vram_budgets=install.VRAM_BUDGETS, ram_budgets=list(install.RAM_BUDGETS),
@@ -708,8 +734,10 @@ class Studio:
                 self.engine.set(args.get("engine"), args.get("vram_budget"), args.get("spark"), args.get("ram_budget"))
             self.request_h3_preparation()
             return self.current()
+        if method == "models.groups":
+            return self.models.groups()
         if method in ("models.select", "models.download", "pack.install", "runtime.select", "runtime.auto",
-                      "bundle.install", "h3.prepare", "tela.install"):
+                      "bundle.install", "h3.prepare", "tela.install", "models.optionalDownload", "models.optionalChoose"):
             if not self.setup_lock.acquire(blocking=False):
                 raise Notice("error.setupBusy", "A setup operation is already running")
             self.setup_cancel.clear()
@@ -717,16 +745,21 @@ class Studio:
             locked_gpu = False
             try:
                 # Choosing or importing weights in place changes what a running H3 would load.
-                if method in ("models.select", "runtime.select", "runtime.auto") or (
+                if method in ("models.select", "runtime.select", "runtime.auto", "models.optionalChoose") or (
                         method == "bundle.install" and args.get("mode") == "reference"):
                     locked_gpu = self.gpu.acquire(blocking=False)
                     if not locked_gpu or self.h3_configuration_busy(self.runtime.native_active()):
                         raise Notice("h3Setup.configurationBusy",
                                      "Wait for H3 to start or the current task to finish, or return from ComfyUI")
-                if method not in ("models.select", "runtime.select", "runtime.auto"):
+                if method not in ("models.select", "runtime.select", "runtime.auto", "models.optionalChoose"):
                     self.setup_progress = {"key": "progress.prepareDownload"}
                 if method == "models.select":
                     result = self.models.select(args["path"])
+                elif method == "models.optionalChoose":
+                    result = self.models.choose_file(args.get("model"), args.get("path"))
+                elif method == "models.optionalDownload":
+                    result = self.models.obtain_group(args.get("group"), self.update_setup, cancelled=cancelled,
+                                                      endpoint=self.sources.models())
                 elif method in ("runtime.select", "runtime.auto"):
                     result = self.runtime.locations.select(args["path"] if method == "runtime.select" else None)
                 elif method == "models.download":
@@ -781,6 +814,27 @@ class Studio:
                 return result
         elif method == "h3.enqueueNodes":
             return self.queue_nodes(p, args)
+        elif method == "motionRef.import":
+            row = reference_motion.import_clip(p, args["path"])
+            self.start_job(p, "motion-preview", reference_motion.preview_job(row))
+            return dict(self.current(), reference_motion=row["id"])
+        elif method == "motionRef.update":
+            reference_motion.update(p, args.get("id"), args.get("fields"))
+        elif method == "motionRef.extract":
+            spec = reference_motion.extraction_job(p, args.get("id"))
+            if not self.models.groups()["reference-motion"]["ready"]:
+                raise Notice("motionRef.modelsMissing", "Download or choose the reference motion models in Settings first",
+                             {"group": "reference-motion"})
+            if not self.runtime.available():
+                raise Notice("h3Setup.notReady", "Prepare H3 before reading poses")
+            self.start_job(p, "motion-extract", spec)
+        elif method == "motionRef.approve":
+            reference_motion.approve(p, args.get("id"), args.get("approved"))
+        elif method == "motionRef.remove":
+            reference_motion.remove(p, args.get("id"), p.get("action_nodes"))
+        elif method == "motionRef.retryPreview":
+            row = reference_motion.entry(p, args.get("id"))
+            self.start_job(p, "motion-preview", reference_motion.preview_job(row))
         elif method == "h3.previewPrompt":
             return motion.preview_node(p, args["action"], args["direction"],
                                        motion.prompt_layer(args.get("global_prompt", p.get("global_prompt"))))
@@ -1192,6 +1246,22 @@ class Studio:
                                         closing=self.stop.is_set, send_gate=send_gate)
             p.complete_h3(id, source, spec.get("auto_pixels"), pixel_options=spec.get("pixel_options"))
             return None
+        if kind == "motion-preview":
+            return self.motion_preview(p, attempt, spec, cancelled, progress)
+        if kind == "motion-extract":
+            with self.gpu:
+                service = self.runtime.ensure(cancelled=cancelled)
+                clip = self.verified_clip(p, spec["clip"])
+                name = f"{id}-clip{clip.suffix}"
+                shutil.copyfile(clip, Path(service["base"]) / "input" / name)
+                progress(Progress("progress.motionExtract", "Reading poses from the reference clip", {}))
+                graph = motion_graphs.extraction(name, id, start=spec["start"], end=spec["end"], speed=spec["speed"],
+                                                 subject_box=spec["subject_box"],
+                                                 area="track" if spec["area"] == "track" else "fixed",
+                                                 letterbox=spec["area"] == "full")
+                out = runtime.run_motion_graph(service, id, graph, cancelled=cancelled)
+            record = reference_motion.finish_extraction(p, spec["reference_motion"], spec, out)
+            return {"motion": record["id"]}
         if kind == "pixels":
             source = spec["source"]
             options = pixels.freeze_options(source, spec["options"])
@@ -1208,6 +1278,45 @@ class Studio:
                                     cancelled=cancelled, progress=progress)
             return {"render": p.put("render", render, id)["id"]}
         raise ValueError("Unsupported task type")
+
+    @staticmethod
+    def verified_clip(p, clip):
+        path = core.contained(p.root, clip["path"])
+        if core.digest(path) != clip["sha256"]:
+            raise ValueError("The reference clip has changed")
+        return path
+
+    def motion_preview(self, p, attempt, spec, cancelled, progress):
+        """Probe the clip and make a playable preview in the runtime's Python (it has PyAV)."""
+        clip = self.verified_clip(p, spec["clip"])
+        out = attempt / "preview"
+        command = [str(self.runtime.layout().python), "-m", "h3_character_studio.motion_ref.preview", str(clip), str(out)]
+        error = None
+        with (attempt / "preview.log").open("ab") as log:
+            proc = subprocess.Popen(command, cwd=attempt, env=runtime.env_for(self.home, self.runtime.source),
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, creationflags=runtime.FLAGS)
+            try:
+                for line in proc.stdout:
+                    if cancelled():
+                        raise InterruptedError("Clip preview cancelled")
+                    try:
+                        event = json.loads(line)
+                    except ValueError:
+                        continue
+                    if event.get("stage") == "encode":
+                        progress(Progress("progress.motionPreview", f"Preparing the clip preview {event['percent']}%",
+                                          {"percent": event["percent"]}))
+                    elif event.get("stage") == "error":
+                        error = event.get("message")
+                proc.wait(timeout=60)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+        if proc.returncode or not (out / "probe.json").is_file():
+            raise Notice("motionRef.unreadable", "Studio could not read this video: " + (error or "see preview.log"))
+        reference_motion.finish_preview(p, spec["reference_motion"], out)
+        return {"reference_motion": spec["reference_motion"]}
 
     def schedule(self):
         while not self.stop.is_set():

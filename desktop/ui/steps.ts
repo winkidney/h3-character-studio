@@ -4,6 +4,7 @@
 import type {Message, Problem} from './i18n';
 import {actionIssue, pixelIssues, selectedDirections, taskActive} from './canvas-model';
 import {telaIssue} from './engine-settings';
+import {motionSourceIssue} from './reference-motion';
 import {h3StatusMessage} from './settings';
 import {isDirectionalMotion, type ActionNode, type Direction, type ExportOptions, type ExportSize, type Job, type PixelSettings, type Project, type PromptLayer, type Render,
   type Source, type State} from './types';
@@ -40,7 +41,8 @@ export function motionLaunch(action:ActionNode, project:Project, direction?:Dire
 /** Why a motion card cannot generate the given directions now; undefined when it can. */
 export function motionBlocker(action:ActionNode, project:Project, state:State, global:PromptLayer,
   chosen=selectedDirections(action,project)):Problem|undefined {
-  return actionIssue(action,project,state.h3_options,global,chosen)??telaIssue(action.common,state.engine)
+  return actionIssue(action,project,state.h3_options,global,chosen)??motionSourceIssue(action,project,state)
+    ??telaIssue(action.common,state.engine)
     ??(state.native_active?{key:'queue.nativeNotice'}:undefined)
     ??(state.h3?.phase!=='ready'?(state.h3&&'issue' in state.h3?state.h3.issue:h3StatusMessage(state.h3)):undefined);
 }

@@ -2,8 +2,12 @@ import {useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
-import {translate, useI18n} from './i18n';
-import type {Invoke, State} from './types';
+import {translate, useI18n, type MessageKey} from './i18n';
+import {formatBytes} from './setup-guide';
+import type {Invoke, ModelGroupName, State} from './types';
+
+const MODELSCOPE='https://modelscope.cn/models';
+const optionalGroups:ModelGroupName[]=['reference-motion','reference-video'];
 
 export function AdvancedResources({state,run,background,busy}:{state:State;run:Invoke;background:Invoke;busy:boolean}) {
   const {t}=useI18n();
@@ -49,7 +53,32 @@ export function AdvancedResources({state,run,background,busy}:{state:State;run:I
       </details>
       {models.issue?.key==='h3Setup.modelUnreadable'&&<p className="notice">{translate(t,models.issue)}</p>}
     </div>
+    {optionalGroups.map(name=><OptionalModels key={name} name={name} state={state} run={run} background={background} busy={configBusy}/>)}
     <Sources state={state} background={background} busy={busy}/>
+  </div>;
+}
+
+/** Weights only reference motion needs: never part of "H3 ready", downloaded or chosen in place on request. */
+function OptionalModels({name,state,run,background,busy}:{name:ModelGroupName;state:State;run:Invoke;background:Invoke;busy:boolean}) {
+  const {t}=useI18n();
+  const group=state.model_groups[name];
+  const missing=group.files.filter(row=>row.status!=='found'&&!row.optional);
+  const bytes=missing.reduce((sum,row)=>sum+row.size,0);
+  return <div className="setup-group" data-testid={`model-group-${name}`}>
+    <h4 id={`setup-${name}`} tabIndex={-1}>{t(`modelGroup.${name}` as MessageKey)}</h4>
+    <p>{t(`modelGroup.${name}Help` as MessageKey)}</p>
+    <p>{group.ready?t('modelGroup.ready'):t('modelGroup.missing',{count:missing.length,size:formatBytes(bytes)})}</p>
+    <ul className="setup-file-list optional-files">{group.files.map(row=><li key={row.id}>
+      <span title={row.path}>{row.id}{row.optional?` · ${t('field.optional')}`:''}</span>
+      <b>{t(`model.${row.status}`)}{row.chosen?` · ${t('modelGroup.chosen')}`:''}</b>
+      <Button size="xs" variant="ghost" disabled={busy} onClick={async()=>{
+        const [path]=await window.studio.choose('weights');if(path)await run('models.optionalChoose',{model:row.id,path});
+      }}>{t('modelGroup.chooseFile')}</Button>
+      {row.chosen&&<Button size="xs" variant="ghost" disabled={busy}
+        onClick={()=>void run('models.optionalChoose',{model:row.id,path:null})}>{t('modelGroup.useFolder')}</Button>}
+    </li>)}</ul>
+    {!group.ready&&<Button size="sm" variant="outline" disabled={busy}
+      onClick={()=>void background('models.optionalDownload',{group:name})}>{t('modelGroup.download',{size:formatBytes(bytes)})}</Button>}
   </div>;
 }
 
@@ -66,9 +95,17 @@ function Sources({state,background,busy}:{state:State;background:Invoke;busy:boo
     } finally {setSaving(false);}
   };
   const disabled=busy||saving;
+  const preset=!models.trim()?'default':models.trim().replace(/\/+$/,'')===MODELSCOPE?'modelscope':'custom';
   return <details className="download-sources setup-group">
     <summary>{t('setup.sources')}</summary>
     <p>{t('setup.sourcesHelp')}</p>
+    <div className="inline wrap" role="radiogroup" aria-label={t('setup.modelSource')}>
+      {(['default','modelscope','custom'] as const).map(value=><Button key={value} size="sm" variant="outline" role="radio"
+        aria-checked={preset===value} aria-pressed={preset===value} disabled={disabled}
+        onClick={()=>setModels(value==='default'?'':value==='modelscope'?MODELSCOPE:preset==='custom'?models:'https://')}>
+        {t(`setup.sourcePreset.${value}` as MessageKey)}</Button>)}
+    </div>
+    {preset==='modelscope'&&<small className="field-hint">{t('setup.modelscopeHint')}</small>}
     <Label>{t('setup.modelSource')}<Input value={models} placeholder={state.sources.default_models}
       onChange={event=>setModels(event.target.value)} disabled={disabled}/></Label>
     {state.pack.installable&&<Label>{t('setup.runtimeSource')}<Input value={runtime} placeholder={state.sources.default_runtime}

@@ -1,6 +1,7 @@
 const { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, shell } = require('electron');
 const { spawn } = require('node:child_process');
-const { createWriteStream, existsSync, mkdirSync } = require('node:fs');
+const { createReadStream, createWriteStream, existsSync, mkdirSync, statSync } = require('node:fs');
+const { Readable } = require('node:stream');
 const path = require('node:path');
 const readline = require('node:readline');
 const { pathToFileURL } = require('node:url');
@@ -18,14 +19,31 @@ const ops = new Set([
   'bundle.inspect', 'bundle.install', 'h3.prepare', 'engine.select', 'tela.install', 'setup.cancel', 'setup.sources', 'source.matte_export', 'source.matte_import',
   'matting.update',
   'library.refresh', 'library.open', 'library.export', 'library.cancel',
+  'motionRef.import', 'motionRef.update', 'motionRef.extract', 'motionRef.approve', 'motionRef.remove', 'motionRef.retryPreview',
+  'models.groups', 'models.optionalDownload', 'models.optionalChoose',
   ...postprocess.ops,
 ]);
 
-protocol.registerSchemesAsPrivileged([{scheme: 'studio-asset', privileges: {standard: true, secure: true}},
+// `stream` lets <video> seek in clip previews; see videoResponse.
+protocol.registerSchemesAsPrivileged([{scheme: 'studio-asset', privileges: {standard: true, secure: true, stream: true}},
   // The matting workshop needs fetch, module workers and WASM from its own origin.
   {scheme: 'h3tool', privileges: {standard: true, secure: true, supportFetchAPI: true, stream: true}}]);
 app.setName('H3 Character Studio');
 let win, worker, prefs, exitFlow, matting;
+
+// net.fetch of a file: URL ignores Range, and a video element cannot seek without it.
+function videoResponse(file, request) {
+  const size = statSync(file).size;
+  const headers = {'Content-Type': 'video/webm', 'Accept-Ranges': 'bytes'};
+  const match = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') ?? '');
+  if (!match || (match[1] === '' && match[2] === ''))
+    return new Response(Readable.toWeb(createReadStream(file)), {status: 200, headers: {...headers, 'Content-Length': String(size)}});
+  const start = match[1] === '' ? Math.max(0, size - Number(match[2])) : Number(match[1]);
+  const end = match[1] === '' || match[2] === '' ? size - 1 : Math.min(Number(match[2]), size - 1);
+  if (start > end || start >= size) return new Response(null, {status: 416, headers: {'Content-Range': `bytes */${size}`}});
+  return new Response(Readable.toWeb(createReadStream(file, {start, end})), {status: 206,
+    headers: {...headers, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': String(end - start + 1)}});
+}
 // Only paths this session's exports returned can be shown in the file manager.
 const revealable = new Set();
 let readyToQuit = false;
@@ -257,6 +275,7 @@ function startApp() {
         url.host === 'intake' ? await call('intake.asset', {id, kind:url.searchParams.get('kind')}) :
         url.host === 'library' ? await call('library.preview', {id, revision:Number(url.searchParams.get('revision'))}) :
         await call('preset.asset', {id, role:url.searchParams.get('role')}));
+      if (file.endsWith('.webm')) return videoResponse(file, request);
       return await net.fetch(pathToFileURL(file).href);
     } catch {
       return new Response(null, {status: 404});
@@ -357,6 +376,8 @@ function startApp() {
       runtime: {properties: ['openFile'], filters: [{name: prefs.text('picker.runtime'), extensions: ['json']}]},
       bundle: {properties: ['openFile'], filters: [{name: prefs.text('picker.bundle'), extensions: ['json']}]},
       matte: {properties: ['openFile'], filters: [{name: prefs.text('picker.matte'), extensions: ['zip']}]},
+      video: {properties: ['openFile'], filters: [{name: prefs.text('picker.video'), extensions: ['mp4', 'mov', 'webm', 'mkv', 'm4v']}]},
+      weights: {properties: ['openFile'], filters: [{name: prefs.text('picker.weights'), extensions: ['safetensors']}]},
     }[kind];
     if (!options || !Object.hasOwn(options, 'properties')) throw new Error('Unknown picker');
     const picked = await dialog.showOpenDialog(win, options);

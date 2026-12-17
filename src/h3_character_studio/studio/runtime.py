@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import subprocess
 import time
@@ -15,6 +16,7 @@ from urllib.parse import quote
 import yaml
 
 from .. import core, generation, prompts, setup, workflow
+from ..motion_ref import graphs as motion_graphs
 from . import install
 from .install import read_json
 from .messages import Notice, Progress
@@ -178,6 +180,9 @@ class Runtime:
         layout = self.layout()
         layout_record = layout.record()
         refs = {} if cpu else self.models.paths()
+        # Optional weights only extend what ComfyUI can load; the base H3 set stays required.
+        optional = {} if cpu else self.models.optional_paths()
+        refs = {**refs, **{key: {k: v for k, v in row.items() if k != "subdir"} for key, row in optional.items()}}
         state = self.state()
         if state and self.owns(state) and self.reconcile_mode(state):
             if (state["instance"] != self.instance or state["refs"] != refs or state["cpu"] != cpu
@@ -204,6 +209,7 @@ class Runtime:
             encoding="utf-8")
         model_paths = {m["id"]: {m["subdir"]: str(Path(refs[m["id"]]["path"]).parent)}
                        for m in setup.models() if m["id"] in refs and m["subdir"] != "toonout"}
+        model_paths.update({key: {row["subdir"]: str(Path(row["path"]).parent)} for key, row in optional.items()})
         (base / "models.yaml").write_text(yaml.safe_dump(model_paths, allow_unicode=True), encoding="utf-8")
         port = available_port()
         arguments = [str(layout.python), str(layout.comfy / "main.py"), "--listen", "127.0.0.1", "--port", str(port),
@@ -525,13 +531,40 @@ def freeze_inputs(root, attempt, spec):
         local.parent.mkdir(exist_ok=True)
         core.replace_bytes(local, path.read_bytes())
         poses[frame] = local
+    control = spec.get("motion_control")
+    if control:
+        path = core.contained(root, control["poses"]["path"])
+        if core.digest(path) != control["poses"]["sha256"]:
+            raise ValueError("The frozen reference motion has changed")
+        core.replace_bytes(attempt / "motion-poses.json", path.read_bytes())
+    clip = spec.get("reference_video")
+    if clip:
+        path = core.contained(root, clip["path"])
+        if core.digest(path) != clip["sha256"]:
+            raise ValueError("The frozen reference video has changed")
+        core.replace_bytes(attempt / ("reference-video" + path.suffix.lower()), path.read_bytes())
     return dict(background=background, prompt=prompt, reference=reference, layout=layout, upload=upload, poses=poses)
+
+
+def motion_summary(spec):
+    """What drove the motion, for labels and metadata; None for prompt-only takes."""
+    if control := spec.get("motion_control"):
+        return dict(kind="skeleton", reference_motion=control["reference_motion"], strength=control["strength"],
+                    clean=control["slow"] == 2)
+    if clip := spec.get("reference_video"):
+        return dict(kind="video", reference_motion=clip["reference_motion"])
+    return None
 
 
 def ingest_raw(root, attempt, spec, raw_dir, state, *, workflow_file, extra=None):
     manifest = read_json(raw_dir / "raw.json")
     if not manifest.get("generation_complete") or len(manifest["frames"]) != spec["settings"]["frames"]:
         raise ValueError("H3 lossless output has the wrong frame count")
+    rows = manifest["frames"]
+    if (spec.get("motion_control") or {}).get("slow") == 2:
+        # Rendered at half speed against a 2x skeleton; every second frame is the real-speed motion.
+        rows = rows[::2]
+    summary = motion_summary(spec)
     target = attempt / "raw-source"
     if (target / "source.json").is_file():
         from .pixels import verified
@@ -541,15 +574,16 @@ def ingest_raw(root, attempt, spec, raw_dir, state, *, workflow_file, extra=None
     if target.exists():
         # An interrupted local copy is not an upstream generation retry.
         target.rename(attempt / ("interrupted-copy-" + uuid.uuid4().hex[:8]))
-    return ingest(root, target, [core.contained(raw_dir, row["path"]) for row in manifest["frames"]],
+    return ingest(root, target, [core.contained(raw_dir, row["path"]) for row in rows],
                   label=spec["label"], direction=spec["direction"], mode="toonout", fps=str(manifest["fps"]),
-                  expected=[row["sha256"] for row in manifest["frames"]], provenance=dict(provider="minimax-h3",
+                  expected=[row["sha256"] for row in rows], provenance=dict(provider="minimax-h3",
                   master=spec["master"], generation_reference_sha256=state["master_sha256"],
                   background=state["background"], prompt_id=state.get("prompt_id"), action=spec["action"],
                   **{key: spec[key] for key in ("action_id", "name", "loop") if key in spec},
                   workflow=relative(root, workflow_file), api_graph_sha256=state["graph_sha256"],
                   **({"identity_reference_sha256": state["identity_reference_sha256"]}
-                     if "identity_reference_sha256" in state else {}), **(extra or {})))
+                     if "identity_reference_sha256" in state else {}),
+                  **({"motion_source": summary} if summary else {}), **(extra or {})))
 
 
 def tela_request(attempt, spec, frozen, pack, choice, models):
@@ -557,7 +591,9 @@ def tela_request(attempt, spec, frozen, pack, choice, models):
     from . import tela
     from ..comfy_nodes import prepare_reference
     settings = spec["settings"]
-    blocked = tela.unsupported(settings)
+    # The skeleton and reference-video inputs exist only in the ComfyUI graph.
+    blocked = tela.unsupported(settings) or next(
+        (key for key in ("motion_control", "reference_video") if spec.get(key)), None)
     if blocked:
         raise Notice("h3.telaUnsupported", f"tela cannot run this H3 setting ({blocked}); switch the engine to ComfyUI",
                      {"setting": blocked})
@@ -696,6 +732,72 @@ class _LineReader:
             return bool(self.lines) or self.thread.is_alive()
 
 
+def run_motion_graph(service, run_id, graph, *, cancelled, limit=30 * 60):
+    """Run a pose-reading graph in the Studio-owned ComfyUI and return its output folder."""
+    out = Path(service["base"]) / "output/h3-motion" / run_id
+    response = generation.request(service["url"], "/prompt", dict(prompt=graph, client_id=uuid.uuid4().hex),
+                                  headers={"X-H3-Studio-Key": service["key"]})
+    if response.get("node_errors") or "prompt_id" not in response:
+        raise ValueError("ComfyUI rejected the pose reading: " + json.dumps(response)[:600])
+    pid, deadline = response["prompt_id"], time.monotonic() + limit
+    while not (out / "done.json").is_file():
+        if cancelled():
+            generation.request(service["url"], "/interrupt", {}, headers={"X-H3-Studio-Key": service["key"]},
+                               allow_empty=True)
+            raise InterruptedError("Reading poses cancelled")
+        if time.monotonic() > deadline:
+            raise TimeoutError("Reading poses exceeded its time limit")
+        status = generation.request(service["url"], f"/history/{pid}").get(pid, {}).get("status", {})
+        if status.get("status_str") == "error":
+            messages = [m[1].get("exception_message", "") for m in status.get("messages", [])
+                        if isinstance(m, list) and len(m) > 1 and isinstance(m[1], dict)]
+            raise ValueError("Reading poses failed in ComfyUI: " + (" ".join(messages) or "see the runtime log")[:600])
+        time.sleep(1.5)
+    # The pose models would otherwise stay in VRAM next to H3; on 12 GB a long skeleton take then runs out of memory.
+    generation.request(service["url"], "/free", {"unload_models": True, "free_memory": True},
+                       headers={"X-H3-Studio-Key": service["key"]}, allow_empty=True)
+    return out
+
+
+def build_control(service, attempt, spec, frozen, run_id, cancelled):
+    """Read the character's own skeleton from the exact first frame H3 gets, and fit the clip onto it."""
+    from ..comfy_nodes import prepare_reference
+    from ..motion_ref import fit
+    settings, control = spec["settings"], spec["motion_control"]
+    with read_png(frozen["upload"]) as image:
+        canvas = prepare_reference(image, frozen["background"], settings["width"], settings["height"],
+                                   allow_upscale=settings.get("allow_upscale", True))
+    still = f"{run_id}-still"
+    canvas.save(Path(service["base"]) / "input" / f"{still}.png")
+    out = run_motion_graph(service, still, motion_graphs.still(f"{still}.png", still, [0, 0, canvas.width, canvas.height]),
+                           cancelled=cancelled)
+    reference = read_json(out / "raw.json")[0]
+    core.write_json(attempt / "character-pose.json", reference)
+    try:
+        poses = fit.fit(read_json(attempt / "motion-poses.json"), reference, control["fit"], face=control["face"])
+    except ValueError as error:
+        raise Notice("motionRef.fitFailed", str(error)) from error
+    core.write_json(attempt / "motion-control.json", {"poses": fit.timed(poses, settings["frames"], control["slow"]),
+                                                      "face": control["face"]})
+    name = f"{run_id}-motion-control.json"
+    shutil.copyfile(attempt / "motion-control.json", Path(service["base"]) / "input" / name)
+    return name
+
+
+def reference_video_graph(runtime, attempt, service, run_id, graph, clip):
+    files = runtime.models.optional_paths()
+    if "singularity_h3_ref2va_v1_3_int8" not in files:
+        raise Notice("motionRef.videoModelMissing", "Choose the reference video model in Settings first")
+    lora = files.get("minimax_h3_ref2v_turbo_4step_v0_1") if clip.get("turbo", True) else None
+    local = next(attempt.glob("reference-video.*"))
+    name = f"{run_id}-reference{local.suffix}"
+    shutil.copyfile(local, Path(service["base"]) / "input" / name)
+    return motion_graphs.attach_reference_video(
+        graph, name, start=clip["start"], end=clip["end"], speed=clip["speed"],
+        unet=Path(files["singularity_h3_ref2va_v1_3_int8"]["path"]).name,
+        lora=Path(lora["path"]).name if lora else None)
+
+
 def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: False, send_gate=None):
     job = attempt / "job.json"
     state = read_json(job) if job.exists() else None
@@ -724,6 +826,15 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: Fal
                  for frame, local in frozen["poses"].items()}
         graph = workflow.graph(image, run_id, spec["settings"], prompt, int(spec["seed"]),
                                poses=poses, background=background, identity_reference=identity_image)
+        control = spec.get("motion_control")
+        if control:
+            progress(Progress("progress.motionFit", "Fitting the reference motion to the character", {}))
+            name = build_control(service, attempt, spec, frozen, run_id, cancelled)
+            motion_graphs.attach_control(graph, name, core.digest(attempt / "motion-control.json"), spec["settings"],
+                                         control["strength"])
+        clip = spec.get("reference_video")
+        if clip:
+            graph = reference_video_graph(runtime, attempt, service, run_id, graph, clip)
         info = generation.request(service["url"], "/object_info")
         missing = sorted({node["class_type"] for node in graph.values()} - set(info))
         if missing:
@@ -737,6 +848,10 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: Fal
                      graph_sha256=core.digest(attempt / "workflow.api.json"))
         if identity:
             state["identity_reference_sha256"] = identity["sha256"]
+        if control:
+            state["motion_control_sha256"] = core.digest(attempt / "motion-control.json")
+        if clip:
+            state["reference_video_sha256"] = clip["sha256"]
         if layout:
             state["direction_input_sha256"] = core.digest(upload)
             state["reference_layout"] = layout
@@ -751,6 +866,8 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: Fal
         if state["status"] == "rejected":
             raise ValueError("ComfyUI rejected H3. See the saved workflow and job response.")
         if state["status"] == "failed":
+            if "OutOfMemoryError" in json.dumps(state.get("error", [])):
+                raise Notice("h3.outOfMemory", "The GPU ran out of memory; use fewer frames, a smaller canvas or fewer steps")
             raise ValueError("H3 failed in ComfyUI. See the saved provider history and runtime log.")
         if time.monotonic() > deadline:
             raise PendingSubmission("Original H3 task exceeded the wait limit. Check its native history before retrying.")

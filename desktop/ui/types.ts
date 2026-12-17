@@ -24,7 +24,8 @@ type NumberControl = {default:number; min:number; max:number; integer?:boolean};
 export type Render = {id: string; label: string; direction: Direction; source: string; variants: Variant[]; visual_approval: string;
   version: Version; options: {loop?: boolean}; frame_count: number; finishing?: {mode:FinishingMode; repaired_pixels?:number}};
 export type JobState = 'queued'|'running'|'reconcile'|'cancelling'|'unknown'|'done'|'failed'|'cancelled'|'interrupted';
-export type Job = {id: string; label: string; state: JobState; kind: 'image' | 'h3' | 'pixels'; detail: string; created:number;
+export type Job = {id: string; label: string; state: JobState; kind: 'image' | 'h3' | 'pixels' | 'motion-preview' | 'motion-extract';
+  detail: string; created:number; reference_motion?: string;
   action?: Motion; direction?: Direction; action_id?: string; name?: string; version?:Version; source?: string;
   progress?: Message; max_edge_fit_error?: number; edge_finish?:boolean; issue?: Message};
 export type PixelEdgeFailure = {frame:number; x:number; y:number; fit_error:number; limit:number};
@@ -42,9 +43,28 @@ export type CompiledPrompt = {parts:Partial<Record<PromptField,{text:string;sour
   prompt?:string;background?:string;seed?:string;with_identity?:boolean;issue?:Issue};
 export type MotionCommon = Omit<MotionDraft, 'direction'|'view_id'|'prompt'|'prompt_mode'>;
 export type DirectionOverride = Partial<Pick<MotionDraft, 'seed'|'view_id'>>&{prompt_layer?:PromptLayer;legacy_prompt?:string;legacy_full_body?:boolean};
+/** Absent: the motion comes from the prompt alone. `clean` renders the skeleton at half speed to avoid smear frames. */
+export type MotionSource = {kind:'skeleton'; ref:string; strength:number; clean:boolean} | {kind:'video'; ref:string};
 export type ActionNode = {id:string; name:string; directions:Direction[]; common:MotionCommon; loop:boolean; use_identity:boolean;
   overrides:Partial<Record<Direction,DirectionOverride>>;
-  view_id:string;prompt_layer:PromptLayer;legacy_prompt?:string;legacy_full_body?:boolean};
+  view_id:string;prompt_layer:PromptLayer;legacy_prompt?:string;legacy_full_body?:boolean;motion_source?:MotionSource};
+export type ClipView = 'front'|'back'|'left'|'right'|'other';
+export type MotionScope = 'body'|'upper'|'arm-right'|'arm-left';
+/** A clip imported into the project, the interval used and (once read) its poses. `clip` is null in a shared copy
+ * whose author left the source video out. */
+export type ReferenceMotion = {id:string; name:string; clip:{id:string;path:string;sha256:string}|null;
+  probe:{width:number;height:number;fps:number;duration:number;codec:string}|null;
+  preview:{preview:string;poster:string;poster_small:string}|null; start:number; end:number|null; speed:number;
+  view:ClipView; scope:MotionScope; area:'track'|'full'; subject_box:[number,number,number,number]|null;
+  motion:string|null; approved:boolean};
+export type MotionRecord = {id:string; reference_motion:string; frames:number; canvas:[number,number];
+  window:{start:number;end:number;speed:number}; previews:{overlay?:string;skeleton?:string};
+  issues:{frame:number;outside:number;jumps:number}[]; issue_count:number;
+  /** The body parts the clip can drive (feet or neck out of view rule some out); absent on older extractions. */
+  scopes?:MotionScope[]};
+export type ModelGroupName = 'reference-motion'|'reference-video';
+export type ModelGroup = {ready:boolean; files:{id:string; path:string; status:'found'|'missing'|'mismatch'|'unreadable';
+  size:number; subdir:string; optional:boolean; chosen:boolean}[]};
 export type PixelSettings = {
   start?:string; stop?:string; crop?:string; pivot?:string; durations?:string; regions?:string;
   loop?:boolean; finish?:boolean; edge?:string; repair?:Partial<Record<DarkEdgeParameter,string>>; sizes?:ExportSize[];
@@ -83,6 +103,7 @@ export type Project = {id: string; root: string; name: string; sample?: string|n
   masters: Partial<Record<Direction,string>>; references: string[]; images: Image[]; sources: Source[]; renders: Render[];
   canvas_positions: Partial<Record<string,{x:number;y:number}>>; saved_templates: Template[]; jobs: Job[];
   job_counts:Partial<Record<JobState,number>>; postprocess?: PostSettings|null;
+  reference_motions: ReferenceMotion[]; motions: MotionRecord[];
   /** Why the last canvas frame was shown without post-processing. */
   postprocess_issue?: string|null};
 export type H3Readiness = {phase:'checking'|'starting'|'ready'} |
@@ -96,6 +117,7 @@ export type State = {project: Project | null; recent: string[]; presets: Preset[
   models: {root:string; selected_root:string; ready:boolean; selectable:boolean; issue:Issue|null;
     missing_bytes:number; free_bytes:number|null;
     files: {id:string; status:'found'|'missing'|'unreadable'; path:string; size:number}[]};
+  model_groups: Record<ModelGroupName, ModelGroup>;
   sources: {models:string|null; runtime:string|null; default_models:string; default_runtime:string};
   export_progress?: SetupProgress|null;
   matting?: MattingStatus;
@@ -119,7 +141,7 @@ declare global {
   interface Window {
     studio: {
       call: <T=State>(method: string, params?: Record<string,unknown>) => Promise<Reply<T>>;
-      choose: (kind: 'folder'|'png'|'frames'|'graph'|'runtime'|'bundle'|'matte') => Promise<string[]>;
+      choose: (kind: 'folder'|'png'|'frames'|'graph'|'runtime'|'bundle'|'matte'|'video'|'weights') => Promise<string[]>;
       reveal: (path: string) => Promise<boolean>;
       openOfflineDownloads: () => Promise<boolean>;
       matting: (project: string, source: string, label: string) =>

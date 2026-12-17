@@ -82,4 +82,10 @@ class H3CharacterRawFrames:
 
 
 NODE_CLASS_MAPPINGS = {"H3CharacterReference": H3CharacterReference, "H3CharacterRawFrames": H3CharacterRawFrames}
+try:
+    from .motion_ref.nodes import NODE_CLASS_MAPPINGS as MOTION_NODES
+except ImportError as error:  # pragma: no cover - reported by the runtime's node check
+    print("H3 Character Studio: reference motion nodes unavailable:", error)
+else:
+    NODE_CLASS_MAPPINGS.update(MOTION_NODES)
 NODE_DISPLAY_NAME_MAPPINGS = {k: k for k in NODE_CLASS_MAPPINGS}

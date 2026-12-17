@@ -75,7 +75,7 @@ class Project:
                 ("branches", "[]"), ("masters_by_design", "{}"), ("identity", json.dumps(self.get("selected"))),
                 ("preset", "null"), ("library_origin", "null"), ("action_nodes", "null"), ("pixel_draft", "{}"),
                 ("canvas_draft", "{}"), ("canvas_positions", "{}"), ("global_prompt", "{}"),
-                ("action_migration_archive", "{}"), ("postprocess", "null"),
+                ("action_migration_archive", "{}"), ("postprocess", "null"), ("reference_motions", "[]"),
             ))
             db.execute("CREATE INDEX IF NOT EXISTS job_newest ON job(created DESC,id DESC)")
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='version'").fetchone():
@@ -345,7 +345,7 @@ class Project:
                 row["issue"] = issue
         row["version"] = version
         row["label"] = spec.get("label", row["kind"])
-        for key in ("action", "direction", "action_id", "name"):
+        for key in ("action", "direction", "action_id", "name", "reference_motion"):
             if key in spec:
                 row[key] = spec[key]
         if row["kind"] == "pixels" and "source" in spec:
@@ -393,14 +393,15 @@ class Project:
             counts = {row["state"]: row["total"] for row in self.db.execute("SELECT state,COUNT(*) AS total FROM job GROUP BY state")}
             sources = [dict(item, version=versions.get(item["id"])) for item in self.items("source")]
             renders = [dict(item, version=versions.get(item["id"])) for item in self.items("render")]
-        return {**profile, "root": str(self.root), "images": self.items("image"), "sources": sources,
+        return {**profile, "root": str(self.root), "images": self.items("image"), "motions": self.items("motion"),
+                "sources": sources,
                 "renders": renders, "jobs": jobs, "job_counts": counts}
 
     def asset_path(self, name):
         if not isinstance(name, str) or len(name) > 500 or "\\" in name or ":" in name:
             raise ValueError("Invalid artifact URL")
         path = core.contained(self.root, name)
-        if (not path.is_relative_to(self.root / "assets") and not path.is_relative_to(self.root / "runs")) or path.suffix not in (".png", ".webp"):
+        if (not path.is_relative_to(self.root / "assets") and not path.is_relative_to(self.root / "runs")) or path.suffix not in (".png", ".webp", ".webm"):
             raise ValueError("Only project-owned preview images can be opened")
         return str(path)
 

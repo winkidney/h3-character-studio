@@ -3,7 +3,8 @@ import math
 import re
 
 from .. import core, prompts, reference
-from . import pixels, runtime
+from ..motion_ref.graphs import REF2VA_SAMPLING
+from . import pixels, reference_motion, runtime
 from .aw import chroma
 from .install import read_json
 from .messages import Notice
@@ -211,11 +212,24 @@ def node(p, data, *, editing=False):
     result = dict(id=assert_id(data["id"]), name=name.strip(), directions=directions, common=common,
                   loop=loop, overrides=cleaned, use_identity=use_identity,
                   view_id=view_id, prompt_layer=prompt_layer(shared_layer))
+    if source := motion_source(p, data.get("motion_source"), directional, editing):
+        result["motion_source"] = source
     if archived:
         result["legacy_prompt"] = archived
     if directional and whole:
         result["legacy_full_body"] = True
     return result
+
+
+def motion_source(p, value, directional, editing):
+    """Text cards carry no source. A source pointing at a removed reference falls back to text while editing."""
+    refs = {row["id"] for row in reference_motion.entries(p)}
+    if editing and isinstance(value, dict) and value.get("ref") not in refs:
+        return None
+    source = reference_motion.source(value, refs)
+    if source and directional:
+        raise ValueError("Walk and run cards keep the text motion source")
+    return source
 
 
 def lift_character_parts(global_layer, nodes):
@@ -256,6 +270,16 @@ def prepare_node_take(p, action, direction, context):
     if not action["name"]:
         raise Notice("error.actionName", "Give the motion a name of at most 80 characters")
     identity = (common["identity_id"] or p.get("identity")) if action["use_identity"] else ""
+    inputs = {}
+    if source := action.get("motion_source"):
+        # The reference caps the length at what it covers; the card may ask for less (long takes need more VRAM).
+        # Reference video generation also needs its turbo sampling.
+        inputs, frames = reference_motion.take_inputs(p, source, direction)
+        common = {**common, "frames": min(common["frames"], frames)}
+        if source["kind"] == "video":
+            if not identity:
+                raise Notice("motionRef.videoNeedsDesign", "Reference video generation needs the character design reference")
+            common.update(REF2VA_SAMPLING)
     spec = compile_take(p, {**common, "seed": override.get("seed") or common["seed"],
                            "view_id": override.get("view_id", action["view_id"]),
                            "prompt": authored.get("detailed_description", ""),
@@ -274,6 +298,7 @@ def prepare_node_take(p, action, direction, context):
                     if error.code != "background_palette_conflict":
                         raise
                     raise Notice("error.chromaConflict", f"{direction}: {error}") from error
+    spec.update(inputs)
     spec["prompt_fields"] = authored
     spec["prompt_version"] = prompts.PROMPT_VERSION
     if whole:
@@ -286,7 +311,8 @@ def render_prompt(spec, parts):
     settings = spec["settings"]
     return prompts.motion_prompt(spec["action"], spec["direction"], spec["background"],
                                  frames=settings["frames"], anchor_end=settings.get("anchor_end", True),
-                                 with_identity=bool(spec.get("identity_reference")), parts=parts)
+                                 with_identity=bool(spec.get("identity_reference")), parts=parts,
+                                 motion_video=bool(spec.get("reference_video")))
 
 
 def preview_node(p, data, direction, global_layer):
