@@ -5,7 +5,7 @@ import {Button} from '@/components/ui/button';
 import {Dialog, DialogClose, DialogTrigger} from '@/components/ui/dialog';
 import {Canvas, StatusPill, type CardFocus, type CardLink, type CardSpec} from './canvas';
 import {branchFor, branchSources, designId, exportId, exportPicks, firstActionId, pinRender, pixelId, pixelIssue, postId, rawChoice,
-  renderGroup, renderOrder, takeGroup, taskActive} from './canvas-model';
+  renderGroup, renderOrder, exportSizes, takeGroup, taskActive} from './canvas-model';
 import {InlinePreview, PlaybackProvider, PreviewContent} from './clip-preview';
 import {ExportCard, FinishingCard, SourceImport, useExportOptions} from './finishing';
 import {EditorDialog} from './editor-dialog';
@@ -93,6 +93,7 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
     return {...value,inputs};
   });
   const picks=exportPicks(project,actions,canvas);
+  const chosenRenders=picks.filter(p=>!p.skipped).map(p=>p.render);
   const sourceById=new Map(project.sources.map(source=>[source.id,source]));
   const addAction=(kind:Motion,template?:ActionTemplate,copy?:ActionNode,source?:MotionSource)=>{
     if(!canAdd)return;
@@ -241,8 +242,8 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
   for(const id of finishLinks)links.push({from:pixelId(id),to:postId});
   if(!actions.length&&!finishLinks.length)links.push({from:firstActionId,to:postId});
   card({id:exportId,kind:'output',title:t('board.projectExport'),position:{x:1528,y:0},
-    step:exportStep(project,exportBlocker(canvas.export_sizes,canvas.export_options??exportLocal[0],
-      picks.filter(p=>!p.skipped).map(p=>p.render)),before),
+    step:exportStep(project,exportBlocker(exportSizes(canvas,chosenRenders),canvas.export_options??exportLocal[0],
+      chosenRenders),before),
     body:<ExportCard project={project} actions={actions} draft={canvas} edit={patch=>editCanvas(value=>({...value,...patch}))} local={exportLocal}
       background={background} progress={state.export_progress} busy={busy}/>});
   links.push({from:postId,to:exportId});

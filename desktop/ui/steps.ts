@@ -105,10 +105,16 @@ export function postStep(project:Project, firstPixel?:string):Step {
 
 /** Why the export card cannot export the chosen finished versions now; undefined when it can. */
 export function exportBlocker(sizes:ExportSize[], options:ExportOptions, chosen:Render[]):Problem|undefined {
-  if(!sizes.length)return {key:'export.needSize'};
+  // Following with nothing in common: name a size the first version has that another version lacks.
+  const wanted=sizes.length?sizes:chosen[0]?.variants.map(v=>v.size as ExportSize)??[];
+  if(!wanted.length)return {key:'export.needSize'};
   if(!options.formats.length)return {key:'export.noFormat'};
   if(!chosen.length)return {key:'export.allSkipped'};
-  return sizes.includes(64)&&chosen.some(r=>!r.variants.some(v=>v.size===64))?{key:'error.exportNeeds64'}:undefined;
+  for(const size of wanted){
+    const lacking=chosen.find(r=>!r.variants.some(v=>v.size===size));
+    if(lacking)return {key:'error.exportNeedsSize',values:{size,label:`${lacking.label} · ${lacking.direction}`}};
+  }
+  return undefined;
 }
 
 /** Export can always run again, so it never counts as done. */

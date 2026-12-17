@@ -8,6 +8,7 @@ from PIL import Image
 
 from h3_character_studio import core
 from h3_character_studio.studio import pixels, project
+from h3_character_studio.studio.messages import Notice
 from h3_character_studio.studio.worker import Studio
 
 
@@ -98,8 +99,18 @@ class ExportTests(unittest.TestCase):
             self.assertIsNone(bundle.testzip())
 
     def test_requesting_64_from_an_old_render_is_not_silently_ignored(self):
-        with self.assertRaisesRegex(ValueError, "Reprocess.*64"):
+        with self.assertRaises(Notice) as raised:
             self.export(sizes=[64, 128])
+        self.assertEqual((raised.exception.key, raised.exception.values), ("error.exportNeedsSize", {"size": 64, "label": "Walk · S"}))
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_a_size_only_some_versions_have_stops_the_export(self):
+        source = self.p.artifact(self.renders[0]["source"], "source")
+        small = self.p.put("render", pixels.process(self.p.root, self.p.owned("runs", project.uid()), source, {"sizes": [64]}))
+        self.renders.append(small)
+        with self.assertRaises(Notice) as raised:
+            self.export(sizes=[128])
+        self.assertEqual(raised.exception.values, {"size": 128, "label": "Walk · S"})
         self.assertEqual(list(self.out.iterdir()), [])
 
 

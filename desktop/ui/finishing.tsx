@@ -13,7 +13,7 @@ import {Field, Need, openWhen} from './field';
 import {Blocked, blockTitle, type Block} from './blocked';
 import {EditorDialog} from './editor-dialog';
 import {renderTitle, sourceTitle, versionDate} from './history';
-import {exportPicks, pixelIssues, takeGroup, type ExportPick} from './canvas-model';
+import {exportPicks, exportSizes, pixelIssues, takeGroup, type ExportPick} from './canvas-model';
 import {translate, useI18n, type Issue, type Problem} from './i18n';
 import {IssueText} from './issue';
 import {PostExportNote} from './postprocess';
@@ -305,9 +305,10 @@ export function ExportCard({project,actions,draft,edit,local,background,progress
   const options=draft.export_options??localOptions;
   const setOptions=(patch:Partial<ExportOptions>)=>draft.export_options?
     edit({export_options:{...options,...patch}}):setLocalOptions(patch);
-  const sizes=draft.export_sizes;
   const picks=exportPicks(project,actions,draft);
   const chosen=picks.filter(p=>!p.skipped).map(p=>p.render);
+  const following=!draft.export_sizes;
+  const sizes=exportSizes(draft,chosen);
   const exporting=!!progress;
   const save=async()=>{
     const [folder]=await window.studio.choose('folder');
@@ -348,7 +349,9 @@ export function ExportCard({project,actions,draft,edit,local,background,progress
         <div className="editor-settings">
           <fieldset><legend>{t('pixel.outputSizes')}<Need need="required"/></legend>
             <SizeChecks sizes={sizes} edit={next=>edit({export_sizes:next})} requireOne={sizes.length>0}/>
-            {!sizes.length&&<small className="field-error" role="alert">{t('export.needSize')}</small>}</fieldset>
+            {following?<small className="field-hint" data-testid="export-sizes-follow">{t('export.sizesFollow')}</small>
+              :<Button size="sm" variant="ghost" onClick={()=>edit({export_sizes:undefined})}>{t('export.sizesFollowAgain')}</Button>}
+            {!sizes.length&&!following&&<small className="field-error" role="alert">{t('export.needSize')}</small>}</fieldset>
           <fieldset className="export-formats"><legend>{t('export.formats')}<Need need="required"/></legend>
             {exportFormats.map(f=><Label key={f} className="toggle"><Checkbox checked={options.formats.includes(f)}
               disabled={options.formats.length===1&&options.formats.includes(f)}

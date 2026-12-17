@@ -29,7 +29,8 @@ def workspace(project, data, actions):
     allowed = {action["id"] for action in actions}
     recipes = data.get("recipes", {})
     inputs = data.get("inputs", {})
-    sizes = data.get("export_sizes", list(DEFAULT_SIZES))
+    # No export_sizes means the export follows the sizes the chosen versions were processed at.
+    sizes = data.get("export_sizes")
     ids = data.get("export_ids", [])
     skip = data.get("export_skip", [])
     if not isinstance(recipes, dict) or not isinstance(inputs, dict) or len(inputs) > 2048:
@@ -66,7 +67,7 @@ def workspace(project, data, actions):
         if branch != own:
             raise ValueError("The raw version does not belong to this branch")
         bindings[branch] = source_id
-    if (not isinstance(sizes, list) or len(sizes) > len(SIZES)
+    if (sizes is not None and (not isinstance(sizes, list) or len(sizes) > len(SIZES))
             or not isinstance(ids, list) or len(ids) > 2048):
         raise ValueError("Invalid export selection")
     for id in ids:
@@ -75,8 +76,9 @@ def workspace(project, data, actions):
             or any(not isinstance(group, str) or not TAKE_GROUP.fullmatch(group) for group in skip)):
         raise ValueError("Invalid export selection")
     # export_ids pins one finished version per take group; export_skip leaves take groups out.
-    saved = dict(recipes=kept, inputs=bindings, export_sizes=list(validate_sizes(sizes, allow_empty=True)),
-                 export_ids=list(dict.fromkeys(ids)))
+    saved = dict(recipes=kept, inputs=bindings, export_ids=list(dict.fromkeys(ids)))
+    if sizes is not None:
+        saved["export_sizes"] = list(validate_sizes(sizes, allow_empty=True))
     if skip:
         saved["export_skip"] = list(dict.fromkeys(skip))
     if "export_options" in data:
