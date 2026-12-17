@@ -17,7 +17,7 @@ REPO = HERE.parent
 sys.path.insert(0, str(REPO / "src"))
 from h3_character_studio.workflow import COMFY_REVISION, NODE_REVISION
 
-VERSION = "v0.6.0"
+VERSION = "v0.6.1"
 PYTHON_VERSION = "3.12.12"
 PACK_LIMIT = 1536 * 1024**2
 OS = "windows" if sys.platform == "win32" else "linux"
