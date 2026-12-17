@@ -96,6 +96,8 @@ class CanvasTest(unittest.TestCase):
             self.assertEqual(reopened.get("canvas_draft")["export_sizes"], [256])
         finally:
             reopened.close()
+        # Without a choice the export follows the chosen versions, so nothing is filled in.
+        self.assertNotIn("export_sizes", self.studio.workspace(self.p, self.workspace())["canvas_draft"])
         settings["action_nodes"] = []
         canvas = self.studio.workspace(self.p, settings)["canvas_draft"]
         self.assertEqual(canvas["inputs"], {old: old, external_id: external_id})

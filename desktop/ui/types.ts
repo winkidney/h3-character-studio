@@ -76,9 +76,10 @@ export const defaultSpriteSizes=[128,256] as const;
 export type ExportSize = typeof spriteSizes[number];
 export type ExportOptions = {formats:('frames'|'atlas'|'webp')[]; zip:boolean; metadata:boolean};
 // inputs pins a raw version per branch (absent: follow the newest); export_ids pins one finished version per take group
-// (absent: the newest); export_skip lists take groups left out of export.
+// (absent: the newest); export_skip lists take groups left out of export; export_sizes absent follows the
+// sizes every chosen version has (canvas-model.ts exportSizes).
 export type CanvasDraft = {recipes:Record<string,PixelRecipe>; inputs:Record<string,string>; export_ids:string[]; export_skip:string[];
-  export_sizes:ExportSize[]; export_options?:ExportOptions};
+  export_sizes?:ExportSize[]; export_options?:ExportOptions};
 export type Workspace = {name:string; action_nodes:ActionNode[]; global_prompt:PromptLayer; pixel_draft:PixelDraft; canvas_draft:CanvasDraft};
 export type MotionSubmission = {id:string; directions?:Direction[]; process:boolean};
 export type Preset = {id:string; animated_preview?:boolean; authored_default?:boolean; name:Record<Preferences['locale'],string>};

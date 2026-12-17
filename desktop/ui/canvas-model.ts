@@ -12,8 +12,18 @@ const active=new Set<JobState>(['queued','running','cancelling','reconcile','unk
 export const taskActive=(job:Job)=>active.has(job.state);
 
 export function canvasDraft(saved:Partial<CanvasDraft>):CanvasDraft {
+  const sizes=saved.export_sizes;
+  // Before 0.6.1 the worker saved the default sizes into every project, so that value cannot mean a choice.
+  const legacy=sizes?.length===defaultSpriteSizes.length&&defaultSpriteSizes.every(n=>sizes.includes(n));
   return {recipes:saved.recipes??{},inputs:saved.inputs??{},export_ids:saved.export_ids??[],export_skip:saved.export_skip??[],
-    export_sizes:saved.export_sizes??[...defaultSpriteSizes],...(saved.export_options?{export_options:saved.export_options}:{})};
+    ...(sizes&&!legacy?{export_sizes:sizes}:{}),...(saved.export_options?{export_options:saved.export_options}:{})};
+}
+
+/** Sizes to export: the chosen ones, or else every size all chosen versions were processed at. */
+export function exportSizes(draft:CanvasDraft, chosen:Render[]):ExportSize[] {
+  if(draft.export_sizes)return draft.export_sizes;
+  if(!chosen.length)return [...defaultSpriteSizes];
+  return spriteSizes.filter(size=>chosen.every(r=>r.variants.some(v=>v.size===size)));
 }
 
 export function branchFor(source:Source, actions:ActionNode[]) {

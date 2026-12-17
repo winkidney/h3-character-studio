@@ -438,8 +438,12 @@ class Project:
                 progress({"key": "progress.export", "values": {"count": done, "total": len(ids)}})
                 assert_id(id)
                 render = self.artifact(id, "render")
-                if 64 in sizes and not any(variant["size"] == 64 for variant in render["variants"]):
-                    raise Notice("error.exportNeeds64", "Reprocess this version with 64 × 64 selected before exporting")
+                have = {variant["size"] for variant in render["variants"]}
+                missing = next((size for size in sizes if size not in have), None)
+                if missing is not None:
+                    raise Notice("error.exportNeedsSize", f"{render['label']} has no {missing} × {missing} version; "
+                                 "reprocess it at that size or export the sizes it has",
+                                 {"size": missing, "label": f'{render["label"]} · {render["direction"]}'})
                 clip = {k: render[k] for k in ("id", "label", "direction", "visual_approval")}
                 # Readable folder names; the render id breaks ties so two takes never share a folder.
                 base = re.sub(r"[^\w-]+", "-", f'{render["label"]}-{render["direction"]}', flags=re.UNICODE).strip("-")[:60] or id
@@ -476,8 +480,6 @@ class Project:
                     copy(path, destination / "animation.json", manifest_sha)
                     row["manifest"] = relative(stage, destination / "animation.json")
                     clip["variants"].append(row)
-                if not clip["variants"]:
-                    raise ValueError("This version does not contain the requested export size")
                 if metadata:
                     info = metadata(render)
                     if info:

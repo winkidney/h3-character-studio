@@ -215,8 +215,9 @@ def definition(snapshot, store=None, *, include_video=False):
     workspace = pick(snapshot, PROJECT_FIELDS)
     active = {node["id"] for node in workspace["action_nodes"]}
     draft = workspace["canvas_draft"]
-    workspace["canvas_draft"] = {"recipes": {k: v for k, v in draft.get("recipes", {}).items() if k in active},
-                                 "export_sizes": draft.get("export_sizes", list(pixels.DEFAULT_SIZES))}
+    workspace["canvas_draft"] = {"recipes": {k: v for k, v in draft.get("recipes", {}).items() if k in active}}
+    if "export_sizes" in draft:
+        workspace["canvas_draft"]["export_sizes"] = draft["export_sizes"]
     if "export_options" in draft:
         workspace["canvas_draft"]["export_options"] = canvas.export_options(draft["export_options"])
     workspace["pixel_draft"] = {k: v for k, v in workspace["pixel_draft"].items() if k in active}

@@ -600,7 +600,7 @@ test('processes, previews and exports a native 64 px sprite without changing the
     await editor.getByRole('checkbox',{name:'256 × 256'}).uncheck();
     await closeEditor(editor);
     // The disabled button says why, and the fix opens the export parameters.
-    await expect(output.getByTestId('export-blocked')).toContainText(/Some versions lack 64/);
+    await expect(output.getByTestId('export-blocked')).toContainText(/There is no 64 × 64 version of .*Reprocess it at 64 × 64/);
     await expect(output.getByRole('button',{name:'Export finished versions · 1'})).toBeDisabled();
     await output.getByTestId('export-blocked').getByRole('button',{name:'Open parameters'}).click();
     await closeEditor(page.getByRole('dialog'));
@@ -638,6 +638,26 @@ test('processes, previews and exports a native 64 px sprite without changing the
     const first=await readFile(path.join(folder,bundle,variant.frames[0].path));
     expect([first.readUInt32BE(16),first.readUInt32BE(20),first[25]]).toEqual([64,64,6]);
     expect((await state(page)).project.jobs.some(job=>job.kind==='h3')).toBe(false);
+
+    // A size the version was not processed at is stopped before export; following the versions exports 64.
+    editor=await parameters(page,output);
+    await editor.getByRole('checkbox',{name:'128 × 128'}).check();
+    await closeEditor(editor);
+    await expect(output.getByTestId('export-blocked')).toContainText(/There is no 128 × 128 version of/);
+    await expect(output.getByRole('button',{name:'Export finished versions · 1'})).toBeDisabled();
+    editor=await parameters(page,output);
+    await editor.getByRole('button',{name:'Follow the chosen versions'}).click();
+    await expect(editor.getByTestId('export-sizes-follow')).toBeVisible();
+    await expect(editor.getByRole('checkbox',{name:'64 × 64'})).toBeChecked();
+    await expect(editor.getByRole('checkbox',{name:'128 × 128'})).not.toBeChecked();
+    await closeEditor(editor);
+    await expect.poll(async()=>'export_sizes' in (await state(page)).project.canvas_draft).toBe(false);
+    await expect(output.getByTestId('export-blocked')).toHaveCount(0);
+    await output.getByRole('button',{name:'Export finished versions · 1'}).click();
+    const bundles=async()=>(await readdir(folder)).filter(name=>!name.startsWith('.'));
+    await expect.poll(async()=>(await bundles()).length).toBe(2);
+    const second=(await bundles()).find(name=>name!==bundle);
+    expect(JSON.parse(await readFile(path.join(folder,second,'character.json'),'utf8')).sizes).toEqual([64]);
   } finally {
     await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});
