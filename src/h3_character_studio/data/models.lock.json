@@ -57,7 +57,7 @@
       ],
       "repo": "joelseytre/toonout",
       "revision": "cbf720eca394edcde66b861a8a8c20fbabe9c748",
-      "file": "toonout.pth",
+      "file": "birefnet_finetuned_toonout.pth",
       "subdir": "toonout",
       "filename": "toonout.pth",
       "size": 885046394,
