@@ -113,6 +113,66 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(raised.exception.values, {"size": 128, "label": "Walk · S"})
         self.assertEqual(list(self.out.iterdir()), [])
 
+    def cropped_render(self, **options):
+        files = []
+        for i in range(3):
+            image = Image.new("RGBA", (320, 320))
+            image.paste((20 + i * 40, 90, 200, 255), (90 + i, 60, 230, 270))
+            image.putpixel((40, 40), (255, 0, 0, 255))  # inside the crop, marks its corner
+            path = self.temp / f"wide-{i}.png"
+            image.save(path)
+            files.append(path)
+        id = project.uid()
+        source = self.p.put("source", pixels.ingest(self.p.root, self.p.owned("assets", id), files, label="Swing",
+                            direction="E", mode="rgba", durations=["1/12", "1/24", "1/8"],
+                            provenance={"provider": "imported-png"}), id)
+        render = pixels.process(self.p.root, self.p.owned("runs", project.uid()), source,
+                                {"crop": [32, 32, 288, 288], "pivot": [128, 200], **options})
+        return self.p.put("render", render), files
+
+    def test_original_size_exports_the_cropped_frames_before_pixel_processing(self):
+        render, files = self.cropped_render()
+        self.renders = [render]
+        plain = Path(self.export(sizes=[128])["folder"])
+        character = json.loads((plain / "character.json").read_text(encoding="utf-8"))
+        self.assertNotIn("original", character)
+        self.assertNotIn("original", character["clips"][0])
+        target = Path(self.export(sizes=[128], original=True)["folder"])
+        character = json.loads((target / "character.json").read_text(encoding="utf-8"))
+        self.assertTrue(character["original"])
+        [clip] = character["clips"]
+        original = clip["original"]
+        self.assertEqual((original["size"], original["crop"], original["pivot"]), ([256, 256], [32, 32, 288, 288], [128, 200]))
+        self.assertEqual(original["durations_ms"], clip["variants"][0]["durations_ms"])
+        self.assertEqual(original["color_processing"], "original")
+        self.assertTrue(original["manifest"].startswith("Swing-E/original/"))
+        manifest = json.loads((target / original["manifest"]).read_text(encoding="utf-8"))
+        self.assertEqual((manifest["size"], manifest["crop"]), ([256, 256], [32, 32, 288, 288]))
+        self.assertEqual([f["source_index"] for f in manifest["frames"]], [0, 1, 2])
+        with Image.open(target / original["atlas"]) as atlas:
+            self.assertEqual(atlas.size, (3 * 258, 258))
+        for row, file in zip(original["frames"], files):
+            with Image.open(target / row["path"]) as frame, Image.open(file) as image:
+                self.assertEqual(frame.size, (256, 256))
+                self.assertEqual(frame.convert("RGBA").tobytes(), image.convert("RGBA").crop((32, 32, 288, 288)).tobytes())
+        with Image.open(target / original["preview"]) as preview:
+            self.assertEqual(preview.size, (256, 256))
+        sums = dict(reversed(line.split("  ", 1)) for line in (target / "SHA256SUMS.txt").read_text().splitlines())
+        self.assertIn(original["atlas"], sums)
+        for path, digest in sums.items():
+            self.assertEqual(core.digest(target / path), digest, path)
+        self.assertFalse(any(part.startswith(".original") for path in target.rglob("*") for part in path.parts))
+
+    def test_original_size_refuses_a_version_whose_pixels_moved_after_sampling(self):
+        render, _ = self.cropped_render()
+        moved = self.p.put("render", {**{k: v for k, v in render.items() if k != "id"},
+                                      "options": {**render["options"], "motion_regions": "x"}})
+        self.renders = [render, moved]
+        with self.assertRaises(Notice) as raised:
+            self.export(sizes=[128], original=True)
+        self.assertEqual((raised.exception.key, raised.exception.values), ("error.exportNoOriginal", {"label": "Swing · E"}))
+        self.assertEqual(list(self.out.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()

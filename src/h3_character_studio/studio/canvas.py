@@ -18,9 +18,12 @@ TAKE_GROUP = re.compile(r"r-[0-9a-f]{32}(?:/(?:N|NE|E|SE|S|SW|W|NW))?")
 def export_options(value):
     if (not isinstance(value, dict) or not isinstance(value.get("formats"), list)
             or any(f not in EXPORT_FORMATS for f in value["formats"])
-            or any(type(value.get(k)) is not bool for k in ("zip", "metadata"))):
+            or any(type(value.get(k)) is not bool for k in ("zip", "metadata"))
+            or type(value.get("original", False)) is not bool):
         raise ValueError("Invalid export formats")
-    return {"formats": list(dict.fromkeys(value["formats"])), "zip": value["zip"], "metadata": value["metadata"]}
+    # Options saved before the original-size export have no "original" key.
+    return {"formats": list(dict.fromkeys(value["formats"])), "zip": value["zip"], "metadata": value["metadata"],
+            "original": value.get("original", False)}
 
 
 def workspace(project, data, actions):

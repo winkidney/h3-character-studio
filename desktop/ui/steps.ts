@@ -114,6 +114,9 @@ export function exportBlocker(sizes:ExportSize[], options:ExportOptions, chosen:
     const lacking=chosen.find(r=>!r.variants.some(v=>v.size===size));
     if(lacking)return {key:'error.exportNeedsSize',values:{size,label:`${lacking.label} · ${lacking.direction}`}};
   }
+  // Motion corrections move pixels after sampling, so the frames before processing no longer match the version.
+  const moved=options.original&&chosen.find(r=>['foot_contact','tail_sway','motion_regions'].some(k=>k in (r.options??{})));
+  if(moved)return {key:'error.exportNoOriginal',values:{label:`${moved.label} · ${moved.direction}`}};
   return undefined;
 }
 

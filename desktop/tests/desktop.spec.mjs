@@ -658,6 +658,23 @@ test('processes, previews and exports a native 64 px sprite without changing the
     await expect.poll(async()=>(await bundles()).length).toBe(2);
     const second=(await bundles()).find(name=>name!==bundle);
     expect(JSON.parse(await readFile(path.join(folder,second,'character.json'),'utf8')).sizes).toEqual([64]);
+
+    // The original size adds the frames before pixel processing, cut to the default square crop at full resolution.
+    editor=await parameters(page,output);
+    await editor.getByRole('checkbox',{name:/Original size \(crop area\)/}).check();
+    await closeEditor(editor);
+    await expect(output.getByText('Original size',{exact:true})).toBeVisible();
+    expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('h3.export.options')).original)).toBe(true);
+    await output.getByRole('button',{name:'Export finished versions · 1'}).click();
+    await expect.poll(async()=>(await bundles()).length).toBe(3);
+    const third=(await bundles()).find(name=>name!==bundle&&name!==second);
+    const withOriginal=JSON.parse(await readFile(path.join(folder,third,'character.json'),'utf8'));
+    const side=Math.min(...source.size);
+    expect(withOriginal.original).toBe(true);
+    expect(withOriginal.clips[0].original.size).toEqual([side,side]);
+    expect(withOriginal.clips[0].original.durations_ms).toEqual([42,41]);
+    const big=await readFile(path.join(folder,third,withOriginal.clips[0].original.frames[0].path));
+    expect([big.readUInt32BE(16),big.readUInt32BE(20)]).toEqual([side,side]);
   } finally {
     await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});
