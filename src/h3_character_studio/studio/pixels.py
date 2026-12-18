@@ -303,6 +303,44 @@ def validate_options(source, options):
     return crop, pivot, chosen, durations, regions
 
 
+def original_inputs(p, render):
+    """Original-resolution frames the sprites were sampled from, the crop and the 256-space pivot; None when they cannot be found
+    or the pixel step moved pixels after sampling (then only the palette mapping runs).
+    Palette post-processing and the original-size export both read them."""
+    options = render.get("options") or {}
+    if any(key in options for key in ("foot_contact", "tail_sway", "motion_regions")):
+        return None
+    try:
+        source = p.artifact(render["source"], "source")
+        crop, pivot = validate_options(source, options)[:2]
+    except (KeyError, ValueError):
+        return None
+    paths = render.get("inputs")
+    if not paths:
+        run = p.root / "runs" / render["id"]
+        for name in ("edge-repair/repaired.json", "foreground/recovered.json"):
+            if (run / name).is_file():
+                paths = [row["path"] for row in json.loads((run / name).read_text(encoding="utf-8"))["frames"]]
+                break
+        else:
+            if source["mode"] == "rgba":
+                paths = [row["path"] for row in source["frames"]]
+            else:
+                limit = options.get("max_edge_fit_error")
+                found = [r for r in p.items("recovery") if r.get("source") == source["id"]
+                         and r.get("max_edge_fit_error") == limit]
+                paths = [row["path"] for row in found[-1]["frames"]] if found else None
+    if not paths or len(paths) != len(source["frames"]):
+        return None
+    try:
+        files = [contained(p.root, path) for path in paths]
+    except ValueError:
+        return None
+    if not all(path.is_file() for path in files):
+        return None
+    return {"paths": files, "crop": tuple(crop), "pivot": list(pivot)}
+
+
 def finish_manifest(destination, times, extra=None):
     """Add digests and exact source timing to the manifest `export_frames` wrote."""
     manifest = json.loads((destination / "animation.json").read_text(encoding="utf-8"))

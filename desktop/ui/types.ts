@@ -22,7 +22,7 @@ export type DarkEdgeParameter = 'dark_max_exclusive'|'neural_support'|'seed_alph
   |'minimum_alpha_bound'|'max_reconstruction_error';
 type NumberControl = {default:number; min:number; max:number; integer?:boolean};
 export type Render = {id: string; label: string; direction: Direction; source: string; variants: Variant[]; visual_approval: string;
-  version: Version; options: {loop?: boolean}; frame_count: number; finishing?: {mode:FinishingMode; repaired_pixels?:number}};
+  version: Version; options: {loop?: boolean; foot_contact?: unknown; tail_sway?: unknown; motion_regions?: unknown}; frame_count: number; finishing?: {mode:FinishingMode; repaired_pixels?:number}};
 export type JobState = 'queued'|'running'|'reconcile'|'cancelling'|'unknown'|'done'|'failed'|'cancelled'|'interrupted';
 export type Job = {id: string; label: string; state: JobState; kind: 'image' | 'h3' | 'pixels' | 'motion-preview' | 'motion-extract';
   detail: string; created:number; reference_motion?: string;
@@ -74,7 +74,8 @@ export type PixelRecipe = Omit<PixelSettings,'start'|'stop'|'crop'|'durations'>;
 export const spriteSizes=[64,128,256] as const;
 export const defaultSpriteSizes=[128,256] as const;
 export type ExportSize = typeof spriteSizes[number];
-export type ExportOptions = {formats:('frames'|'atlas'|'webp')[]; zip:boolean; metadata:boolean};
+// original adds the transparent frames before pixel processing, cut to the processing crop; absent in older saves.
+export type ExportOptions = {formats:('frames'|'atlas'|'webp')[]; zip:boolean; metadata:boolean; original?:boolean};
 // inputs pins a raw version per branch (absent: follow the newest); export_ids pins one finished version per take group
 // (absent: the newest); export_skip lists take groups left out of export; export_sizes absent follows the
 // sizes every chosen version has (canvas-model.ts exportSizes).

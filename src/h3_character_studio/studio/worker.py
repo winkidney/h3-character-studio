@@ -1036,7 +1036,8 @@ class Studio:
                 return p.export(args["folder"], args["ids"], args.get("sizes", pixels.DEFAULT_SIZES),
                                 tuple(args.get("formats") or project.EXPORT_FORMATS), archive=args.get("zip") is True,
                                 metadata=(lambda render: self.clip_metadata(p, render)) if args.get("metadata", True) else None,
-                                progress=progress, cancelled=self.stop.is_set, post=self.post.exporter(p))
+                                progress=progress, cancelled=self.stop.is_set, post=self.post.exporter(p),
+                                original=args.get("original") is True)
             finally:
                 self.export_progress = None
         elif method == "queue.pause":

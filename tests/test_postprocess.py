@@ -307,16 +307,16 @@ class ProjectTests(unittest.TestCase):
         self.assertIsNone(self.studio.current()["project"]["postprocess_issue"])
 
     def test_source_frames_are_resolved_for_new_old_and_repaired_renders(self):
-        inputs = post.render_inputs(self.p, self.render)
+        inputs = pixels.original_inputs(self.p, self.render)
         self.assertEqual([str(p) for p in inputs["paths"]], [str(self.root / r["path"]) for r in self.source["frames"]])
         old = {k: v for k, v in self.render.items() if k != "inputs"}
-        self.assertEqual(post.render_inputs(self.p, old)["paths"], inputs["paths"])
+        self.assertEqual(pixels.original_inputs(self.p, old)["paths"], inputs["paths"])
         run = self.root / "runs" / old["id"] / "edge-repair"
         run.mkdir(parents=True)
         core.write_json(run / "repaired.json", {"frames": [{"path": self.source["frames"][0]["path"]}] * 3})
-        self.assertEqual(post.render_inputs(self.p, old)["paths"], [inputs["paths"][0]] * 3)
+        self.assertEqual(pixels.original_inputs(self.p, old)["paths"], [inputs["paths"][0]] * 3)
         moved = {**old, "options": {**old["options"], "foot_contact": {}}}
-        self.assertIsNone(post.render_inputs(self.p, moved))
+        self.assertIsNone(pixels.original_inputs(self.p, moved))
 
     def test_dialog_preview_colours_and_pick(self):
         value = {"enabled": False, "profile": pp.auto_profile(), "samples": []}

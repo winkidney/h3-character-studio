@@ -247,48 +247,11 @@ def state(p, value=None):
 
 # ---------------------------------------------------------------- source frames
 
-def render_inputs(p, render):
-    """Original-resolution frames the sprites were sampled from, and the crop; None when they cannot be found
-    or the pixel step moved pixels after sampling (then only the palette mapping runs)."""
-    options = render.get("options") or {}
-    if any(key in options for key in ("foot_contact", "tail_sway", "motion_regions")):
-        return None
-    try:
-        source = p.artifact(render["source"], "source")
-        crop = pixels.validate_options(source, options)[0]
-    except (KeyError, ValueError):
-        return None
-    paths = render.get("inputs")
-    if not paths:
-        run = p.root / "runs" / render["id"]
-        for name in ("edge-repair/repaired.json", "foreground/recovered.json"):
-            if (run / name).is_file():
-                paths = [row["path"] for row in read_json(run / name)["frames"]]
-                break
-        else:
-            if source["mode"] == "rgba":
-                paths = [row["path"] for row in source["frames"]]
-            else:
-                limit = options.get("max_edge_fit_error")
-                found = [r for r in p.items("recovery") if r.get("source") == source["id"]
-                         and r.get("max_edge_fit_error") == limit]
-                paths = [row["path"] for row in found[-1]["frames"]] if found else None
-    if not paths or len(paths) != len(source["frames"]):
-        return None
-    try:
-        files = [core.contained(p.root, path) for path in paths]
-    except ValueError:
-        return None
-    if not all(path.is_file() for path in files):
-        return None
-    return {"paths": files, "crop": tuple(crop)}
-
-
 def apply_rows(p, render, rows, m, *, inputs=None, cache=None, stop=None):
     """Post-process sprite frame rows; returns (frames, changed masks). `cache` keeps the source index maps
     between calls (export reuses them for every size); `stop()` true ends early with Superseded."""
     if inputs is None:
-        inputs = render_inputs(p, render)
+        inputs = pixels.original_inputs(p, render)
     out, masks = [], []
     keep = cache is not None
     cache = {} if cache is None else cache
@@ -449,7 +412,7 @@ def preview(p, home, args):
         raise Superseded("A newer preview replaced this one")
     m = mapper(value, palette)
     rows = variant["frames"]
-    inputs = render_inputs(p, render)
+    inputs = pixels.original_inputs(p, render)
     frames, masks = apply_rows(p, render, rows, m, inputs=inputs, stop=stop)
     root = Path(home) / "post-preview"
     root.mkdir(parents=True, exist_ok=True)
@@ -525,7 +488,7 @@ class Exporter:
         path = core.contained(self.p.root, variant["manifest"])
         manifest = read_json(path)
         if render["id"] not in self.inputs:
-            self.inputs[render["id"]] = render_inputs(self.p, render)
+            self.inputs[render["id"]] = pixels.original_inputs(self.p, render)
         rows = [{"path": pixels.relative(self.p.root, core.contained(path.parent, f["path"])),
                  "source_index": f.get("source_index", i), "sha256": f["sha256"]} for i, f in enumerate(manifest["frames"])]
         if self.sources[0] != render["id"]:

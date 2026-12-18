@@ -280,7 +280,7 @@ export function preferredExportOptions():ExportOptions {
     const saved=JSON.parse(localStorage.getItem(optionsKey)??'null') as ExportOptions|null;
     if(saved&&saved.formats.length&&saved.formats.every(f=>exportFormats.includes(f)))return saved;
   } catch {/* fall back to defaults */}
-  return {formats:exportFormats,zip:false,metadata:true};
+  return {formats:exportFormats,zip:false,metadata:true,original:false};
 }
 
 // Shared projects carry their export options without changing the local defaults.
@@ -323,6 +323,7 @@ export function ExportCard({project,actions,draft,edit,local,background,progress
   return <div className="export-editor">
     <div className="inline wrap">
       {sizes.map(n=><span key={n} className="editor-tag mono">{n} × {n}</span>)}
+      {options.original&&<span className="editor-tag">{t('export.originalTag')}</span>}
       {options.formats.map(f=><span key={f} className="editor-tag">{t(`export.format.${f}`)}</span>)}
       {options.zip&&<span className="editor-tag">ZIP</span>}
       {options.metadata&&<span className="editor-tag">{t('export.metadataTag')}</span>}
@@ -351,7 +352,10 @@ export function ExportCard({project,actions,draft,edit,local,background,progress
             <SizeChecks sizes={sizes} edit={next=>edit({export_sizes:next})} requireOne={sizes.length>0}/>
             {following?<small className="field-hint" data-testid="export-sizes-follow">{t('export.sizesFollow')}</small>
               :<Button size="sm" variant="ghost" onClick={()=>edit({export_sizes:undefined})}>{t('export.sizesFollowAgain')}</Button>}
-            {!sizes.length&&!following&&<small className="field-error" role="alert">{t('export.needSize')}</small>}</fieldset>
+            {!sizes.length&&!following&&<small className="field-error" role="alert">{t('export.needSize')}</small>}
+            <Label className="toggle"><Checkbox data-testid="export-original" checked={!!options.original}
+              onCheckedChange={value=>setOptions({original:value===true})}/>
+              <span>{t('export.original')}<small>{t('export.originalHelp')}</small></span></Label></fieldset>
           <fieldset className="export-formats"><legend>{t('export.formats')}<Need need="required"/></legend>
             {exportFormats.map(f=><Label key={f} className="toggle"><Checkbox checked={options.formats.includes(f)}
               disabled={options.formats.length===1&&options.formats.includes(f)}
