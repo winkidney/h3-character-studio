@@ -11,6 +11,7 @@ import type {H3Readiness, Invoke, SetupNotice, State} from './types';
 import {h3DisplayPhase, SetupGuide} from './setup-guide';
 import {EngineSection} from './engine-settings';
 import {PreviewBackgroundSwitch} from './preview-background';
+import {UpdateSection, type useUpdateCheck} from './update-notice';
 
 const themes: Theme[] = ['system','light','dark'];
 const languages: {value: Locale; name: string}[] = [{value:'en',name:'English'},{value:'zh-CN',name:'简体中文'}];
@@ -36,7 +37,7 @@ export function H3Status({state,setupPending,onOpen}:{state?:State;setupPending:
 }
 
 export function Settings({trigger,preferences,setPreferences,state,run,background,setupNotice,mattingIssue,setupPending,mattingPending,
-  section,onSectionChange}: {trigger:ReactElement; preferences:Preferences;
+  section,onSectionChange,update}: {trigger:ReactElement; preferences:Preferences; update:ReturnType<typeof useUpdateCheck>;
   setPreferences:(change:Partial<Preferences>)=>void; state?:State; run:Invoke; background:Invoke; section?:'appearance'|'h3';
   setupNotice?:SetupNotice; mattingIssue?:Issue; setupPending:boolean; mattingPending:boolean;
   onSectionChange:(section?:'appearance'|'h3')=>void}) {
@@ -75,6 +76,8 @@ export function Settings({trigger,preferences,setPreferences,state,run,backgroun
               </RadioGroup>
             </div>
           </section>
+          <UpdateSection preferences={preferences} setPreferences={setPreferences} release={state?.release}
+            info={update.info} checking={update.checking} check={()=>void update.check()}/>
           {state&&<MattingSection state={state} background={background} pending={mattingPending} issue={mattingIssue}/>}
         </Tabs.Content>
         <Tabs.Content className="settings-body" value="h3">

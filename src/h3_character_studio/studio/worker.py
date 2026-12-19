@@ -17,7 +17,7 @@ import traceback
 import urllib.error
 
 from .. import core, generation, workflow
-from . import bundle, canvas, tela, edge_worker, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, reference_motion, runtime, samples, shares
+from . import bundle, canvas, tela, edge_worker, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, reference_motion, runtime, samples, shares, updates
 from ..motion_ref import graphs as motion_graphs
 from . import postprocess
 from .aw import chroma, dark_edges
@@ -26,13 +26,14 @@ from .process_tree import OwnedTree
 
 
 BACKGROUND_READS = {"state", "asset.path", "intake.asset", "preset.asset", "sample.asset", "matting.path", "project.position", "pixels.edge_failure", "h3.details",
-                    "h3.previewPrompt", "queue.history", "library.refresh", "library.preview"} | postprocess.BACKGROUND
+                    "h3.previewPrompt", "queue.history", "library.refresh", "library.preview", "update.check"} | postprocess.BACKGROUND
 
 
 class Studio:
     def __init__(self, home, sample, manifest_sha256=None, preset_folder=None,
                  *, prepare_h3=False, checkout=None, dev_runtime=None, matting=None,
-                 matting_url=matting_tool.MANIFEST_URL, library_opener=None, online_library=True):
+                 matting_url=matting_tool.MANIFEST_URL, library_opener=None, online_library=True,
+                 update_url=updates.UPDATE_URL):
         self.home, self.sample = Path(home).resolve(), Path(sample).resolve()
         self.home.mkdir(parents=True, exist_ok=True)
         self.models = install.Models(self.home)
@@ -53,6 +54,7 @@ class Studio:
         self.export_progress = None
         self.sources = install.Sources(self.home)
         self.matting = matting_tool.MattingTool(self.home, matting, url=matting_url)
+        self.updates = updates.UpdateCheck(self.home, update_url)
         self.job_progress = None
         self.stop = threading.Event()
         self.wake = threading.Event()
@@ -642,6 +644,9 @@ class Studio:
     def dispatch(self, method, args):
         if method == "state":
             return self.current()
+        if method == "update.check":
+            max_age = args.get("max_age")
+            return self.updates.check(max_age=max_age if type(max_age) is int and max_age >= 0 else None)
         if method == "library.refresh":
             self.library.refresh(force=args.get("force") is True)
             return self.library.state()
@@ -1434,6 +1439,7 @@ def main():
     parser.add_argument("--matting-tool", type=Path, help="Folder with the bundled studio-manifest.json and ZIP")
     parser.add_argument("--matting-url", default=matting_tool.MANIFEST_URL)
     parser.add_argument("--no-online-library", action="store_true")
+    parser.add_argument("--update-url", default=updates.UPDATE_URL)
     args = parser.parse_args()
     tree = OwnedTree() if args.owned_process_tree else None
     pin = args.runtime_pin.read_text(encoding="utf-8").strip() if args.runtime_pin and args.runtime_pin.is_file() else None
@@ -1444,7 +1450,7 @@ def main():
             checkout = Path(__file__).resolve().parents[3]
     app = Studio(args.home, args.sample, manifest_sha256=pin, preset_folder=args.presets,
                  prepare_h3=True, checkout=checkout, dev_runtime=args.dev_runtime, matting=args.matting_tool,
-                 matting_url=args.matting_url, online_library=not args.no_online_library)
+                 matting_url=args.matting_url, online_library=not args.no_online_library, update_url=args.update_url)
     writing = threading.Lock()
 
     def reply(message, **body):

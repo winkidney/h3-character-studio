@@ -16,6 +16,7 @@ import {StartCards} from './onboarding';
 import {LibraryGallery, ShareDialog} from './project-library';
 import {preferredExportOptions} from './finishing';
 import {PreviewBackgroundProvider} from './preview-background';
+import {UpdateBanner, useUpdateCheck} from './update-notice';
 import type {Invoke, LibraryVersion, MotionSubmission, SetupNotice, State, Workspace} from './types';
 import './studio.css';
 
@@ -58,6 +59,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
 }) {
   const {t,locale}=useI18n();
   const [state,setState]=useState<State>();
+  const releaseCheck=useUpdateCheck(preferences.updateCheck);
   const [notice,setNotice]=useState<Feedback>();
   const [busy,setBusy]=useState(false);
   const [closing,setClosing]=useState(false);
@@ -273,10 +275,11 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
         <Settings preferences={preferences} setPreferences={updatePreferences} state={state} run={run} background={background}
           setupNotice={notice?.scope==='setup'?notice:undefined} mattingIssue={notice?.scope==='matting'?notice.issue:undefined}
           setupPending={pendingBackground.setup} mattingPending={pendingBackground.matting}
-          section={settingsSection} onSectionChange={setSettingsSection}
+          section={settingsSection} onSectionChange={setSettingsSection} update={releaseCheck}
           trigger={<Button variant="outline" size="sm"><Settings2Icon/>{t('shell.settings')}</Button>}/>
       </nav>
     </header>
+    <UpdateBanner info={releaseCheck.info} skipped={preferences.skippedUpdate} onSkip={skippedUpdate=>updatePreferences({skippedUpdate})}/>
     {alert&&<Alert className="banner" variant={alert.error?'destructive':'default'} role={alert.error?'alert':'status'}>
       <AlertTitle>{Array.isArray(alert.issue.values?.colors)?<IssueText issue={alert.issue} className="issue-title"/>:translate(t,alert.issue)}</AlertTitle>
       {(alert.warning||alert.issue.detail)&&<AlertDescription>
@@ -325,7 +328,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
 }
 
 async function start() {
-  const initial=await window.studio.preferences().catch(():Preferences=>({theme:'system',locale:'en',previewBackground:'checker'}));
+  const initial=await window.studio.preferences().catch(():Preferences=>({theme:'system',locale:'en',previewBackground:'checker',updateCheck:true,skippedUpdate:''}));
   document.documentElement.lang=initial.locale;
   document.documentElement.dataset.previewBg=initial.previewBackground;
   document.documentElement.classList.toggle('dark',initial.theme==='dark'||(initial.theme==='system'&&matchMedia('(prefers-color-scheme: dark)').matches));
