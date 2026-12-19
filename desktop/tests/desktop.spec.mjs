@@ -24,7 +24,9 @@ async function launch(data,env=process.env) {
     .catch(error=>{if(error.code!=='EEXIST')throw error;});
   const executablePath = process.env.H3_TEST_EXECUTABLE;
   const app=await electron.launch({args:[...(executablePath?[]:['.']),`--user-data-dir=${data}`,...headless],
-    ...(executablePath?{executablePath}:{}),env:withoutWayland({...env,H3_STUDIO_NO_ONLINE_LIBRARY:'1'}),timeout:45_000});
+    ...(executablePath?{executablePath}:{}),env:withoutWayland({...env,H3_STUDIO_NO_ONLINE_LIBRARY:'1',
+      // Never ask the real website for a newer release; a refused connection reads as offline.
+      H3_STUDIO_UPDATE_URL:env.H3_STUDIO_UPDATE_URL??'https://127.0.0.1:9/latest.json'}),timeout:45_000});
   await expect.poll(()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0]?.isVisible())).toBe(true);
   app.context().setDefaultTimeout(25_000);
   return app;
@@ -1656,6 +1658,84 @@ test('matting update stays pending when Settings is closed and reopened',async()
     await expect(settings.getByText('v0.3.0',{exact:true})).toBeVisible();
     await expect(check).toBeEnabled();
   });
+});
+
+test('a newer release on slassgear.com shows a notice that only opens the download page',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-update-notice-'));
+  let app;
+  try {
+    await writeFile(path.join(root,'studio-preferences.json'),
+      JSON.stringify({locale:'en',theme:'light',updateCheck:'yes',skippedUpdate:'v0.7.1'}));
+    app=await launch(root);
+    const page=await app.firstWindow();
+    // Unreadable stored values fall back to checking at startup with nothing skipped; invalid changes are refused.
+    expect(await page.evaluate(()=>window.studio.preferences())).toMatchObject({updateCheck:true,skippedUpdate:''});
+    await expect(page.evaluate(()=>window.studio.preferences({skippedUpdate:'latest'}))).rejects.toThrow();
+    await expect(page.evaluate(()=>window.studio.preferences({skippedUpdate:['0.7.1']}))).rejects.toThrow();
+    const banner=page.getByTestId('update-banner');
+    const settings=page.getByRole('dialog',{name:'Settings'});
+    const openGeneral=async()=>{
+      await page.getByRole('button',{name:'Settings',exact:true}).click();
+      await settings.getByRole('tab',{name:'General',exact:true}).click();
+    };
+    // The real worker reads the test URL (unreachable) and reports it quietly: no banner, only a line in Settings.
+    await openGeneral();
+    await settings.getByRole('button',{name:'Check now',exact:true}).click();
+    await expect(settings.getByTestId('update-result')).toHaveText('Could not reach slassgear.com. Check again later.');
+    await expect(banner).toHaveCount(0);
+    await settings.getByRole('button',{name:'Close settings'}).click();
+
+    const initial=await state(page);
+    await app.evaluate(({ipcMain,shell},initial)=>{
+      const fixture=globalThis.updateFixture={calls:[],opened:[],result:{current:'0.7.0',latest:'0.7.1',
+        notes:'Export fixes.',newer:true,checked_at:Date.now()/1000,error:null}};
+      shell.openExternal=async location=>{fixture.opened.push(location);};
+      ipcMain.removeHandler('studio:read');
+      ipcMain.handle('studio:read',(_event,method,args)=>{
+        if(method==='update.check'){fixture.calls.push(args);return {ok:true,result:fixture.result};}
+        if(method==='state')return {ok:true,result:initial};
+        return new Promise(()=>{});
+      });
+    },initial);
+    const fixture=()=>app.evaluate(()=>globalThis.updateFixture);
+    const prefs=async()=>JSON.parse(await readFile(path.join(root,'studio-preferences.json'),'utf8'));
+    await page.reload();
+    await expect(banner.getByText('H3 Character Studio 0.7.1 is available',{exact:true})).toBeVisible();
+    await expect(banner.getByText('Export fixes.',{exact:true})).toBeVisible();
+    expect((await fixture()).calls).toEqual([{max_age:21600}]);
+    await banner.getByRole('button',{name:'Open download page'}).click();
+    await expect.poll(async()=>(await fixture()).opened).toEqual(['https://slassgear.com/downloads/#h3-character-studio']);
+    await expect(banner).toBeVisible();
+
+    // Closing hides it for this run only; skipping remembers the version.
+    await banner.getByRole('button',{name:'Dismiss notice'}).click();
+    await expect(banner).toHaveCount(0);
+    await page.reload();
+    await expect(banner).toBeVisible();
+    await banner.getByRole('button',{name:'Skip this version'}).click();
+    await expect(banner).toHaveCount(0);
+    await expect.poll(async()=>(await prefs()).skippedUpdate).toBe('0.7.1');
+    await page.reload();
+    await expect.poll(async()=>(await fixture()).calls.length).toBe(3);
+    await expect(banner).toHaveCount(0);
+
+    // Settings still names the skipped version, and the startup check can be turned off.
+    await openGeneral();
+    await expect(settings.getByTestId('update-result')).toHaveText('H3 Character Studio 0.7.1 is available');
+    await settings.getByTestId('update-on-start').click();
+    await expect.poll(async()=>(await prefs()).updateCheck).toBe(false);
+    await app.evaluate(()=>{globalThis.updateFixture.result={...globalThis.updateFixture.result,latest:'0.7.0',newer:false,notes:''};});
+    await settings.getByRole('button',{name:'Check now',exact:true}).click();
+    await expect(settings.getByTestId('update-result')).toContainText('You have the latest version');
+    expect((await fixture()).calls.at(-1)).toEqual({});
+    await page.reload();
+    await page.getByRole('button',{name:'Settings',exact:true}).waitFor();
+    await page.waitForTimeout(500);
+    expect((await fixture()).calls).toHaveLength(4);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
 });
 
 test('built-in project covers show the still when animation is missing or cannot load',async()=>{

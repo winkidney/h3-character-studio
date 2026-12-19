@@ -17,7 +17,7 @@ const ops = new Set([
   'pixels.enqueue', 'pixels.edge_failure', 'sprites.export', 'queue.pause', 'queue.cancel', 'queue.retry', 'queue.history',
   'native.open', 'native.resume', 'models.select', 'models.download', 'pack.install', 'runtime.select', 'runtime.auto',
   'bundle.inspect', 'bundle.install', 'h3.prepare', 'engine.select', 'tela.install', 'setup.cancel', 'setup.sources', 'source.matte_export', 'source.matte_import',
-  'matting.update',
+  'matting.update', 'update.check',
   'library.refresh', 'library.open', 'library.export', 'library.cancel',
   'motionRef.import', 'motionRef.update', 'motionRef.extract', 'motionRef.approve', 'motionRef.remove', 'motionRef.retryPreview',
   'models.groups', 'models.optionalDownload', 'models.optionalChoose',
@@ -78,6 +78,7 @@ function launchWorker() {
   const tool = process.env.H3_STUDIO_MATTING_TOOL || (app.isPackaged ? path.join(bundle, 'matting') : '');
   if (tool && existsSync(path.join(tool, 'studio-manifest.json'))) args.push('--matting-tool', tool);
   if (process.env.H3_STUDIO_MATTING_URL) args.push('--matting-url', process.env.H3_STUDIO_MATTING_URL);
+  if (process.env.H3_STUDIO_UPDATE_URL) args.push('--update-url', process.env.H3_STUDIO_UPDATE_URL);
   if (process.env.H3_STUDIO_NO_ONLINE_LIBRARY === '1') args.push('--no-online-library');
   if (app.isPackaged) args.push('--runtime-pin', path.join(bundle, 'runtime-pin.txt'));
   else {

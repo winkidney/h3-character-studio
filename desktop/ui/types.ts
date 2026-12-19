@@ -110,6 +110,9 @@ export type Project = {id: string; root: string; name: string; sample?: string|n
   postprocess_issue?: string|null};
 export type H3Readiness = {phase:'checking'|'starting'|'ready'} |
   {phase:'blocked'|'failed'; issue:Issue};
+// What `update.check` returns; `error` is a message key.
+export type UpdateInfo = {current: string; latest: string | null; notes: string; newer: boolean; checked_at: number;
+  error: 'update.offline' | 'update.unavailable' | 'update.invalid' | null};
 export type State = {project: Project | null; recent: string[]; release: string; presets: Preset[]; samples: SampleChoice[]; action_templates: ActionTemplate[]; directions: Record<Direction,string>;
   library: LibraryState;
   actions: Record<Motion,string>; h3_options:MotionOptions; pixel_options: {max_edge_fit_error:NumberControl;
