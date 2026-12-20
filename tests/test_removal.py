@@ -1,4 +1,5 @@
 """Removing clips, finished versions and images from view, and clearing finished task records."""
+from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
@@ -180,7 +181,8 @@ class TaskRecordTests(unittest.TestCase):
     def test_projects_from_before_task_clearing_open(self):
         id = self.job("failed")
         self.p.close()
-        with sqlite3.connect(self.root / "studio.sqlite") as db:
+        # closing(): the connection's own context manager only commits, and Windows keeps an open file locked.
+        with closing(sqlite3.connect(self.root / "studio.sqlite")) as db, db:
             db.execute("ALTER TABLE job DROP COLUMN archived")
             db.execute("DELETE FROM project WHERE key='hidden'")
         reopened = project.Project(self.root)
