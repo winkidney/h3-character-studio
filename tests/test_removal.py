@@ -170,6 +170,20 @@ class TaskRecordTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.p.archive_tasks([])
 
+    def test_a_task_with_an_unknown_outcome_can_be_abandoned_or_removed(self):
+        abandoned, removed, waiting = (self.job("unknown", kind="h3") for _ in range(3))
+        self.p.update(abandoned, "unknown", "Cannot find the original ComfyUI instance.")
+        self.p.cancel(abandoned)
+        record = self.p.job(abandoned)
+        self.assertEqual(record["state"], "cancelled")
+        self.assertIn("Cannot find the original ComfyUI instance.", record["detail"])  # the reason stays
+        self.p.archive_tasks([removed])
+        self.assertEqual((self.p.job(removed)["state"], self.p.job(removed)["archived"]), ("cancelled", 1))
+        self.p.archive_tasks(None)  # clearing finished tasks leaves an unanswered one alone
+        snapshot = self.p.snapshot()
+        self.assertEqual([row["id"] for row in snapshot["jobs"]], [waiting])
+        self.assertEqual(snapshot["job_counts"], {"unknown": 1})
+
     def test_failed_history_lists_only_unresolved_failures(self):
         retried = self.job("failed")
         retry = self.job("failed", retried)

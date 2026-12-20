@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
+import { DatabaseSync } from 'node:sqlite';
 
 // Stay inside Xvfb on Linux: under a Wayland session Electron would otherwise open real windows.
 const headless=process.platform==='linux'?['--ozone-platform=x11']:[];
@@ -76,6 +77,11 @@ async function sampleForeground(data,id='deepseek-v1',clip='walk-S') {
   return (await readdir(folder)).sort().map(name=>path.join(folder,name));
 }
 const state=page=>page.evaluate(async()=>(await window.studio.call('state')).result);
+// Only a lost GPU service makes a task's outcome unknown; tests set that state in the project database directly.
+function setJobState(root,id,state,detail='') {
+  const db=new DatabaseSync(path.join(root,'studio.sqlite'),{timeout:5000});
+  try {db.prepare('UPDATE job SET state=?,detail=? WHERE id=?').run(state,detail,id);} finally {db.close();}
+}
 const card=(page,id)=>page.locator('[data-card="'+id+'"]');
 // Direction images are imported the way users do it: open the cell, then import from the reference viewer.
 const viewer=page=>page.getByTestId('reference-viewer');
@@ -890,6 +896,38 @@ test('removed versions, clips, images and task records leave the lists and can c
       await expect(tasks.getByText('No tasks in this project.')).toBeVisible();
       await expect(tasks.getByRole('button',{name:'Clear finished'})).toBeDisabled();
       expect((await state(page)).project.renders).toHaveLength(2);
+      await page.getByRole('button',{name:/^Task queue ·/}).click();
+    });
+
+    await test.step('A task whose result is unknown can be abandoned or removed',async()=>{
+      await page.getByRole('button',{name:/^Task queue ·/}).click();
+      const tasks=page.getByRole('complementary',{name:'Task queue',exact:true});
+      await tasks.getByRole('button',{name:'Pause dispatch'}).click();
+      const lost=[];
+      for(const _ of [1,2]){
+        await jump(page,'pixel-'+first);
+        await panel.getByRole('button',{name:'Render pixel version'}).click();
+        await expect.poll(async()=>(await state(page)).project.jobs.filter(j=>j.state==='queued').length).toBe(1);
+        const job=(await state(page)).project.jobs.find(j=>j.state==='queued');
+        setJobState((await state(page)).project.root,job.id,'unknown','Cannot find the original ComfyUI instance.');
+        await expect(tasks.locator(`[data-job="${job.id}"]`)).toContainText('Result unknown');
+        lost.push(job.id);
+      }
+      const [abandoned,removed]=lost.map(id=>tasks.locator(`[data-job="${id}"]`));
+      await expect(page.getByRole('button',{name:/^Task queue ·/})).toHaveAccessibleName(/Result unknown 2/);
+      await expect(abandoned.getByRole('button',{name:'Cancel',exact:true})).toHaveCount(0);
+      await abandoned.getByRole('button',{name:'Abandon'}).click();
+      await expect(abandoned).toContainText('Cancelled');
+      await expect(abandoned.getByRole('button',{name:'Retry with the same settings'})).toBeVisible();
+      await page.screenshot({path:testInfo.outputPath('unknown-task.png'),animations:'disabled'});
+      await removed.getByRole('button',{name:'Remove record'}).click();
+      await expect(removed).toHaveCount(0);
+      await expect(page.getByRole('button',{name:/^Task queue ·/})).not.toHaveAccessibleName(/Result unknown/);
+      await expect(panel.getByTestId('card-running')).toHaveCount(0);
+      await tasks.getByRole('button',{name:'Clear finished'}).click();
+      await expect(tasks.getByText('No tasks in this project.')).toBeVisible();
+      await expect(panel).toHaveAttribute('data-state','done');
+      await tasks.getByRole('button',{name:'Resume dispatch'}).click();
       await page.getByRole('button',{name:/^Task queue ·/}).click();
     });
 
