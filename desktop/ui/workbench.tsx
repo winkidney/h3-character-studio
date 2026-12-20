@@ -20,6 +20,7 @@ import {NextStep} from './onboarding';
 import {PostprocessCard} from './postprocess';
 import {currentStep, exportBlocker, exportStep, motionStep, pixelStep, postStep, referenceStep} from './steps';
 import {Rail} from './rail';
+import {RemovedButton, useRemove} from './removal';
 import {asset, directions, type ActionNode, type ActionTemplate, type CanvasDraft, type Direction, type EditableRecipe, type Invoke, type Job,
   type JobDetails, type Motion, type MotionSource, type MotionSubmission, type PixelSettings, type Project, type Source, type State, type Workspace} from './types';
 
@@ -73,6 +74,7 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
   const [frozen,setFrozen]=useState<{info:JobDetails;job:Job}>();
   const [motionRef,setMotionRef]=useState<string>();
   const exportLocal=useExportOptions();
+  const remove=useRemove(run);
   const actions=workspace.action_nodes;
   const canvas=workspace.canvas_draft;
   const global=workspace.global_prompt;
@@ -166,7 +168,9 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
   card({id:designId,kind:'reference',title:t('inputs.references'),position:{x:0,y:0},step:referenceStep(project),
     body:<ReferenceCard project={project} direction={direction} select={setDirection} name={workspace.name} busy={busy}
       onName={name=>update(current=>({...current,name}))} run={run} onPreset={onPreset}
-      global={global} onGlobal={global_prompt=>update(current=>({...current,global_prompt}))}/>});
+      global={global} onGlobal={global_prompt=>update(current=>({...current,global_prompt}))}
+      drafts={actions.flatMap(a=>[a.view_id,a.common.identity_id,...Object.values(a.overrides).map(o=>o?.view_id)])
+        .filter((id):id is string=>!!id)}/>});
   // Only projects that use reference motion show its card; the "add motion" dialog and motion cards lead to it.
   if(project.reference_motions.length)card({id:motionRefsId,kind:'reference',title:t('motionRef.cardTitle'),position:{x:0,y:760},
     step:motionRefStep(project,actions),
@@ -217,7 +221,10 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
         links.push({from:motionRefsId,to:id});
     }
     const name=action?.name||sources[0]?.label||t('pixel.imported');
+    // Clips left from a removed motion, or imported, have no motion card: this card is the only place to remove them.
     card({id:pixelId(id),kind:'pixels',title:t('board.finishTitle',{name}),position:{x:764,y},
+      menu:action?undefined:[{label:t('remove.card'),icon:<Trash2Icon/>,danger:true,
+        run:()=>void remove('source',sources.map(source=>source.id),'remove.cardConfirm',{name,count:sources.length})}],
       step:pixelStep(project,state,sources,current,settings,groupRenders,action?id:undefined),
       body:<FinishingCard project={project} state={state} branch={id} actions={actions} sources={sources} current={current} pinned={pinned}
         renders={groupRenders} pick={picks.find(p=>p.group===group)} recipe={recipe} overrides={overrides}
@@ -245,7 +252,7 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
     step:exportStep(project,exportBlocker(exportSizes(canvas,chosenRenders),canvas.export_options??exportLocal[0],
       chosenRenders),before),
     body:<ExportCard project={project} actions={actions} draft={canvas} edit={patch=>editCanvas(value=>({...value,...patch}))} local={exportLocal}
-      background={background} progress={state.export_progress} busy={busy}/>});
+      run={run} background={background} progress={state.export_progress} busy={busy}/>});
   links.push({from:postId,to:exportId});
 
   const byId=new Map(cards.map(row=>[row.id,row]));
@@ -296,6 +303,7 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
       <Canvas cards={cards} links={links} focus={focus} move={(id,position)=>void run('project.position',{id,...position,canvas:true})}
         dark={dark} add={<AddMotion templates={state.action_templates} block={addBlock} offerWalk={needsWalk} add={addAction}
           fromVideo={()=>void addFromVideo()}/>} onImport={()=>setImporting(true)}
+        tools={<RemovedButton project={project} run={run} busy={busy}/>}
         guide={<NextStep key={project.id} project={project} state={state} cards={cards} current={current} onJump={jump}
           onH3Settings={onH3Settings} onImport={()=>setImporting(true)} onResetSample={onResetSample}/>}/>
       <Rail side="right" title={t('queue.title')} Icon={ListChecksIcon} open={tasks} toggle={toggleTasks}>

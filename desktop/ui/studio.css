@@ -377,6 +377,30 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .clip-info .inline {gap:0}
 .clip-dialog {width:min(900px,94vw);max-width:none;max-height:88vh;display:flex;flex-direction:column;overflow:hidden}
 .clip-dialog .preview-scroll {min-height:140px;max-height:55vh}
+/* Fit sizes the frames to the box, so the box cannot take its height from the frames. */
+.clip-dialog .preview-scroll[data-fit] {height:55vh;scrollbar-gutter:stable}
+/* Filling the app window: the dialog's own height then sets the preview box. */
+.dialog-max {width:calc(100vw - 24px)!important;height:calc(100vh - 24px)!important;max-height:none!important}
+.clip-dialog.dialog-max .preview-scroll {max-height:none;height:auto}
+.dialog-max-toggle {position:absolute;top:8px;right:40px}
+.removed-dialog {width:min(640px,94vw);max-width:none;max-height:80vh;display:flex;flex-direction:column}
+.removed-list {list-style:none;margin:0;padding:0;overflow:auto;display:grid;gap:2px}
+.removed-list li {display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:10px;align-items:center;padding:4px 0;border-bottom:1px solid var(--border)}
+.removed-thumb {width:48px;height:48px;border-radius:4px;overflow:hidden;display:grid;place-items:center}
+.removed-thumb img {max-width:100%;max-height:100%;object-fit:contain;image-rendering:pixelated}
+.removed-meta {display:flex;flex-direction:column;min-width:0}
+.removed-meta strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.85rem}
+.removed-meta small {color:var(--muted-ink)}
+.imported-images summary {cursor:pointer;font-size:.8rem}
+.imported-images ul {list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px;max-height:220px;overflow:auto}
+.imported-images li {display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:6px;align-items:center;font-size:.78rem}
+.imported-images img {width:32px;height:32px;object-fit:contain}
+.imported-name {display:flex;flex-direction:column;min-width:0}
+.imported-name>span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.imported-name>small {color:var(--muted-ink);font-size:.7rem}
+.field-label:has(.field-action) {align-items:center}
+.field-action {margin-left:auto;display:flex}
+.field-action .remove-button {width:22px;height:22px}
 .clip-dialog .preview {padding-inline:0}
 .import-dialog {width:min(480px,88vw);max-width:none;max-height:88vh;overflow:auto}
 /* Reference viewer: the image takes the room, the 3 × 3 cell picker and the import actions sit on the side. */
@@ -459,7 +483,9 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 }
 .export-sizes {display:flex;gap:12px;flex-wrap:wrap}
 .export-list {display:grid;max-height:212px;overflow:auto;scrollbar-width:thin}
-.export-row {padding:5px 2px;align-items:flex-start!important;border-bottom:1px solid var(--border);min-width:0}
+.export-row {display:flex;gap:4px;padding:5px 2px;align-items:flex-start!important;border-bottom:1px solid var(--border);min-width:0}
+.export-row>label {flex:1;min-width:0;align-items:flex-start}
+.export-row small.export-stale {color:var(--alert-ink)}
 .export-row span {overflow-wrap:anywhere;min-width:0}
 .export-row small {display:block;color:var(--muted-ink);font-size:.72rem}
 @media(max-width:1160px) {

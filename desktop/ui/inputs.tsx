@@ -18,9 +18,9 @@ export const directionImage = (project:Project,direction:Direction) => {
   return project.images.find(image=>image.id===master?.provenance.source) ?? master;
 };
 
-export function ReferenceCard({project,direction,select,name,onName,run,onPreset,busy,global,onGlobal}:{
+export function ReferenceCard({project,direction,select,name,onName,run,onPreset,busy,global,onGlobal,drafts}:{
   project:Project;direction:Direction;select:(direction:Direction)=>void;name:string;onName:(name:string)=>void;
-  run:Invoke;onPreset:()=>void;busy:boolean;global:PromptLayer;onGlobal:(layer:PromptLayer)=>void;
+  run:Invoke;onPreset:()=>void;busy:boolean;global:PromptLayer;onGlobal:(layer:PromptLayer)=>void;drafts?:string[];
 }) {
   const {t}=useI18n();
   const [viewing,setViewing]=useState<ReferenceCell>();
@@ -28,7 +28,7 @@ export function ReferenceCard({project,direction,select,name,onName,run,onPreset
   // Every cell opens the same viewer; a direction cell also becomes the current direction (new motions start there).
   const open=(cell:ReferenceCell)=>{if(cell!=='design')select(cell);setViewing(cell);};
   return <div className="reference-editor">
-    <ReferenceViewer project={project} cell={viewing} onCell={open} onClose={()=>setViewing(undefined)} run={run} busy={busy}/>
+    <ReferenceViewer project={project} cell={viewing} onCell={open} onClose={()=>setViewing(undefined)} run={run} busy={busy} drafts={drafts}/>
     <div className="direction-board">
       <div className="inline spread input-label"><span>{t('inputs.directions')}<Need need="required"/></span><span className="mono soft-count">{Object.keys(project.masters).length}/8</span></div>
       <small className="field-hint">{t(Object.keys(project.masters).length?'inputs.directionsOpen':'inputs.directionsNeed')}</small>

@@ -78,6 +78,8 @@ def checked_reference(p, image_id):
     if not image_id:
         return None
     image = p.artifact(image_id, "image")
+    if image_id in p.hidden()["image"]:
+        raise Notice("error.imageRemoved", "This reference image was removed; restore it or choose another one")
     return {k: image[k] for k in ("id", "path", "sha256")}
 
 
@@ -374,6 +376,8 @@ def editor_image(p, reference, name):
     images = p.items("image")
     existing = next((img for img in images if img["path"] == reference["path"] and img["sha256"] == reference["sha256"]), None)
     if existing:
+        if existing["id"] in p.hidden()["image"]:
+            p.hide("image", [existing["id"]], False)
         return existing["id"]
     path = core.contained(p.root, reference["path"])
     if core.digest(path) != reference["sha256"]:

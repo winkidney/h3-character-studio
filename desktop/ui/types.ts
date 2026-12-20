@@ -27,7 +27,9 @@ export type JobState = 'queued'|'running'|'reconcile'|'cancelling'|'unknown'|'do
 export type Job = {id: string; label: string; state: JobState; kind: 'image' | 'h3' | 'pixels' | 'motion-preview' | 'motion-extract';
   detail: string; created:number; reference_motion?: string;
   action?: Motion; direction?: Direction; action_id?: string; name?: string; version?:Version; source?: string;
-  progress?: Message; max_edge_fit_error?: number; edge_finish?:boolean; issue?: Message};
+  progress?: Message; max_edge_fit_error?: number; edge_finish?:boolean; issue?: Message;
+  /** A later attempt of this task exists, so its failure is resolved. */
+  retried?: boolean};
 export type PixelEdgeFailure = {frame:number; x:number; y:number; fit_error:number; limit:number};
 export type MotionDraft = {action:Motion; direction:Direction; prompt:string; prompt_mode:'verbatim'|'studio'; seed:string; background:string;
   view_id:string; identity_id:string; auto_pixels:boolean; anchor_end:boolean; allow_upscale:boolean;
@@ -105,9 +107,15 @@ export type Project = {id: string; root: string; name: string; sample?: string|n
   masters: Partial<Record<Direction,string>>; references: string[]; images: Image[]; sources: Source[]; renders: Render[];
   canvas_positions: Partial<Record<string,{x:number;y:number}>>; saved_templates: Template[]; jobs: Job[];
   job_counts:Partial<Record<JobState,number>>; postprocess?: PostSettings|null;
+  /** Failures not yet retried or cleared from the task list. */
+  failed_open: number;
+  /** Clips, finished versions and images the user removed from view; their files stay. */
+  removed: Removed[]; images_in_use: string[];
   reference_motions: ReferenceMotion[]; motions: MotionRecord[];
   /** Why the last canvas frame was shown without post-processing. */
   postprocess_issue?: string|null};
+export type Removed = {kind:'source'|'render'|'image'; id:string; label:string; direction?:Direction|null; path:string|null;
+  version:Version|null; renders:number};
 export type H3Readiness = {phase:'checking'|'starting'|'ready'} |
   {phase:'blocked'|'failed'; issue:Issue};
 // What `update.check` returns; `error` is a message key.

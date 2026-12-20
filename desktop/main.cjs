@@ -14,7 +14,7 @@ const offlineDownloads = 'https://slassgear.com/downloads/#h3-character-studio';
 const ops = new Set([
   'state', 'project.open', 'project.new', 'project.sample', 'project.save', 'project.position',
   'image.check', 'image.import', 'image.identity', 'image.master', 'h3.enqueueNodes', 'h3.recipe', 'h3.details', 'h3.previewPrompt', 'h3.check', 'source.import',
-  'pixels.enqueue', 'pixels.edge_failure', 'sprites.export', 'queue.pause', 'queue.cancel', 'queue.retry', 'queue.history',
+  'pixels.enqueue', 'pixels.edge_failure', 'sprites.export', 'queue.pause', 'queue.cancel', 'queue.retry', 'queue.history', 'queue.archive', 'project.hide',
   'native.open', 'native.resume', 'models.select', 'models.download', 'pack.install', 'runtime.select', 'runtime.auto',
   'bundle.inspect', 'bundle.install', 'h3.prepare', 'engine.select', 'tela.install', 'setup.cancel', 'setup.sources', 'source.matte_export', 'source.matte_import',
   'matting.update', 'update.check',

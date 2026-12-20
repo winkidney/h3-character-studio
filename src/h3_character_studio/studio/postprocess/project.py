@@ -89,7 +89,9 @@ def default_samples(p):
         except ValueError:
             continue
     if not out:
-        out = [source["frames"][0]["path"] for source in p.items("source") if source.get("frames")][-8:]
+        hidden = p.hidden()["source"]
+        out = [source["frames"][0]["path"] for source in p.items("source")
+               if source.get("frames") and source["id"] not in hidden][-8:]
     return out
 
 
@@ -103,7 +105,11 @@ def frame_rows(render, size=None):
 def sprite_paths(p):
     """A few finished sprite frames per clip: accents that only show at sprite size are looked for there."""
     paths = []
+    hidden = p.hidden()
     for render in reversed(p.items("render")):
+        # Removed versions are not what the user is matching colours against.
+        if render["id"] in hidden["render"] or render.get("source") in hidden["source"]:
+            continue
         variant = frame_rows(render)
         if not variant or not variant["frames"]:
             continue

@@ -825,6 +825,184 @@ test('one direction unlocks the same card, and external PNGs can start independe
   }
 });
 
+test('removed versions, clips, images and task records leave the lists and can come back',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-removal-'));
+  const data=path.join(root,'studio');
+  const target=path.join(root,'project');
+  await mkdir(target);
+  await preset(data);
+  let app;
+  try {
+    app=await launch(data);
+    const page=await app.firstWindow();
+    const errors=[];
+    page.on('pageerror',error=>errors.push(String(error)));
+    await pickFolder(app,target);
+    await page.getByLabel('Motion template',{exact:true}).selectOption('original');
+    await page.getByRole('button',{name:'New project (your own character)'}).click();
+    await expect(card(page,'design')).toBeVisible();
+    await page.evaluate(()=>{window.asked=[];window.confirm=message=>{window.asked.push(message);return true;};});
+    const asked=()=>page.evaluate(()=>window.asked.at(-1));
+    const files=['000','001'].map(i=>fileURLToPath(new URL('./fixtures/walk-S/'+i+'.png',import.meta.url)));
+    await picks(app,files);
+    const imported=[];
+    for(const count of [1,2]){
+      await page.getByRole('button',{name:'Import original PNG frames',exact:true}).click();
+      await page.getByRole('dialog').getByRole('button',{name:'Choose ordered PNG files'}).click();
+      await expect.poll(async()=>(await state(page)).project.sources.length).toBe(count);
+      const source=(await state(page)).project.sources.find(s=>!imported.includes(s.id));
+      imported.push(source.id);
+      await jump(page,'pixel-'+source.id);
+      await card(page,'pixel-'+source.id).getByRole('button',{name:'Render pixel version'}).click();
+      await expect.poll(async()=>(await state(page)).project.renders.length).toBe(count);
+    }
+    const [first,second]=imported;
+    const panel=card(page,'pixel-'+first);
+    const output=card(page,'export');
+    const kept=(await state(page)).project.renders.find(r=>r.source===first);
+
+    await test.step('A cancelled run is not done and export says which version it falls back to',async()=>{
+      await page.getByRole('button',{name:/^Task queue ·/}).click();
+      const tasks=page.getByRole('complementary',{name:'Task queue',exact:true});
+      await tasks.getByRole('button',{name:'Pause dispatch'}).click();
+      await jump(page,'pixel-'+first);
+      await panel.getByRole('button',{name:'Render pixel version'}).click();
+      await expect.poll(async()=>(await state(page)).project.jobs.filter(j=>j.state==='queued').length).toBe(1);
+      const queued=(await state(page)).project.jobs.find(j=>j.state==='queued');
+      await tasks.locator(`[data-job="${queued.id}"]`).getByRole('button',{name:'Cancel',exact:true}).click();
+      await expect(panel).toHaveAttribute('data-state','todo');
+      await expect(panel.getByTestId('pixel-unfinished')).toContainText('did not finish');
+      await jump(page,'export');
+      await output.locator('details.export-picks > summary').click();
+      await expect(output.locator(`.export-row[data-group="${first}"]`).getByTestId('export-stale'))
+        .toHaveText('Newest processing was cancelled; Finish v1 will be exported');
+      await expect(output.getByTestId('export-stale-summary')).toContainText('for 1 of the included clips');
+      await expect(output.getByRole('button',{name:'Export finished versions · 2'})).toBeEnabled();
+      await page.screenshot({path:testInfo.outputPath('export-stale.png'),animations:'disabled'});
+      // Removing that record keeps the older version as the result.
+      await tasks.locator(`[data-job="${queued.id}"]`).getByRole('button',{name:'Remove record'}).click();
+      await expect(tasks.locator(`[data-job="${queued.id}"]`)).toHaveCount(0);
+      await expect(panel).toHaveAttribute('data-state','done');
+      await expect(output.getByTestId('export-stale')).toHaveCount(0);
+      await tasks.getByRole('button',{name:'Resume dispatch'}).click();
+      await tasks.getByRole('button',{name:'Clear finished'}).click();
+      expect(await asked()).toBe('Clear 2 finished task records? Clips and versions they made are not affected.');
+      await expect(tasks.getByText('No tasks in this project.')).toBeVisible();
+      await expect(tasks.getByRole('button',{name:'Clear finished'})).toBeDisabled();
+      expect((await state(page)).project.renders).toHaveLength(2);
+      await page.getByRole('button',{name:/^Task queue ·/}).click();
+    });
+
+    await test.step('Removed versions and clips leave the cards and export, and come back',async()=>{
+      await jump(page,'pixel-'+first);
+      await panel.getByRole('button',{name:'Remove this finished version'}).click();
+      expect(await asked()).toMatch(/^Remove “.*Finish v1”\?\n\nThe files stay in the project/);
+      await expect(panel.getByLabel('Finished version',{exact:true})).toHaveCount(0);
+      await expect(output.locator('.export-row')).toHaveCount(1);
+      await jump(page,'export');
+      await output.locator(`.export-row[data-group="${second}"]`).getByRole('button',{name:/^Remove from the project/}).click();
+      expect(await asked()).toMatch(/^Remove all 1 raw versions of “.*” and their finished versions\? The card goes away\./);
+      await expect(card(page,'pixel-'+second)).toHaveCount(0);
+      await expect(output.locator('.export-row')).toHaveCount(0);
+      const removed=page.getByTestId('removed-open');
+      await expect(removed).toHaveText('Removed · 2');
+      await removed.click();
+      const dialog=page.getByRole('dialog');
+      await expect(dialog.locator('[data-removed]')).toHaveCount(2);
+      await expect(dialog.locator(`[data-removed="${second}"]`)).toContainText('with 1 finished versions');
+      await page.screenshot({path:testInfo.outputPath('removed-dialog.png'),animations:'disabled'});
+      await dialog.locator(`[data-removed="${second}"]`).getByRole('button',{name:/^Restore · /}).click();
+      await dialog.locator(`[data-removed="${kept.id}"]`).getByRole('button',{name:/^Restore · /}).click();
+      await expect(dialog).toBeHidden();
+      await expect(removed).toHaveCount(0);
+      await expect(card(page,'pixel-'+second)).toHaveCount(1);
+      await expect(panel.getByLabel('Finished version',{exact:true})).toHaveCount(1);
+      // A clip without a motion card is removed from its finishing card's menu.
+      await jump(page,'pixel-'+second);
+      await card(page,'pixel-'+second).getByRole('button',{name:/^More actions for/}).click();
+      await page.getByRole('menuitem',{name:'Remove these clips'}).click();
+      await expect(card(page,'pixel-'+second)).toHaveCount(0);
+      expect((await state(page)).project.removed.map(row=>row.id)).toEqual([second]);
+    });
+
+    await test.step('Previews can fill the app window and fit their frames',async()=>{
+      await jump(page,'pixel-'+first);
+      await panel.getByRole('button',{name:'Enlarge preview'}).last().click();
+      const dialog=page.getByRole('dialog');
+      const viewport=page.viewportSize()??await page.evaluate(()=>({width:innerWidth,height:innerHeight}));
+      await dialog.getByRole('button',{name:'Fill the window'}).click();
+      await expect.poll(async()=>(await dialog.boundingBox()).width).toBeGreaterThan(viewport.width-30);
+      const screen=dialog.locator('.pixel-screen').first();
+      const before=(await screen.boundingBox()).width;
+      await dialog.getByLabel('Preview magnification').selectOption('fit');
+      await expect.poll(async()=>(await screen.boundingBox()).width).toBeGreaterThan(before);
+      const scroller=await dialog.locator('.preview-scroll').boundingBox();
+      for(const frame of await dialog.locator('.pixel-screen').all()){
+        const box=await frame.boundingBox();
+        expect(box.x+box.width).toBeLessThanOrEqual(scroller.x+scroller.width+1);
+        expect(box.y+box.height).toBeLessThanOrEqual(scroller.y+scroller.height+1);
+      }
+      await page.screenshot({path:testInfo.outputPath('preview-fit.png'),animations:'disabled'});
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      // The choice is remembered for the next preview.
+      await panel.getByRole('button',{name:'Enlarge preview'}).last().click();
+      await expect(dialog.getByRole('button',{name:'Restore size'})).toHaveAttribute('aria-pressed','true');
+      await dialog.getByRole('button',{name:'Restore size'}).click();
+      await expect.poll(async()=>(await dialog.boundingBox()).width).toBeLessThan(viewport.width-30);
+      await page.keyboard.press('Escape');
+    });
+
+    await test.step('Imported reference images can be removed once nothing uses them',async()=>{
+      await jump(page,'design');
+      await pickFolder(app,fileURLToPath(new URL('../../examples/presets/acheng/N.png',import.meta.url)));
+      await importDirection(page,'N','North');
+      const view=viewer(page);
+      await expect(view.getByRole('img',{name:'N · North'})).toBeVisible();
+      await view.getByRole('button',{name:'Fill the window'}).click();
+      const viewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight}));
+      await expect.poll(async()=>(await view.boundingBox()).height).toBeGreaterThan(viewport.height-30);
+      await view.locator('.imported-images summary').click();
+      await expect(view.locator('.imported-images li')).toHaveCount(1);
+      await expect(view.locator('.imported-images li')).toContainText('In use by the design, a direction or a motion');
+      await expect(view.locator('.imported-images li').getByRole('button',{name:/^Remove image/})).toHaveCount(0);
+      await pickFolder(app,fileURLToPath(new URL('../../examples/presets/acheng/S.png',import.meta.url)));
+      await view.getByRole('button',{name:'Replace N reference…'}).click();
+      await expect(view.locator('.imported-images li')).toHaveCount(2);
+      const unused=view.locator('.imported-images li').filter({has:page.getByRole('button',{name:/^Remove image/})});
+      await expect(unused).toHaveCount(1);
+      await page.screenshot({path:testInfo.outputPath('reference-images.png'),animations:'disabled'});
+      await unused.getByRole('button',{name:/^Remove image/}).click();
+      expect(await asked()).toMatch(/^Remove the image “.*” from the lists\?/);
+      await expect(view.locator('.imported-images li')).toHaveCount(1);
+      await view.getByRole('button',{name:'Restore size'}).click();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('removed-open')).toHaveText('Removed · 2');
+    });
+
+    await test.step('In the smallest window the removed list and export rows still fit',async()=>{
+      await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1040,740));
+      await expect.poll(()=>page.evaluate(()=>innerWidth)).toBeLessThanOrEqual(1040);
+      await jump(page,'export');
+      await expect(output).toBeInViewport();
+      await page.screenshot({path:testInfo.outputPath('export-small.png'),animations:'disabled'});
+      await page.getByTestId('removed-open').click();
+      const dialog=page.getByRole('dialog');
+      const box=await dialog.boundingBox();
+      const size=await page.evaluate(()=>({width:innerWidth,height:innerHeight}));
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x+box.width).toBeLessThanOrEqual(size.width);
+      expect(box.y+box.height).toBeLessThanOrEqual(size.height);
+      await page.screenshot({path:testInfo.outputPath('removed-small.png'),animations:'disabled'});
+      await page.keyboard.press('Escape');
+    });
+    expect(errors).toEqual([]);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
 test('one Settings dialog changes theme and language without losing a draft',async({},testInfo)=>{
   const root=await mkdtemp(path.join(tmpdir(),'h3-workbench-theme-'));
   const data=path.join(root,'studio');

@@ -89,7 +89,9 @@ export function pixelStep(project:Project, state:State, sources:Source[], curren
   if(active.length)return running(active);
   const last=newest(jobs.filter(job=>job.source===current.id));
   if(last?.state==='failed')return {status:'failed',reason:last.issue??{key:'board.stepFailed'}};
-  if(renders.length)return {status:'done'};
+  // An older finished version does not make a cancelled newest run done; clearing that task record does.
+  const unfinished=last?.state==='cancelled'||last?.state==='interrupted';
+  if(renders.length&&!unfinished)return {status:'done'};
   return {status:'todo',reason:pixelBlocker(settings,state,current)};
 }
 

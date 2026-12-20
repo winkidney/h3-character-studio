@@ -60,8 +60,12 @@ def workspace(project, data, actions):
                 continue
         kept[id] = row
     bindings = {}
+    hidden = project.hidden()
     for branch, source_id in inputs.items():
         source = project.artifact(assert_id(source_id), "source")
+        if source_id in hidden["source"]:
+            # A pin on a removed version is dropped: the branch follows the newest version still shown.
+            continue
         action_id = source.get("provenance", {}).get("action_id")
         if branch == action_id and branch not in allowed:
             # A removed action does not remove the raw footage or its saved selection.
@@ -73,8 +77,12 @@ def workspace(project, data, actions):
     if (sizes is not None and (not isinstance(sizes, list) or len(sizes) > len(SIZES))
             or not isinstance(ids, list) or len(ids) > 2048):
         raise ValueError("Invalid export selection")
+    shown = []
     for id in ids:
-        project.artifact(assert_id(id), "render")
+        render = project.artifact(assert_id(id), "render")
+        if id not in hidden["render"] and render.get("source") not in hidden["source"]:
+            shown.append(id)
+    ids = shown
     if (not isinstance(skip, list) or len(skip) > 2048
             or any(not isinstance(group, str) or not TAKE_GROUP.fullmatch(group) for group in skip)):
         raise ValueError("Invalid export selection")

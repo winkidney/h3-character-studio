@@ -21,6 +21,9 @@ from . import pixels
 from .pixels import DEFAULT_SIZES, SIZES, freeze_options, read_png, relative, validate_sizes
 
 EXPORT_FORMATS = ("frames", "atlas", "webp")
+# Kinds the user can remove from view. Removal only hides them: ids stay referenced by runs, shares and caches.
+HIDEABLE = ("source", "render", "image")
+FINISHED_STATES = ("done", "failed", "cancelled", "interrupted")
 
 TEMPLATES = read_json(workflow.DATA / "desktop-templates.json")
 TEMPLATES_ZH = read_json(workflow.DATA / "desktop-templates.zh-CN.json")
@@ -77,8 +80,14 @@ class Project:
                 ("preset", "null"), ("library_origin", "null"), ("action_nodes", "null"), ("pixel_draft", "{}"),
                 ("canvas_draft", "{}"), ("canvas_positions", "{}"), ("global_prompt", "{}"),
                 ("action_migration_archive", "{}"), ("postprocess", "null"), ("reference_motions", "[]"),
+                ("hidden", json.dumps({kind: [] for kind in HIDEABLE})),
             ))
+            if not any(row["name"] == "archived" for row in db.execute("PRAGMA table_info(job)")):
+                # A removed task record stays for retries and receipts; it only leaves the task list and counts.
+                db.execute("ALTER TABLE job ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
             db.execute("CREATE INDEX IF NOT EXISTS job_newest ON job(created DESC,id DESC)")
+            # The task list and failure count look up each task's retries on every refresh.
+            db.execute("CREATE INDEX IF NOT EXISTS job_retry ON job(retry_of)")
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='version'").fetchone():
                 db.execute("""CREATE TABLE version(id TEXT PRIMARY KEY, scope TEXT NOT NULL,
                               number INTEGER NOT NULL, created REAL NOT NULL, UNIQUE(scope, number))""")
@@ -345,6 +354,7 @@ class Project:
             if issue:
                 row["issue"] = issue
         row["version"] = version
+        row["retried"] = bool(row.get("retried"))
         row["label"] = spec.get("label", row["kind"])
         for key in ("action", "direction", "action_id", "name", "reference_motion"):
             if key in spec:
@@ -359,8 +369,8 @@ class Project:
 
     def task_rows(self, predicate, arguments, limit=""):
         with self.lock:
-            rows = self.db.execute("""SELECT job.*, version.number AS version_number, version.created AS version_created
-                FROM job LEFT JOIN version ON version.id=job.id WHERE """ + predicate
+            rows = self.db.execute("""SELECT job.*, version.number AS version_number, version.created AS version_created,
+                """ + self.RETRIED + """ AS retried FROM job LEFT JOIN version ON version.id=job.id WHERE """ + predicate
                 + " ORDER BY job.created DESC,job.id DESC " + limit, arguments).fetchall()
         jobs = []
         for raw in rows:
@@ -369,18 +379,110 @@ class Project:
             jobs.append(self.task_summary(row, None if number is None else dict(number=number, created=created)))
         return jobs
 
+    # A failed task is resolved once a retry of it exists; that retry then speaks for itself.
+    RETRIED = "EXISTS(SELECT 1 FROM job AS retry WHERE retry.retry_of=job.id AND retry.kind=job.kind)"
+    UNRESOLVED_FAILURE = "job.state='failed' AND NOT " + RETRIED
+
     def task_page(self, before, *, failed=False):
         id, created = assert_id(before["id"]), before["created"]
         if type(created) not in (int, float) or not 0 <= created <= 1e12:
             raise ValueError("Invalid task history cursor")
-        jobs = self.task_rows("(job.created<? OR (job.created=? AND job.id<?)) AND (?=0 OR job.state='failed')",
-                              (created, created, id, failed), "LIMIT 101")
+        jobs = self.task_rows("(job.created<? OR (job.created=? AND job.id<?)) AND job.archived=0 AND (?=0 OR "
+                              + self.UNRESOLVED_FAILURE + ")", (created, created, id, failed), "LIMIT 101")
         return {"jobs": jobs[:100], "more": len(jobs) > 100}
 
     def task_statuses(self, ids):
         if not isinstance(ids, list) or not 1 <= len(ids) <= 200:
             raise ValueError("Select up to 200 tasks")
         return self.task_rows("job.id IN (" + ",".join("?" for _ in ids) + ")", [assert_id(id) for id in ids])
+
+    def archive_tasks(self, ids=None):
+        """Drop finished task records from the list; ``None`` drops every finished one. Results are untouched."""
+        finished = ",".join(f"'{state}'" for state in FINISHED_STATES)
+        with self.transaction() as db:
+            if ids is None:
+                db.execute(f"UPDATE job SET archived=1 WHERE state IN ({finished})")
+                return
+            if not isinstance(ids, list) or not 1 <= len(ids) <= 200:
+                raise ValueError("Select up to 200 tasks")
+            ids = [assert_id(id) for id in ids]
+            db.execute(f"UPDATE job SET archived=1 WHERE state IN ({finished}) AND id IN ("
+                       + ",".join("?" for _ in ids) + ")", ids)
+
+    def hidden(self):
+        value = self.get("hidden")
+        return {kind: set(value.get(kind, ())) for kind in HIDEABLE}
+
+    def images_in_use(self):
+        """Images the design, the direction masters, the shared references or an action still point at."""
+        with self.lock:
+            masters = [*self.get("masters").values()]
+            for scope in self.get("masters_by_design").values():
+                masters += scope.values()
+            used = {self.get("identity"), self.get("selected"), *self.get("references"), *masters}
+            for id in masters:
+                try:
+                    used.add(self.artifact(id, "image")["provenance"].get("source"))
+                except ValueError:
+                    continue
+            for node in self.get("action_nodes") or []:
+                used.update((node.get("view_id"), node.get("common", {}).get("identity_id")))
+                used.update(row.get("view_id") for row in (node.get("overrides") or {}).values())
+        used.discard(None)
+        used.discard("")
+        return used
+
+    def hide(self, kind, ids, hidden=True):
+        """Remove clips, finished versions or imported images from view, or bring them back. Files are kept."""
+        if kind not in HIDEABLE or not isinstance(ids, list) or not 1 <= len(ids) <= 2048 or type(hidden) is not bool:
+            raise ValueError("Invalid removal")
+        ids = list(dict.fromkeys(assert_id(id) for id in ids))
+        with self.transaction() as db:
+            records = [self.artifact(id, kind) for id in ids]
+            if hidden and kind == "image" and set(ids) & self.images_in_use():
+                raise Notice("error.imageInUse", "This image is still used by the design, a direction or an action")
+            value = self.get("hidden")
+            current = value.get(kind, [])
+            value[kind] = [*current, *(id for id in ids if id not in current)] if hidden else [
+                id for id in current if id not in ids]
+            workspace = {"hidden": value}
+            if hidden and kind in ("source", "render"):
+                # Pins on a removed version fall back to the newest one still shown.
+                draft = self.get("canvas_draft")
+                gone = set(ids) if kind == "render" else {
+                    render["id"] for render in self.items("render") if render.get("source") in ids}
+                if kind == "source":
+                    draft["inputs"] = {k: v for k, v in draft.get("inputs", {}).items() if v not in ids}
+                draft["export_ids"] = [id for id in draft.get("export_ids", []) if id not in gone]
+                workspace["canvas_draft"] = draft
+            self.store_workspace(db, workspace)
+        return records
+
+    def visible(self, kind, id):
+        """Raise when the artifact is removed from view, so it cannot be exported or chosen by mistake."""
+        record = self.artifact(id, kind)
+        hidden = self.hidden()
+        if id in hidden[kind] or (kind == "render" and record.get("source") in hidden["source"]):
+            raise Notice("error.removedArtifact", "This version was removed; restore it before using it")
+        return record
+
+    def removed(self, hidden, versions, sources, renders, images):
+        rows = []
+        for kind, items in (("source", sources), ("render", renders), ("image", images)):
+            for item in items:
+                if item["id"] not in hidden[kind] or (kind == "render" and item.get("source") in hidden["source"]):
+                    continue
+                if kind == "source":
+                    path = item["frames"][0]["path"] if item.get("frames") else None
+                elif kind == "render":
+                    frames = (item.get("variants") or [{}])[0].get("frames") or []
+                    path = frames[0]["path"] if frames else None
+                else:
+                    path = item["path"]
+                rows.append({"kind": kind, "id": item["id"], "label": item.get("label", ""),
+                             "direction": item.get("direction"), "path": path, "version": versions.get(item["id"]),
+                             "renders": sum(r.get("source") == item["id"] for r in renders) if kind == "source" else 0})
+        return rows
 
     def snapshot(self):
         with self.lock:
@@ -389,14 +491,27 @@ class Project:
             versions = {row["id"]: {"number": row["number"], "created": row["created"]}
                         for row in self.db.execute("SELECT id,number,created FROM version")}
             jobs = [self.task_summary(row, versions.get(row["id"])) for row in self.db.execute(
-                """SELECT * FROM job WHERE state IN ('queued','running','reconcile','cancelling','unknown')
-                   OR id IN (SELECT id FROM job ORDER BY created DESC,id DESC LIMIT 200) ORDER BY created DESC,id DESC""")]
-            counts = {row["state"]: row["total"] for row in self.db.execute("SELECT state,COUNT(*) AS total FROM job GROUP BY state")}
+                """SELECT *, """ + self.RETRIED + """ AS retried FROM job
+                   WHERE state IN ('queued','running','reconcile','cancelling','unknown')
+                   OR id IN (SELECT id FROM job WHERE archived=0 ORDER BY created DESC,id DESC LIMIT 200)
+                   ORDER BY created DESC,id DESC""")]
+            counts = {row["state"]: row["total"] for row in self.db.execute(
+                "SELECT state,COUNT(*) AS total FROM job WHERE archived=0 GROUP BY state")}
+            # Failures not yet retried or cleared: what still needs the user's attention.
+            failed_open = self.db.execute("SELECT COUNT(*) FROM job WHERE archived=0 AND "
+                                          + self.UNRESOLVED_FAILURE).fetchone()[0]
+            hidden = self.hidden()
             sources = [dict(item, version=versions.get(item["id"])) for item in self.items("source")]
             renders = [dict(item, version=versions.get(item["id"])) for item in self.items("render")]
-        return {**profile, "root": str(self.root), "images": self.items("image"), "motions": self.items("motion"),
-                "sources": sources,
-                "renders": renders, "jobs": jobs, "job_counts": counts}
+            images = self.items("image")
+            removed = self.removed(hidden, versions, sources, renders, images)
+            in_use = sorted(self.images_in_use())
+        gone = hidden["source"]
+        return {**profile, "root": str(self.root), "images": [i for i in images if i["id"] not in hidden["image"]],
+                "motions": self.items("motion"), "sources": [s for s in sources if s["id"] not in gone],
+                "renders": [r for r in renders if r["id"] not in hidden["render"] and r.get("source") not in gone],
+                "removed": removed, "images_in_use": in_use, "jobs": jobs, "job_counts": counts,
+                "failed_open": failed_open}
 
     def asset_path(self, name):
         if not isinstance(name, str) or len(name) > 500 or "\\" in name or ":" in name:
@@ -448,7 +563,8 @@ class Project:
             output.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(entry, output)
             if core.digest(output) != sha:
-                raise ValueError("Export frame or atlas failed its digest check")
+                raise Notice("error.exportFileChanged", "A finished frame or atlas changed on disk after processing; "
+                             "process the clip again before exporting")
             sums[relative(stage, output)] = sha
 
         def copy_variant(path, manifest_sha, destination):
@@ -477,7 +593,7 @@ class Project:
                     raise InterruptedError("Export cancelled")
                 progress({"key": "progress.export", "values": {"count": done, "total": len(ids)}})
                 assert_id(id)
-                render = self.artifact(id, "render")
+                render = self.visible("render", id)
                 have = {variant["size"] for variant in render["variants"]}
                 missing = next((size for size in sizes if size not in have), None)
                 if missing is not None:
@@ -502,7 +618,9 @@ class Project:
                         continue
                     path = core.contained(self.root, variant["manifest"])
                     if core.digest(path) != variant["sha256"]:
-                        raise ValueError("Export manifest was modified")
+                        raise Notice("error.exportModified", f"{render['label']}: a finished file changed on disk "
+                                     "after processing; process it again before exporting",
+                                     {"label": f'{render["label"]} · {render["direction"]}'})
                     manifest_sha = variant["sha256"]
                     if post:
                         path = post.variant(render, variant, stage / ".post" / folder_name / str(variant["size"]))

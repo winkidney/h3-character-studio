@@ -2,6 +2,7 @@ import {createContext, useContext, useEffect, useState, type ReactNode} from 're
 import {ExpandIcon, FilmIcon, PauseIcon, PlayIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger} from '@/components/ui/dialog';
+import {MaximizeButton, useMaximized} from './dialog-size';
 import {renderTitle, sourceTitle} from './history';
 import {useI18n} from './i18n';
 import {Preview} from './preview';
@@ -17,7 +18,9 @@ export function PlaybackProvider({children}:{children:ReactNode}) {
 
 export function PreviewContent({project,picked,title}:{project:Project;picked:string;title:string}) {
   const {t}=useI18n();
-  return <DialogContent className="clip-dialog">
+  const [maximized,toggle]=useMaximized();
+  return <DialogContent className={maximized?'clip-dialog dialog-max':'clip-dialog'}>
+    <MaximizeButton maximized={maximized} toggle={toggle}/>
     <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{t('board.previewHelp')}</DialogDescription></DialogHeader>
     <Preview project={project} picked={picked}/>
   </DialogContent>;

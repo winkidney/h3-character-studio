@@ -112,9 +112,9 @@ function asEdges(links:CardLink[]):Edge[] {
 }
 
 type CanvasProps={cards:CardSpec[];links:CardLink[];focus?:CardFocus;move:(id:string,position:XYPosition)=>void;
-  dark:boolean;add:ReactNode;onImport:()=>void;guide?:ReactNode};
+  dark:boolean;add:ReactNode;onImport:()=>void;guide?:ReactNode;tools?:ReactNode};
 
-function Flow({cards,links,focus,move,dark,add,onImport,guide}:CanvasProps) {
+function Flow({cards,links,focus,move,dark,add,onImport,guide,tools}:CanvasProps) {
   const {t}=useI18n();
   const container=useRef<HTMLDivElement>(null);
   const {getNode,setViewport}=useReactFlow<CardNode,Edge>();
@@ -150,6 +150,7 @@ function Flow({cards,links,focus,move,dark,add,onImport,guide}:CanvasProps) {
       <div className="inline flow-tools">
         {add}
         <Button variant="outline" size="sm" onClick={onImport}><FilmIcon/>{t('pixel.import')}</Button>
+        {tools}
         <div className="flow-locate"><LocateFixedIcon size={14}/><NativeSelect value="" size="sm" aria-label={t('board.jump')}
           onChange={e=>{if(e.target.value)center(e.target.value);}}>
           <option value="">{t('board.jump')}</option>

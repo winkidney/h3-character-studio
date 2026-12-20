@@ -67,6 +67,28 @@ export function exportPicks(project:Project, actions:ActionNode[], draft:CanvasD
     skipped:skip.has(group),count:row.count}));
 }
 
+/** Why an unpinned export row falls back to an older finished version than the newest work on its take group. */
+export function exportFreshness(project:Project, actions:ActionNode[], draft:CanvasDraft, pick:ExportPick) {
+  if(pick.pinned)return undefined;
+  const sources=project.sources.filter(source=>takeGroup(source,actions)===pick.group);
+  const ids=new Set(sources.map(source=>source.id));
+  const after=pick.render.version.created;
+  // A raw version pinned on the finishing card was chosen on purpose: only work on it is news, not newer raw clips.
+  const pinned=Object.values(draft.inputs).find(id=>ids.has(id));
+  const newer=project.jobs.filter(job=>job.kind==='pixels'&&!!job.source&&(pinned?job.source===pinned:ids.has(job.source))
+    &&job.id!==pick.render.id&&job.created>after).sort((a,b)=>b.created-a.created)[0];
+  if(newer&&taskActive(newer))return 'export.staleRunning' as const;
+  if(newer?.state==='failed')return 'export.staleFailed' as const;
+  if(newer?.state==='cancelled'||newer?.state==='interrupted')return 'export.staleCancelled' as const;
+  if(pinned)return undefined;
+  const latest=sources.slice().sort((a,b)=>b.version.created-a.version.created)[0];
+  // A raw clip processed before, whose finished versions were removed since, is not unprocessed.
+  if(latest&&latest.id!==pick.render.source&&latest.version.created>after
+    &&!project.jobs.some(job=>job.kind==='pixels'&&job.source===latest.id))
+    return 'export.staleUnprocessed' as const;
+  return undefined;
+}
+
 /** Pin one finished version for its take group, or follow the newest again (id null). */
 export function pinRender(draft:CanvasDraft, project:Project, actions:ActionNode[], group:string, id:string|null):CanvasDraft {
   const sources=new Map(project.sources.map(source=>[source.id,source]));

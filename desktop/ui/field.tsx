@@ -1,4 +1,4 @@
-import {cloneElement, useId, type ReactElement} from 'react';
+import {cloneElement, useId, type ReactElement, type ReactNode} from 'react';
 import {Label} from '@/components/ui/label';
 import {useI18n} from './i18n';
 
@@ -8,8 +8,9 @@ type Control = ReactElement<{id?: string; 'aria-invalid'?: boolean; 'aria-descri
  * A labelled control. `need` marks it required or optional; `error` (shown instead of `hint`) explains what to fix.
  * The visible tag stays out of the accessible name; the note below carries it for screen readers.
  */
-export function Field({label,children,need,hint,error}:{label:string;children:Control;need?:'required'|'optional';
-  hint?:string;error?:string}) {
+/** `action` is a small button for the value, at the end of the label row (outside the label). */
+export function Field({label,children,need,hint,error,action}:{label:string;children:Control;need?:'required'|'optional';
+  hint?:string;error?:string;action?:ReactNode}) {
   const {t}=useI18n();
   const id=useId(), note=id+'-note';
   const needText=need&&t(need==='required'?'field.required':'field.optional');
@@ -17,7 +18,8 @@ export function Field({label,children,need,hint,error}:{label:string;children:Co
   return <div className="inspector-field" data-invalid={error?'true':undefined}>
     {/* The tag sits beside the label, not inside it, so the control's accessible name stays the bare label. */}
     <div className="field-label"><Label htmlFor={id}>{label}</Label>
-      {needText&&<span className={'field-need '+need} aria-hidden="true">{needText}</span>}</div>
+      {needText&&<span className={'field-need '+need} aria-hidden="true">{needText}</span>}
+      {action&&<span className="field-action">{action}</span>}</div>
     {cloneElement(children,{id,...(error?{'aria-invalid':true}:{}),...(described?{'aria-describedby':note}:{})})}
     {described&&<small id={note} className={error?'field-error':'field-hint'} role={error?'alert':undefined}>
       {needText&&<span className="sr-only">{needText}. </span>}{error??hint}</small>}
