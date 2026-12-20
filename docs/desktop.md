@@ -80,7 +80,7 @@ Studio 启动时向 `https://slassgear.com/downloads/h3-character-studio/latest.
 - **全局参数**：**取帧帧率**（1–60，默认 12 FPS）决定每秒取几帧，**倍速**（0.1–4，默认 1×）在取帧之后调整快慢，不改变帧数。73 帧、24 fps 的待机在 12 FPS、1× 下是 37 帧、3 秒；0.5× 仍是 37 帧，每帧停两倍时间，共 6 秒。取帧帧率不低于原动画时保留全部原帧。
 - **单个动画**：加工卡的成品预览下方有 **抽帧** 一栏。没改过时显示「跟随全局」和当前全局值；点 **调整** 可单独改开关、帧率或倍速，改过后边框高亮，显示「已修改」，逐项列出当前值和全局值，可逐项或全部恢复默认。没改的字段继续跟随全局。设置属于导出列表里的那一行，重新加工出新版本后仍然有效；行走和跑步可以一键用到其他方向。抽帧卡列出所有有单独设置的动画，导出列表也有同样的标签。全局关闭时，也可以只为某个动画开启。
 - **自定义帧**：点 **自定义帧…** 打开内嵌的 SG-06 像素动画节拍台。在时间轴上删除、复制、排序、把原帧放回任意位置、调整停留时间，也可以修补像素，点 **用于 Rift Frame** 即带回。帧的顺序和时间用于所有尺寸，倍速仍然生效；修补的像素只用于正在编辑的尺寸，在 **调整 → 编辑尺寸** 里选。修补的图带着当时的颜色，之后改了颜色后处理会有提示。没有改动就带回，仍算跟随全局。
-  自定义帧只属于那一个加工版本；新版本帧数相同时，界面提供 **沿用**，不带修补的像素。也可以在 **调整 → 用网页版编辑** 里导出 `.beatcel` 文件，在网页版编辑后导入；或用命令 `rift-frame cadence frames` 直接指定帧序号和停留时间。差异分数仅供参考。节拍台和抠图工坊一样独立发版、打开前自动更新，见 [ADR 0007](adr/0007-external-matting-tool.md)。
+  自定义帧只属于那一个加工版本；新版本帧数相同时，界面提供 **沿用**，不带修补的像素。也可以在 **调整 → 用网页版编辑** 里导出 `.beatcel` 文件，在网页版编辑后导入；或用命令 `rift-frame cadence frames` 直接指定帧序号和停留时间。差异分数仅供参考。节拍台和抠图工坊一样独立发版、打开前自动更新，见[抠图工坊与节拍台接口](#抠图工坊与节拍台接口)。
 - **预览和导出**：缩略图和放大预览按抽帧结果播放，并标明「抽帧后 N 帧」，放大预览可切回全部原帧。各尺寸和原尺寸导出使用同一份取帧结果；重复的帧在图集里只占一格。`animation.json` 和 `character.json` 里的 `cadence` 记录所用参数。
 
 导出的 PNG 会无损压缩，`animation.json` 里的 SHA-256 对应导出的文件；项目内部的文件保持不压缩，以便在各平台得到相同的哈希。
@@ -115,6 +115,10 @@ Studio 启动时向 `https://slassgear.com/downloads/h3-character-studio/latest.
 - **高级：按 H3 分段编辑（RAW）** 可直接编辑动作层或方向层的段名和正文。如果段名有误，修好或点**恢复上次有效编辑**。
 - 用旧版提示词生成的原片重开时，以归档原文打开，结果逐字不变；点**改用当前结构化提示词**即可切回新的提示词链，原文仍可复制。
 
+编译器以 [MiniMax H3 Ref2VA 指南](https://github.com/MiniMax-AI/MiniMax-H3/blob/main/.agents/skills/h3-prompt-writing/references/ref-en.txt)的结构为基线：段名用英文协议名，正文用中文。有全局人设时用 Ref2VA 六段，只有方向图时用对齐行和 `integrated_multimodal_description`。方向图决定画风、朝向和姿势；全局人设只用于身份和服装，不当关键帧。首末帧锚点由工作流决定，提示词改写不会增加参考图、引导图或放大输入。底色用一句话写定，并与实际合成底色一致，让参考图、图条件和文字指向同一个目标。预览和入队用同一个编译器。
+
+内置走跑文字（`prompts.py`，`PROMPT_VERSION = 2`）只写身体动作和各视角下能看到什么，不出现服饰、发型、尾巴等名词，`tests/test_prompts.py` 检查这一点；斜向的方向补充写明保持四分之三视角，否则 H3 容易转成侧面。角色外观只写在角色特征（`global_prompt.retention_analysis`），所以同一套走跑文字换个角色仍然适用。内置预设的走跑卡提示词层、种子和方向覆盖都留空。在这套无 CFG 的工作流里，种子对单段好坏的影响大于措辞微调，因此每个方向有一个在三个角色上筛出的推荐种子（`prompts.RECOMMENDED_SEEDS`）。旧工程里的 `prompt_profile="whale-girl"` 能读入但不起作用；其他旧全局字段在打开时一次性移到没写过该字段的卡片上，最终提示词逐字不变。
+
 ## CUDA 与模型
 
 打开 Studio 后，顶部显示 H3 的准备状态。H3 运行环境包含 Python 及 CUDA 版 PyTorch、ComfyUI 与 BiRefNet。权重单独引用，即使缺少运行环境，设置也会标出已有和缺失的文件。运行环境与权重齐备后会在后台启动 H3 服务，服务就绪即启用动作卡的生成按钮。实际生成任务按需加载模型。检测到缺项或启动失败时，点顶部 H3 状态或动作卡的入口进入同一个设置。画布和已有动画在准备期间仍可使用。
@@ -122,9 +126,18 @@ Studio 启动时向 `https://slassgear.com/downloads/h3-character-studio/latest.
 点击顶部 H3 状态会直接打开 **设置 → H3 生成**。准备资源期间可以关闭设置继续使用画布，重新打开会显示当前进度。导入完成只表示资源已生效，顶部显示 **就绪** 后才可以生成。若启动失败，可在同一页重试。
 
 - **选择离线包**。点 **获取离线包** 打开官方下载页。在有网络的设备下载匹配 Studio 版本和平台的整包，原样拷贝目录，再选其中的 `rift-frame-offline-<版本>-<平台>.json`。运行包清单和 `.partNN` 分卷以及 `models/`（如有）须留在旁边。找不到匹配整包时可联网补齐，或展开页面上的制作说明。
-- **审阅离线包**。先看将导入和仍需补齐的资源，逐项内容可展开查看。带权重时默认 **复制到模型目录**，不覆盖已有文件。完整权重也可 **原地使用**，此后不要移动离线包。重选当前正在原地使用的包时会显示实际方式。若换了模型目录、补了缺失文件或腾出了空间，点 **重新审阅**。包内抠图工坊或节拍台损坏不会阻止有效的 H3 资源导入。格式见 [ADR 0006](adr/0006-offline-bundle.md)。
+- **审阅离线包**。先看将导入和仍需补齐的资源，逐项内容可展开查看。带权重时默认 **复制到模型目录**，不覆盖已有文件。完整权重也可 **原地使用**，此后不要移动离线包。重选当前正在原地使用的包时会显示实际方式。若换了模型目录、补了缺失文件或腾出了空间，点 **重新审阅**。包内抠图工坊或节拍台损坏不会阻止有效的 H3 资源导入。格式和校验规则见下文[离线包格式](#离线包格式)。
 - **联网补齐缺项**。页面显示预估大小。按固定 SHA-256 校验运行包和缺少的权重，可取消，之后可续传。NVIDIA 驱动由系统提供，不需要 CUDA Toolkit。
-- **高级设置**默认折叠，里面可以选本地运行环境、导入旧式运行包清单、选择模型文件夹、准备参考动作的两组可选模型和配置下载源。下载源可选默认（Hugging Face）、ModelScope（国内通常快很多）或自定义的 Hugging Face 兼容地址；ModelScope 按 `master` 取文件，内容仍按固定 SHA-256 校验。镜像上没有的文件（例如 ModelScope 没有 ToonOut）改从默认来源下载。首次使用的模型目录为 `~/Models/shared`，文件结构为 `diffusion_models/`、`text_encoders/`、`vae/` 和 `toonout/toonout.pth`。四份权重约 51.8 GB。直接引用已有权重时仅检查预期文件是否存在，导入与下载仍校验内容。
+- **高级设置**默认折叠，里面可以选本地运行环境、导入旧式运行包清单、选择模型文件夹、准备参考动作的两组可选模型和配置下载源。下载源可选默认（Hugging Face）、ModelScope（国内通常快很多）或自定义的 Hugging Face 兼容地址；ModelScope 按 `master` 取文件，内容仍按固定 SHA-256 校验。镜像上没有的文件（例如 ModelScope 没有 ToonOut）改从默认来源下载。首次使用的模型目录为 `~/Models/shared`，文件结构为 `diffusion_models/`、`text_encoders/`、`vae/` 和 `toonout/toonout.pth`。四份权重约 51.8 GB。直接引用已有权重时仅检查预期文件是否存在，导入与下载仍校验内容。ToonOut 加工缓存按文件元数据和运行环境区分输入，不把它当作内容校验。
+
+### 离线包格式
+
+离线包是一个 `rift-frame-offline-<版本>-<平台>.json` 加同目录文件：运行包清单与 `.partNN` 分卷、与模型目录同结构且不压缩的 `models/`，以及可选的 `matting/`、`cadence/`、tela 和 FFmpeg。分卷是为了放进 FAT32 盘，传输中断时也不必从头再来。任何部分都可以省略，例如只带权重。
+
+- 离线包 JSON 本身不受信任。运行包清单必须等于安装包内固定的 SHA-256，每份权重的 id、大小、SHA-256 和路径必须与 `models.lock.json` 一致，所以离线包带不进别的权重或运行环境。
+- 导入时边读边校验。复制模式先写 `.part`，通过后再改名，不覆盖已有权重；原地使用先在原位置校验全部权重，再把 `models/` 设为模型目录，免得重复占用约 52 GB。用户自己放好的权重仍只按路径引用、不读内容；导入和下载的文件都校验后才用。
+- 运行包分卷直接流式解压，每片结束时核对哈希，不拼临时整包。失败时丢弃整个暂存目录，并指出出错的分卷。Studio 自己下载的分卷在安装后删除，用户离线目录里的文件不动。
+- 联网准备、导入和下载都在后台进行，显示进度，可以取消，再次开始时续传已下载的部分。镜像只改变下载地址，内容仍按固定哈希校验。
 
 安装运行包、tela 或 FFmpeg 时提示 **系统拒绝写入或移动** 某个文件（例如 `vcruntime140.dll`），通常是安全软件拦下了刚解压的程序文件。Studio 会先自动重试约 10 秒；仍被拒绝时，在安全软件的拦截或隔离记录里放行该文件，把提示中的 `workshop` 文件夹加入信任区，再重试。已下载的分卷会保留，不用重新下载。
 
@@ -193,7 +206,17 @@ Studio 启动时向 `https://slassgear.com/downloads/h3-character-studio/latest.
 
 在目标平台先执行 `python desktop/package.py runtime --output desktop/release --cache BUILD_CACHE`，再执行 `python desktop/package.py desktop --output desktop/resources --cache BUILD_CACHE --runtime-manifest MANIFEST` 和 `npm --prefix desktop run pack`。`MANIFEST` 指前一步生成的平台 JSON，安装包内固定其 SHA-256。加 `--matting-tool DIR`（抠图工坊 `pnpm build:studio` 的 `output/studio`）会内置一份抠图工坊，首次离线也能打开；`offline-bundle` 同样接受这个参数，把工坊放进离线包的 `matting/`。`--cadence-tool DIR` 同样内置像素动画节拍台（beat-cel 的 `output/studio`，离线包里放在 `cadence/`），开发时用 `RIFT_FRAME_CADENCE_TOOL`。开发时可用 `RIFT_FRAME_MATTING_TOOL=DIR npm --prefix desktop start` 试用本地构建的工坊。运行包构建复用检查过的依赖锁和固定 ComfyUI/BiRefNet 源码。Windows CI 的运行包验证使用 CPU 启动并检查真实节点，不是 CUDA 推理。
 
-发布前核对 [ADR 的验证门槛](adr/0001-desktop-studio.md)、各平台 Release `SHA256SUMS` 及真实样品。大肥鱼的 [制作与质检记录](../examples/authoring/whale-girl/README.md) 说明了母版来源、动作选择和逐帧验证。输出报告不代表视觉批准，不覆盖其他工程的正式美术资源。
+Windows 安装与离线加工、Linux 真实生成都通过后，可以公开预览版。Windows 本机 NVIDIA 完成模型导入、H3 推理和 ToonOut 导出（见下文 Windows 真机跟进）之前，不发布正式版，也不宣称 Windows GPU 已验证。发布前核对各平台 Release `SHA256SUMS` 及真实样品。大肥鱼的 [制作与质检记录](../examples/authoring/whale-girl/README.md) 说明了母版来源、动作选择和逐帧验证。输出报告不代表视觉批准，不覆盖其他工程的正式美术资源。
+
+### 抠图工坊与节拍台接口
+
+抠图工坊（chroma-key-workbench-web）独立发版，Studio 不复制它的抠图逻辑：ToonOut 需要 H3 运行环境和 GPU，对纯色底原片又不一定比手动取色好；工坊改进后发布到网站，Studio 不用重新打包。不把工坊源码并入 Studio（两边会各自演化），也不直接加载线上网页（离线不可用，无法固定版本和校验内容）。
+
+- **交换格式**：工坊的 PNG 序列 ZIP，即 `frames/*.png` 加 `animation.json`（`version:1,size,loop,frames[{path,duration_ms}]`）。Studio 导出的 ZIP 另附 `h3studio.json`，记录来源原片和每帧哈希。毫秒时长按累计时间取整，总时长不漂移。导入结果记为 `provider: external-matte`，带 `derived_from` 和 `tool`。
+- **内嵌协议 `h3studio.matting/1`**：工坊在 `#host=h3studio` 下启用。工坊发 `hello`，Studio 发 `load{job_id,label,zip}`，工坊回 `result{job_id,zip,recipe,tool}` 或 `cancel`。传的是同一种 ZIP，内嵌和文件往返共用一条导入路径。桌面窗口通过 preload 注入的 `window.h3studioHost` 通信；网页嵌入时改用 `postMessage`，结果只发回送来原帧的来源。导入记录的工具名和版本取自 Studio 已校验的 `tool.json`，不信页面自报。
+- **分发与更新**：工坊的 `pnpm build:studio` 生成 `matting-web-<版本>.zip` 和 `studio-manifest.json`（版本、协议、大小、SHA-256），随网站发布到 `https://slassgear.com/apps/matting/`。打开工坊前，若距上次检查超过 6 小时就读一次清单；版本更新、协议兼容、哈希一致才解压到 `<home>/tools/matting/<版本>/`，`tool.json` 最后写入，缺它的目录不会被使用。检查失败不影响打开已校验的副本。安装包内置的一份和离线包的 `matting/` 按同样规则校验。协议升级时，旧 Studio 拒绝新清单，继续用已安装的版本。请求只带通用的 User-Agent。
+- **隔离**：工坊在独立的 sandbox 窗口和会话分区中运行，地址是特权协议 `h3tool://matting/`（支持 fetch、模块 Worker 和 WASM），只服务当前版本目录内的文件。窗口不能跳出该协议，外部链接交给系统浏览器，权限请求一律拒绝，页面看不到 `window.studio`。
+- **节拍台**：像素动画节拍台（SG-06，beat-cel）用同一套清单、校验、更新和隔离规则，目录和网址里的 `matting` 换成 `cadence`，协议是 `h3studio.cadence/1`：`load` 多带一个预览用的 `rate`，来回传的都是 `.beatcel` 工程，里面的 `source` 字段原样带回，用来认出所属的加工版本。
 
 ### Windows 真机跟进
 
