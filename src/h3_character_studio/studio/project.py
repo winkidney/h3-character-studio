@@ -24,6 +24,8 @@ EXPORT_FORMATS = ("frames", "atlas", "webp")
 # Kinds the user can remove from view. Removal only hides them: ids stay referenced by runs, shares and caches.
 HIDEABLE = ("source", "render", "image")
 FINISHED_STATES = ("done", "failed", "cancelled", "interrupted")
+# An H3 task whose ComfyUI instance is gone can never be confirmed; the user may stop waiting for it.
+ABANDON = "UPDATE job SET state='cancelled', detail='Abandoned without the original result: ' || detail WHERE state='unknown'"
 
 TEMPLATES = read_json(workflow.DATA / "desktop-templates.json")
 TEMPLATES_ZH = read_json(workflow.DATA / "desktop-templates.zh-CN.json")
@@ -340,6 +342,7 @@ class Project:
 
     def cancel(self, id):
         with self.transaction() as db:
+            db.execute(ABANDON + " AND id=?", (id,))
             db.execute("UPDATE job SET state=CASE WHEN state='running' THEN 'cancelling' ELSE 'cancelled' END,"
                        " detail='Cancellation requested' WHERE id=? AND state IN ('queued','running','reconcile')", (id,))
 
@@ -397,7 +400,9 @@ class Project:
         return self.task_rows("job.id IN (" + ",".join("?" for _ in ids) + ")", [assert_id(id) for id in ids])
 
     def archive_tasks(self, ids=None):
-        """Drop finished task records from the list; ``None`` drops every finished one. Results are untouched."""
+        """Drop finished task records from the list; ``None`` drops every finished one. Results are untouched.
+
+        Named tasks whose outcome is unknown are abandoned first, so a lost H3 submission can leave the list too."""
         finished = ",".join(f"'{state}'" for state in FINISHED_STATES)
         with self.transaction() as db:
             if ids is None:
@@ -406,8 +411,9 @@ class Project:
             if not isinstance(ids, list) or not 1 <= len(ids) <= 200:
                 raise ValueError("Select up to 200 tasks")
             ids = [assert_id(id) for id in ids]
-            db.execute(f"UPDATE job SET archived=1 WHERE state IN ({finished}) AND id IN ("
-                       + ",".join("?" for _ in ids) + ")", ids)
+            marks = ",".join("?" for _ in ids)
+            db.execute(ABANDON + f" AND id IN ({marks})", ids)
+            db.execute(f"UPDATE job SET archived=1 WHERE state IN ({finished}) AND id IN ({marks})", ids)
 
     def hidden(self):
         value = self.get("hidden")

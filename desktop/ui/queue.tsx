@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {AlertTriangleIcon, BrushCleaningIcon, Clock3Icon, LocateFixedIcon, PlayIcon, SearchIcon, XIcon} from 'lucide-react';
+import {AlertTriangleIcon, BanIcon, BrushCleaningIcon, Clock3Icon, LocateFixedIcon, PlayIcon, SearchIcon, XIcon} from 'lucide-react';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {NativeSelect} from '@/components/ui/native-select';
@@ -9,7 +9,7 @@ import {clipTitle, jobTitle, translate, useI18n} from './i18n';
 import {IssueText} from './issue';
 import type {Invoke, Job, JobState, Project, State} from './types';
 
-// Only these can be cleared from the list; the same states as the worker's queue.archive.
+// Only these are cleared by "Clear finished"; a single unknown task can also be removed, which abandons it first.
 const finishedStates:JobState[]=['done','failed','cancelled','interrupted'];
 
 export function TaskCounter({project,open,toggle}:{project:Project;open:boolean;toggle:()=>void}) {
@@ -124,7 +124,10 @@ export function TaskCenter({project,state,run,locate,details,recipe,busy,actionI
           {['queued','running','reconcile'].includes(job.state)&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>void run('queue.cancel',{id:job.id})}>{t('queue.cancel')}</Button>}
           {job.kind!=='image'&&['failed','cancelled','interrupted','unknown'].includes(job.state)&&<Button variant="outline" size="sm" disabled={busy}
             title={job.state==='unknown'?undefined:t('queue.retryHelp')} onClick={()=>void run('queue.retry',{id:job.id})}>{t(job.state==='unknown'?'queue.find':'queue.retry')}</Button>}
-          {finishedStates.includes(job.state)&&<Button variant="ghost" size="sm" disabled={busy} title={t('queue.removeHelp')}
+          {job.state==='unknown'&&<Button variant="outline" size="sm" disabled={busy} title={t('queue.abandonHelp')}
+            onClick={()=>void run('queue.cancel',{id:job.id})}><BanIcon/>{t('queue.abandon')}</Button>}
+          {(finishedStates.includes(job.state)||job.state==='unknown')&&<Button variant="ghost" size="sm" disabled={busy}
+            title={t(job.state==='unknown'?'queue.removeUnknownHelp':'queue.removeHelp')}
             onClick={()=>void archive({ids:[job.id]})}><XIcon/>{t('queue.remove')}</Button>}
         </div>
       </article>;
