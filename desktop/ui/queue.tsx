@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {AlertTriangleIcon, Clock3Icon, LocateFixedIcon, PlayIcon, SearchIcon} from 'lucide-react';
+import {AlertTriangleIcon, BrushCleaningIcon, Clock3Icon, LocateFixedIcon, PlayIcon, SearchIcon, XIcon} from 'lucide-react';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {NativeSelect} from '@/components/ui/native-select';
@@ -7,11 +7,16 @@ import {taskActive} from './canvas-model';
 import {cropNumber, takeNumber, versionDate} from './history';
 import {clipTitle, jobTitle, translate, useI18n} from './i18n';
 import {IssueText} from './issue';
-import type {Invoke, Job, Project, State} from './types';
+import type {Invoke, Job, JobState, Project, State} from './types';
+
+// Only these can be cleared from the list; the same states as the worker's queue.archive.
+const finishedStates:JobState[]=['done','failed','cancelled','interrupted'];
 
 export function TaskCounter({project,open,toggle}:{project:Project;open:boolean;toggle:()=>void}) {
   const {t}=useI18n();
-  const {queued=0,running:processing=0,reconcile=0,cancelling=0,unknown=0,failed=0}=project.job_counts;
+  const {queued=0,running:processing=0,reconcile=0,cancelling=0,unknown=0}=project.job_counts;
+  // Failures already retried or cleared from the list no longer need attention.
+  const failed=project.failed_open;
   const items=[{Icon:Clock3Icon,name:t('job.queued'),count:queued,kind:'queued'},
     {Icon:PlayIcon,name:t('job.running'),count:processing+cancelling,kind:'running'},
     {Icon:AlertTriangleIcon,name:t('job.failed'),count:failed,kind:'failed'}];
@@ -52,11 +57,11 @@ export function TaskCenter({project,state,run,locate,details,recipe,busy,actionI
     }).catch(()=>{});
     return ()=>{mounted=false;};
   },[project.id,stale]);
-  const failedCount=project.job_counts.failed??0;
+  const failedCount=project.failed_open;
   useEffect(()=>setPages(previous=>previous.failed?{...previous,failed:undefined}:previous),[failedCount]);
   const live=page?project.jobs.filter(job=>atOrAfter(job,page.anchor)):recent;
   const rows=filter==='active'?project.jobs:[...live,...(page?.jobs??[]).map(job=>liveById.get(job.id)??job)];
-  const matches=(job:Job)=>filter==='active'?taskActive(job):filter==='failed'?job.state==='failed':true;
+  const matches=(job:Job)=>filter==='active'?taskActive(job):filter==='failed'?job.state==='failed'&&!job.retried:true;
   const tasks=rows.filter(matches);
   const total=filter==='failed'?failedCount:Object.values(project.job_counts).reduce((a,b)=>a+b,0);
   const more=filter!=='active'&&(page?.more??total>tasks.length);
@@ -74,13 +79,27 @@ export function TaskCenter({project,state,run,locate,details,recipe,busy,actionI
   };
   const sources=new Map(project.sources.map(source=>[source.id,source]));
   const renders=new Map(project.renders.map(render=>[render.id,render]));
+  const finished=finishedStates.reduce((sum,state)=>sum+(project.job_counts[state]??0),0);
+  // Cleared records leave the pages already loaded too.
+  const archive=async(args:{ids:string[]}|{finished:true})=>{
+    if(await run('queue.archive',args)===undefined)return;
+    const gone='ids' in args?new Set(args.ids):undefined;
+    setPages(previous=>Object.fromEntries(Object.entries(previous).map(([key,value])=>[key,value&&{...value,
+      jobs:value.jobs.filter(job=>gone?!gone.has(job.id):!finishedStates.includes(job.state))}])));
+  };
+  const clearFinished=()=>{
+    if(window.confirm(t('queue.clearConfirm',{count:finished})))void archive({finished:true});
+  };
   return <div className="task-center">
     {state.native_active&&<p className="notice">{t('queue.nativeNotice')} <Button size="sm" disabled={busy} onClick={()=>void run('native.resume')}>{t('native.resume')}</Button></p>}
     <div className="inline spread queue-tools">
       <NativeSelect size="sm" aria-label={t('board.taskFilter')} value={filter} onChange={e=>setFilter(e.target.value as typeof filter)}>
         <option value="all">{t('board.taskAll')}</option><option value="active">{t('board.taskActive')}</option><option value="failed">{t('job.failed')}</option>
       </NativeSelect>
-      <Button size="sm" variant="outline" disabled={busy} onClick={()=>void run('queue.pause',{paused:!project.paused})}>{t(project.paused?'queue.resume':'queue.pause')}</Button>
+      <div className="inline">
+        <Button size="sm" variant="ghost" disabled={busy||!finished} onClick={clearFinished}><BrushCleaningIcon/>{t('queue.clearFinished')}</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={()=>void run('queue.pause',{paused:!project.paused})}>{t(project.paused?'queue.resume':'queue.pause')}</Button>
+      </div>
     </div>
     {tasks.length?tasks.map(job=>{
       const source=sources.get(job.source??job.id);
@@ -105,6 +124,8 @@ export function TaskCenter({project,state,run,locate,details,recipe,busy,actionI
           {['queued','running','reconcile'].includes(job.state)&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>void run('queue.cancel',{id:job.id})}>{t('queue.cancel')}</Button>}
           {job.kind!=='image'&&['failed','cancelled','interrupted','unknown'].includes(job.state)&&<Button variant="outline" size="sm" disabled={busy}
             title={job.state==='unknown'?undefined:t('queue.retryHelp')} onClick={()=>void run('queue.retry',{id:job.id})}>{t(job.state==='unknown'?'queue.find':'queue.retry')}</Button>}
+          {finishedStates.includes(job.state)&&<Button variant="ghost" size="sm" disabled={busy} title={t('queue.removeHelp')}
+            onClick={()=>void archive({ids:[job.id]})}><XIcon/>{t('queue.remove')}</Button>}
         </div>
       </article>;
     }):<p className="muted">{t('queue.empty')}</p>}

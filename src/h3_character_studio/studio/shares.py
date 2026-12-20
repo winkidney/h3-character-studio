@@ -256,7 +256,8 @@ def sample_result(store, snapshot, recipe_for):
     def include(ident):
         if ident in included:
             return
-        row = sources[ident]
+        # A removed original still travels with a shown clip derived from it.
+        row = sources.get(ident) or store.artifact(ident, "source")
         origin = pick(row.get("provenance", {}), SOURCE_ORIGIN)
         if origin.get("master"):
             origin["master"] = shared_image(origin["master"])

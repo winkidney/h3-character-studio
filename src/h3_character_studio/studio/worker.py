@@ -1051,6 +1051,10 @@ class Studio:
             if "ids" in args:
                 return {"jobs": p.task_statuses(args["ids"])}
             return p.task_page(args["before"], failed=args.get("failed") is True)
+        elif method == "queue.archive":
+            p.archive_tasks(None if args.get("finished") is True else args["ids"])
+        elif method == "project.hide":
+            p.hide(args["kind"], args["ids"], args.get("hidden", True))
         elif method == "queue.cancel":
             p.cancel(p.job(args["id"])["id"])
         elif method == "queue.retry":

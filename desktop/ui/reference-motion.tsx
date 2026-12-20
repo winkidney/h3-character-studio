@@ -55,7 +55,8 @@ export function entryStatus(project:Project, row:ReferenceMotion):Status {
   const last=jobs[0];
   const failed=last&&(last.state==='failed'||last.state==='interrupted')&&!(last.kind==='motion-extract'&&row.motion);
   if(failed)return {key:'motionRef.status.failed',tone:'failed',issue:last.issue};
-  if(!row.probe)return {key:'motionRef.status.preparing',tone:'busy'};
+  // No probe and no preview task left (its failed record was cleared): offer the retry instead of waiting forever.
+  if(!row.probe)return jobs.length?{key:'motionRef.status.preparing',tone:'busy'}:{key:'motionRef.status.failed',tone:'failed'};
   if(row.motion)return row.approved?{key:'motionRef.status.approved',tone:'done'}:{key:'motionRef.status.review',tone:'todo'};
   if(!row.clip)return {key:'motionRef.status.noClip',tone:'failed'};
   if(row.area==='track'&&!row.subject_box)return {key:'motionRef.status.frame',tone:'todo'};

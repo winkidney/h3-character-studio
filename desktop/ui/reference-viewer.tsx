@@ -3,7 +3,9 @@ import {ImagePlusIcon, ZoomInIcon, ZoomOutIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {NativeSelect} from '@/components/ui/native-select';
+import {MaximizeButton, useMaximized} from './dialog-size';
 import {Field} from './field';
+import {ImportedImages} from './removal';
 import {useImageImport} from './image-check';
 import {PreviewBackgroundSwitch} from './preview-background';
 import {imageTitle, useI18n} from './i18n';
@@ -22,10 +24,11 @@ export function cellImage(project:Project, cell:ReferenceCell) {
 }
 
 /** Shows one reference image large, with zoom, and imports or replaces the image of that cell. */
-export function ReferenceViewer({project,cell,onCell,onClose,run,busy}:{project:Project;cell?:ReferenceCell;
-  onCell:(cell:ReferenceCell)=>void;onClose:()=>void;run:Invoke;busy:boolean}) {
+export function ReferenceViewer({project,cell,onCell,onClose,run,busy,drafts}:{project:Project;cell?:ReferenceCell;
+  onCell:(cell:ReferenceCell)=>void;onClose:()=>void;run:Invoke;busy:boolean;drafts?:string[]}) {
   const {t}=useI18n();
   const [zoom,setZoom]=useState<Zoom>('fit');
+  const [maximized,toggleMaximized]=useMaximized();
   const [natural,setNatural]=useState<[number,number]>();
   // The stage lives in a Radix portal that mounts after this component's first effects, so its node is state:
   // effects that need it run again once it exists.
@@ -78,7 +81,7 @@ export function ReferenceViewer({project,cell,onCell,onClose,run,busy}:{project:
     drag.current={x:event.clientX,y:event.clientY};
   };
   return <Dialog open={!!cell} onOpenChange={open=>{if(!open){cancel();onClose();}}}>
-    {cell&&<DialogContent className="reference-viewer" data-testid="reference-viewer"
+    {cell&&<DialogContent className={maximized?'reference-viewer dialog-max':'reference-viewer'} data-testid="reference-viewer"
       // Start on the current cell's thumbnail, so ← and → move between cells rather than changing the zoom select.
       onOpenAutoFocus={event=>{
         event.preventDefault();
@@ -95,6 +98,7 @@ export function ReferenceViewer({project,cell,onCell,onClose,run,busy}:{project:
         event.preventDefault();
         move(event.key==='ArrowRight'?1:-1);
       }}>
+      <MaximizeButton maximized={maximized} toggle={toggleMaximized}/>
       <DialogHeader>
         <DialogTitle>{name}</DialogTitle>
         <DialogDescription>{image?[imageTitle(t,image),size?.join(' × ')].filter(Boolean).join(' · ')
@@ -146,6 +150,7 @@ export function ReferenceViewer({project,cell,onCell,onClose,run,busy}:{project:
               <option value="">{t('inputs.chooseExisting')}</option>
               {options.map(i=><option key={i.id} value={i.id}>{imageTitle(t,i)}</option>)}
             </NativeSelect></Field>}
+          <ImportedImages project={project} run={run} busy={busy} drafts={drafts}/>
         </aside>
       </div>
       {dialog}

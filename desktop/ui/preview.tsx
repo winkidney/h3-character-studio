@@ -14,7 +14,15 @@ export function Preview({project,picked}: {project:Project;picked:string}) {
   const render=project.renders.find(r=>r.id===picked);
   const source = project.sources.find(s => s.id === render?.source);
   const [requestedSize,setSize] = useState(128);
-  const [scale,setScale] = useState(1);
+  const [scale,setScale] = useState<number|'fit'>(1);
+  const [scroller,setScroller] = useState<HTMLDivElement|null>(null);
+  const [box,setBox] = useState<[number,number]>();
+  useEffect(()=>{
+    if(!scroller)return;
+    const watch=new ResizeObserver(()=>setBox([scroller.clientWidth,scroller.clientHeight]));
+    watch.observe(scroller);
+    return ()=>watch.disconnect();
+  },[scroller]);
   const [speed,setSpeed] = useState(1);
   const [frame,setFrame] = useState(0);
   const [play,setPlay] = useState(false);
@@ -55,13 +63,19 @@ export function Preview({project,picked}: {project:Project;picked:string}) {
   const peer = peers.find(r=>r.id===comparison);
   const previous = chosen && peer?.variants.find(v=>v.size===size)?.frames.find((f,i)=>(f.source_index??i)===(chosen.source_index??index));
   const approval = `preview.${render?.visual_approval}`;
+  // "Fit" shows every frame side by side as large as the box allows: whole multiples keep pixels even, and only frames
+  // too large for the box shrink. Room is left for padding, gaps, borders and the captions.
+  const shown=[raw&&256, compare&&original&&size, variant&&size, peer&&size].filter((n):n is number=>!!n);
+  const fit=box&&shown.length?Math.min((box[0]-16-12*(shown.length-1)-2*shown.length)/shown.reduce((a,b)=>a+b,0),
+    (box[1]-8-42)/Math.max(...shown)):1;
+  const zoom=scale==='fit'?fit>=1?Math.floor(fit):Math.max(.25,fit):scale;
   return <section className="preview" aria-label={t('preview.title')}>
     <div className="preview-top">
       <div><div className="eyebrow">{t('preview.eyebrow')}</div><strong>{t('preview.title')}</strong></div>
       {chosen && <>
         {variant&&<NativeSelect size="sm" aria-label={t('preview.size')} value={size} onChange={e=>setSize(Number(e.target.value))}>{render?.variants.map(({size:n})=><option key={n} value={n}>{t('unit.px',{size:n})}</option>)}</NativeSelect>}
         <NativeSelect size="sm" aria-label={t('board.playbackSpeed')} value={speed} onChange={e=>setSpeed(Number(e.target.value))}><option value={0.5}>0.5×</option><option value={1}>1×</option><option value={2}>2×</option></NativeSelect>
-        <NativeSelect size="sm" aria-label={t('preview.magnification')} value={scale} onChange={e=>setScale(Number(e.target.value))}><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option></NativeSelect>
+        <NativeSelect size="sm" aria-label={t('preview.magnification')} value={scale} onChange={e=>setScale(e.target.value==='fit'?'fit':Number(e.target.value))}><option value="fit">{t('preview.fit')}</option><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option></NativeSelect>
         {variant&&<><Label className="toggle"><Checkbox checked={compare} onCheckedChange={value=>setCompare(value===true)}/> {t('preview.source')}</Label>
           <Label className="toggle"><Checkbox checked={anchor} onCheckedChange={value=>setAnchor(value===true)}/> {t('preview.pivot')}</Label></>}
         {variant&&peers.length>0&&<NativeSelect size="sm" aria-label={t('preview.compare')} value={peer?.id||''} onChange={e=>setComparison(e.target.value)}>
@@ -71,19 +85,19 @@ export function Preview({project,picked}: {project:Project;picked:string}) {
       </>}
     </div>
     {chosen ? <>
-      <div className="preview-scroll">
-        {raw&&<figure><div className="checker pixel-screen" style={{width:256*scale,height:256*scale}}>
+      <div className="preview-scroll" ref={setScroller} data-fit={scale==='fit'||undefined} data-zoom={zoom}>
+        {raw&&<figure><div className="checker pixel-screen" style={{width:256*zoom,height:256*zoom}}>
           <img alt={t('preview.sourceFrame')} src={asset(project.id,chosen.path)}/>
         </div><figcaption>{t('preview.rawCaption',{width:raw.size[0],height:raw.size[1]})}</figcaption></figure>}
-        {compare && original && <figure><div className="checker pixel-screen" style={{width:size*scale,height:size*scale}}>
+        {compare && original && <figure><div className="checker pixel-screen" style={{width:size*zoom,height:size*zoom}}>
           <img alt={t('preview.sourceFrame')} src={asset(project.id,original.path)}/>
         </div><figcaption>{t('preview.sourceCaption',{frame:(chosen.source_index ?? index)+1})}</figcaption></figure>}
-        {variant&&<figure><div className="checker pixel-screen" style={{width:size*scale,height:size*scale}}>
+        {variant&&<figure><div className="checker pixel-screen" style={{width:size*zoom,height:size*zoom}}>
           <img alt={t('preview.spriteFrame')} src={frameAsset(project,chosen.path)}/>
-          {anchor && <i className="pivot" title={t('preview.footPivot')} style={{left:variant.pivot[0]*scale,top:variant.pivot[1]*scale}}/>}
+          {anchor && <i className="pivot" title={t('preview.footPivot')} style={{left:variant.pivot[0]*zoom,top:variant.pivot[1]*zoom}}/>}
         </div><figcaption>{t('preview.spriteCaption',{size:t('unit.px',{size}),approval:t(knownMessage(approval)?approval:'preview.unreviewed')})}
           {render&&<> · {t(`pixel.finish.${render.finishing?.mode??'nearest'}`)}</>} <PostBadge project={project}/></figcaption></figure>}
-        {peer&&<figure><div className="checker pixel-screen" style={{width:size*scale,height:size*scale}}>
+        {peer&&<figure><div className="checker pixel-screen" style={{width:size*zoom,height:size*zoom}}>
           {previous?<img alt={t('preview.matched')} src={frameAsset(project,previous.path)}/>:<small>{t('preview.unmatched')}</small>}
         </div><figcaption>{t('preview.compareCaption',{version:peer.version?.number??0})}</figcaption></figure>}
       </div>

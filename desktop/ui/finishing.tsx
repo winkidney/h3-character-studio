@@ -12,11 +12,12 @@ import {ProgressLine} from './setup-guide';
 import {Field, Need, openWhen} from './field';
 import {Blocked, blockTitle, type Block} from './blocked';
 import {EditorDialog} from './editor-dialog';
-import {renderTitle, sourceTitle, versionDate} from './history';
-import {exportPicks, exportSizes, pixelIssues, takeGroup, type ExportPick} from './canvas-model';
+import {cropNumber, renderTitle, sourceTitle, versionDate} from './history';
+import {exportFreshness, exportPicks, exportSizes, pixelIssues, renderGroup, takeGroup, type ExportPick} from './canvas-model';
 import {translate, useI18n, type Issue, type Problem} from './i18n';
 import {IssueText} from './issue';
 import {PostExportNote} from './postprocess';
+import {RemoveButton, useRemove} from './removal';
 import {exportBlocker, pixelBlocker} from './steps';
 import {defaultSpriteSizes, directions, spriteSizes, type ActionNode, type CanvasDraft, type DarkEdgeParameter, type Direction, type ExportOptions, type ExportSize, type Invoke,
   type PixelEdgeFailure, type PixelRecipe, type PixelSettings, type Project, type Render, type SetupProgress, type Source, type State} from './types';
@@ -169,6 +170,9 @@ export function FinishingCard({project,state,branch,actions,sources,current,pinn
   const {t,locale}=useI18n();
   const [editing,setEditing]=useState(false);
   const [failure,setFailure]=useState<{id:string;info:PixelEdgeFailure|null}>();
+  const remove=useRemove(run);
+  // An export in the background reads these versions; removing one would stop it halfway.
+  const removing=busy||!!state.export_progress;
   const versions=new Map<string,string>();
   for(const source of sources){
     const key=takeGroup(source,actions);
@@ -213,11 +217,14 @@ export function FinishingCard({project,state,branch,actions,sources,current,pinn
   const shown=pick?.render??renders[0];
   return <div className="finishing-card">
     {current&&<div className="raw-choice">
-      <Field label={t('board.rawVersion')}><NativeSelect value={pinned?current.id:''} onChange={e=>onPin(e.target.value||null)}>
-        <option value="">{t('board.rawAuto',{current:sourceTitle(t,sources[0])})}</option>
-        {sources.map(s=><option key={s.id} value={s.id}>{sourceTitle(t,s)} · {versionDate(locale,s.version)}
-          {latest.has(s.id)?' · '+t('history.latest'):''}</option>)}
-      </NativeSelect></Field>
+      <Field label={t('board.rawVersion')} action={<RemoveButton label={t('remove.rawVersion')} disabled={removing}
+          title={`${t('remove.rawVersion')} · ${sourceTitle(t,current)}`}
+          onClick={()=>void remove('source',[current.id],'remove.sourceConfirm',{name:sourceTitle(t,current)})}/>}>
+        <NativeSelect value={pinned?current.id:''} onChange={e=>onPin(e.target.value||null)}>
+          <option value="">{t('board.rawAuto',{current:sourceTitle(t,sources[0])})}</option>
+          {sources.map(s=><option key={s.id} value={s.id}>{sourceTitle(t,s)} · {versionDate(locale,s.version)}
+            {latest.has(s.id)?' · '+t('history.latest'):''}</option>)}
+        </NativeSelect></Field>
       {newer&&<p className="blocked-hint" data-testid="raw-pinned">
         <span>{t('board.pinnedOlder',{pinned:sourceTitle(t,current),newer:sourceTitle(t,newer)})}</span>
         <Button size="xs" variant="link" onClick={()=>onPin(newer.id===sources[0].id?null:newer.id)}>{t('board.followLatest')}</Button>
@@ -231,6 +238,8 @@ export function FinishingCard({project,state,branch,actions,sources,current,pinn
     {lastFailure?<p className="card-issue">{t('pixel.edgeFailure',{frame:lastFailure.frame+1,x:lastFailure.x,y:lastFailure.y,
       error:lastFailure.fit_error.toFixed(5),limit:lastFailure.limit})}</p>
       :latestJob?.state==='failed'&&latestJob.issue&&<IssueText issue={latestJob.issue}/>}
+    {(latestJob?.state==='cancelled'||latestJob?.state==='interrupted')&&renders.length>0&&
+      <p className="blocked-hint" data-testid="pixel-unfinished">{t('pixel.lastCancelled')}</p>}
     <div className="inline wrap">
       <Button size="sm" disabled={!canRun} title={blockTitle(t,block)}
         onClick={()=>current&&void run('pixels.enqueue',{source:current.id,recipe:sourceValue})}>
@@ -260,7 +269,9 @@ export function FinishingCard({project,state,branch,actions,sources,current,pinn
     </div>
     <Blocked block={busy?undefined:block} testId="render-blocked"/>
     {shown&&<>
-      <Field label={t('board.renderVersion')} hint={t('board.renderHint')}>
+      <Field label={t('board.renderVersion')} hint={t('board.renderHint')} action={<RemoveButton label={t('remove.renderVersion')}
+          disabled={removing} title={`${t('remove.renderVersion')} · ${renderTitle(t,project,shown)}`}
+          onClick={()=>void remove('render',[shown.id],'remove.renderConfirm',{name:renderTitle(t,project,shown)})}/>}>
         <NativeSelect value={pick?.pinned?pick.render.id:''} onChange={e=>onPinRender(e.target.value||null)}>
           <option value="">{t('board.renderAuto',{current:renderTitle(t,project,renders[0])})}</option>
           {renders.map(r=><option key={r.id} value={r.id}>{renderTitle(t,project,r)} · {versionDate(locale,r.version)}</option>)}
@@ -295,11 +306,12 @@ export function useExportOptions():[ExportOptions,(patch:Partial<ExportOptions>)
 }
 
 /** Exports one finished version per take group: the one each finishing card shows. Groups can be left out. */
-export function ExportCard({project,actions,draft,edit,local,background,progress,busy}:{
+export function ExportCard({project,actions,draft,edit,local,run,background,progress,busy}:{
   project:Project;actions:ActionNode[];draft:CanvasDraft;edit:(patch:Partial<CanvasDraft>)=>void;
-  local:ReturnType<typeof useExportOptions>;background:Invoke;progress?:SetupProgress|null;busy:boolean;
+  local:ReturnType<typeof useExportOptions>;run:Invoke;background:Invoke;progress?:SetupProgress|null;busy:boolean;
 }) {
   const {t,locale}=useI18n();
+  const remove=useRemove(run);
   const [editing,setEditing]=useState(false);
   const [localOptions,setLocalOptions]=local;
   const options=draft.export_options??localOptions;
@@ -318,6 +330,20 @@ export function ExportCard({project,actions,draft,edit,local,background,progress
   // The same reason sets the card's step (steps.ts).
   const reason=exportBlocker(sizes,options,chosen);
   const block:Block|undefined=reason&&{reason,fix:reason.key==='export.allSkipped'?undefined:params};
+  const stale=new Map(picks.map(p=>[p.group,exportFreshness(project,actions,draft,p)]));
+  const staleCount=picks.filter(p=>!p.skipped&&stale.get(p.group)).length;
+  const sourceById=new Map(project.sources.map(source=>[source.id,source]));
+  // A take group of a motion keeps its raw clips; one left over from a removed motion goes with them.
+  const removeGroup=(p:ExportPick)=>{
+    const name=renderTitle(t,project,p.render);
+    if(actions.some(action=>action.id===p.group.split('/')[0])){
+      const ids=project.renders.filter(r=>renderGroup(r,sourceById,actions)===p.group).map(r=>r.id);
+      void remove('render',ids,'remove.exportConfirm',{name,count:ids.length});
+    }else{
+      const ids=project.sources.filter(s=>takeGroup(s,actions)===p.group).map(s=>s.id);
+      void remove('source',ids,'remove.cardConfirm',{name,count:ids.length});
+    }
+  };
   const skip=(group:string,left:boolean)=>edit({export_skip:left?[...draft.export_skip.filter(g=>g!==group),group]
     :draft.export_skip.filter(g=>g!==group)});
   return <div className="export-editor">
@@ -332,12 +358,19 @@ export function ExportCard({project,actions,draft,edit,local,background,progress
       <details className="export-picks">
         <summary>{t('export.contents',{count:chosen.length,total:picks.length})}</summary>
         <small className="muted">{t('export.contentsHint')}</small>
-        <div className="export-list">{picks.map(p=><Label className="toggle export-row" key={p.group} data-group={p.group}>
-          <Checkbox checked={!p.skipped} onCheckedChange={value=>skip(p.group,value!==true)}/>
-          <span>{renderTitle(t,project,p.render)} · {versionDate(locale,p.render.version)}
-            <small>{t(p.pinned?'export.pinned':'export.auto')}</small></span>
-        </Label>)}</div>
+        <div className="export-list">{picks.map(p=>{
+          const reason=stale.get(p.group);
+          return <div className="export-row" key={p.group} data-group={p.group}><Label className="toggle">
+            <Checkbox checked={!p.skipped} onCheckedChange={value=>skip(p.group,value!==true)}/>
+            <span>{renderTitle(t,project,p.render)} · {versionDate(locale,p.render.version)}
+              <small>{t(p.pinned?'export.pinned':'export.auto')}</small>
+              {reason&&<small className="export-stale" data-testid="export-stale">{t(reason,{version:cropNumber(t,p.render.version)})}</small>}</span>
+          </Label>
+          <RemoveButton label={`${t('remove.exportRow')} · ${renderTitle(t,project,p.render)}`} disabled={busy||exporting}
+            onClick={()=>removeGroup(p)}/></div>;
+        })}</div>
       </details>
+      {staleCount>0&&<p className="blocked-hint" data-testid="export-stale-summary">{t('export.staleSummary',{count:staleCount})}</p>}
       <Button disabled={busy||exporting||!!block} title={blockTitle(t,block)} onClick={()=>void save()}>
         <DownloadIcon/>{t('export.chosen',{count:chosen.length})}</Button>
       <Blocked block={block} testId="export-blocked"/>
