@@ -5,7 +5,7 @@ import re
 NATIVE_FPS = 24
 # Bump when the built-in motion text changes so frozen takes record which
 # defaults they were written with.
-PROMPT_VERSION = 2
+PROMPT_VERSION = 3
 DIRECTION_TEXT = {
     "N": "正背面，角色背对镜头，朝画面上方",
     "NE": "后方四分之三视角，角色朝画面右上方",
@@ -28,7 +28,7 @@ ACTION_LABELS = {
 ACTION_TEXT = {
     "walk": "原地放松地走平缓的小步",
     "run": "保持朝向，在原地连续轻跑",
-    "idle-breathe": "站定轻轻呼吸",
+    "idle-breathe": "站定，膝髋和肩轻轻起落一次",
     "idle-look": "站定，留意身旁动静后复位",
     "idle-tail": "保持站姿，尾鳍在身后小幅摆动",
     "dance": "在原地做两拍轻快的侧步舞",
@@ -137,8 +137,11 @@ def action_description(action, direction, *, include_detail=True):
     if action == "run":
         return RUN_BODY + (run_direction_detail(direction) if include_detail else "")
     if action == "idle-breathe":
-        body = "双脚踏实，脚跟保持原位。膝盖放松，重心在双脚之间微移，躯干、肩和头随呼吸整体轻轻起伏，衣摆滞后一拍回落。"
-        return body if direction in ("N", "NE", "NW") else body + "面部沿用参考图表情，在呼气时自然眨一次眼。"
+        # No breathing, inhale/exhale or chest-expansion words: video models swell or
+        # detach the chest. The rise and fall comes from the knees, hips and shoulders.
+        body = ("双脚踏实，脚跟保持原位。膝髋微屈 3–4 px，再一次性完全伸直回到原高度，不停在半蹲里；"
+                "双肩随之轻落再回到起始高度。胸口和领口保持一体，胸部体积始终不变，不做整身上下弹跳。衣摆滞后一拍回落。")
+        return body if direction in ("N", "NE", "NW") else body + "面部沿用参考图表情，动作中自然眨一次眼。"
     if action == "idle-look":
         body = "双脚踏实，躯干和胯部保持原朝向。"
         if direction in ("N", "NE", "NW"):
