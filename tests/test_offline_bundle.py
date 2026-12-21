@@ -225,6 +225,35 @@ class BundleTests(unittest.TestCase):
                                         cancelled=lambda: True)
         self.assertEqual(list((self.target).rglob("*.part")), [])
 
+    def test_accepts_both_rift_frame_and_legacy_h3_offline_bundles(self):
+        self.assertTrue(bundle.bundle_name().startswith("rift-frame-offline-"))
+        self.assertTrue(bundle.legacy_bundle_name().startswith("h3-offline-"))
+        # New rift-frame-offline-*.json with rift-frame-offline-bundle schema
+        new_path = self.make()
+        self.assertTrue(new_path.name.startswith("rift-frame-offline-"))
+        self.assertTrue(bundle.Bundle(new_path).inspect(self.models, install.RuntimePack(self.app))["ready"])
+        # Legacy h3-offline-*.json with h3-offline-bundle schema
+        legacy_info = json.loads(new_path.read_text(encoding="utf-8"))
+        legacy_info["schema"] = bundle.LEGACY_SCHEMA
+        legacy_path = new_path.with_name(bundle.legacy_bundle_name() + ".json")
+        core.write_json(legacy_path, legacy_info)
+        report = bundle.Bundle(legacy_path).inspect(self.models, install.RuntimePack(self.app))
+        self.assertTrue(report["ready"])
+        result = bundle.Bundle(legacy_path).install(self.models, install.RuntimePack(self.app), self.events.append)
+        self.assertTrue(result["models"]["ready"])
+
+
+class CliAliasTests(unittest.TestCase):
+    def test_cli_supports_rift_frame_primary_and_h3_character_alias(self):
+        from h3_character_studio import cli
+        with mock.patch.object(cli.sys, "argv", ["rift-frame", "--version"]):
+            self.assertEqual(cli.parser().prog, "rift-frame")
+        with mock.patch.object(cli.sys, "argv", ["h3-character", "--version"]):
+            self.assertEqual(cli.parser().prog, "h3-character")
+        pyproject = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn('rift-frame = "h3_character_studio.cli:main"', pyproject)
+        self.assertIn('h3-character = "h3_character_studio.cli:main"', pyproject)
+
 
 class SourceTests(unittest.TestCase):
     def test_mirrors_must_be_plain_https(self):

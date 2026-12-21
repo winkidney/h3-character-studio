@@ -157,6 +157,7 @@ declare global {
       choose: (kind: 'folder'|'png'|'frames'|'graph'|'runtime'|'bundle'|'matte'|'video'|'weights') => Promise<string[]>;
       reveal: (path: string) => Promise<boolean>;
       openOfflineDownloads: () => Promise<boolean>;
+      openSlassgear: (pathSuffix?: string) => Promise<boolean>;
       matting: (project: string, source: string, label: string) =>
         Promise<{ok: true; result: {status: 'imported'|'cancelled'|'busy'; source?: string}} | {ok: false; issue: Issue}>;
       preferences: (change?: Partial<Preferences>) => Promise<Preferences>;

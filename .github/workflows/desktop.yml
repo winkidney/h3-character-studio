@@ -97,10 +97,10 @@ jobs:
           asset_os="$os"
           if [ "$os" = windows ]; then asset_os='win'; fi
           mkdir "$RUNNER_TEMP/studio-delivery"
-          sha256sum desktop/release/H3-Character-Studio-*-$asset_os-x*64.* desktop/release/h3-runtime-*-$os-x64-cu130.* | sed 's,desktop/release/,,' > "desktop/release/SHA256SUMS-$os.txt"
-          gh release upload "$RELEASE_TAG" desktop/release/H3-Character-Studio-*-$asset_os-x*64.* desktop/release/h3-runtime-*-$os-x64-cu130.* "desktop/release/SHA256SUMS-$os.txt" --clobber
-          gh release download "$RELEASE_TAG" --pattern "H3-Character-Studio-*-$asset_os-x*64.*" --pattern "SHA256SUMS-$os.txt" --dir "$RUNNER_TEMP/studio-delivery"
-          (cd "$RUNNER_TEMP/studio-delivery" && grep 'H3-Character-Studio-' "SHA256SUMS-$os.txt" | sha256sum -c -)
+          sha256sum desktop/release/Rift-Frame-*-$asset_os-x*64.* desktop/release/h3-runtime-*-$os-x64-cu130.* | sed 's,desktop/release/,,' > "desktop/release/SHA256SUMS-$os.txt"
+          gh release upload "$RELEASE_TAG" desktop/release/Rift-Frame-*-$asset_os-x*64.* desktop/release/h3-runtime-*-$os-x64-cu130.* "desktop/release/SHA256SUMS-$os.txt" --clobber
+          gh release download "$RELEASE_TAG" --pattern "Rift-Frame-*-$asset_os-x*64.*" --pattern "SHA256SUMS-$os.txt" --dir "$RUNNER_TEMP/studio-delivery"
+          (cd "$RUNNER_TEMP/studio-delivery" && grep 'Rift-Frame-' "SHA256SUMS-$os.txt" | sha256sum -c -)
           echo 'downloaded=true' >> "$GITHUB_OUTPUT"
       - name: Launch the Linux binary from the distribution archive
         if: matrix.os == 'linux'
@@ -111,12 +111,12 @@ jobs:
           input=desktop/release
           if [ "$DOWNLOADED" = true ]; then input="$RUNNER_TEMP/studio-delivery"; fi
           mkdir "$RUNNER_TEMP/studio-linux-install"
-          tar -xzf "$input"/H3-Character-Studio-*-linux-x64.tar.gz -C "$RUNNER_TEMP/studio-linux-install"
+          tar -xzf "$input"/Rift-Frame-*-linux-x64.tar.gz -C "$RUNNER_TEMP/studio-linux-install"
           export H3_TEST_EXECUTABLE="$(find "$RUNNER_TEMP/studio-linux-install" -name h3-character-studio-desktop -type f -print -quit)"
           test -x "$H3_TEST_EXECUTABLE"
           xvfb-run -a npm --prefix desktop test
           mkdir "$RUNNER_TEMP/studio-appimage"
-          image=$(realpath "$input"/H3-Character-Studio-*-linux-*.AppImage)
+          image=$(realpath "$input"/Rift-Frame-*-linux-*.AppImage)
           chmod +x "$image"
           (cd "$RUNNER_TEMP/studio-appimage" && "$image" --appimage-extract >/dev/null)
           export H3_TEST_EXECUTABLE="$RUNNER_TEMP/studio-appimage/squashfs-root/h3-character-studio-desktop"
@@ -130,13 +130,13 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $inputDir = if ($env:DOWNLOADED -eq 'true') { Join-Path $env:RUNNER_TEMP 'studio-delivery' } else { 'desktop/release' }
-          $installer = Get-ChildItem -Path $inputDir -Filter 'H3-Character-Studio-*-win-x64.exe' | Select-Object -First 1
-          if (-not $installer) { $installer = Get-ChildItem -Path $inputDir -Filter 'H3-Character-Studio-*-windows-x64.exe' | Select-Object -First 1 }
+          $installer = Get-ChildItem -Path $inputDir -Filter 'Rift-Frame-*-win-x64.exe' | Select-Object -First 1
+          if (-not $installer) { $installer = Get-ChildItem -Path $inputDir -Filter 'Rift-Frame-*-windows-x64.exe' | Select-Object -First 1 }
           if (-not $installer) { throw 'No Windows installer found' }
-          $installDir = Join-Path $env:RUNNER_TEMP 'H3StudioInstall'
+          $installDir = Join-Path $env:RUNNER_TEMP 'RiftFrameInstall'
           $process = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', ('/D=' + $installDir)) -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw ('NSIS installation failed: ' + $process.ExitCode) }
-          $env:H3_TEST_EXECUTABLE = Join-Path $installDir 'H3 Character Studio.exe'
+          $env:H3_TEST_EXECUTABLE = Join-Path $installDir 'Rift Frame.exe'
           if (-not (Test-Path $env:H3_TEST_EXECUTABLE)) { throw 'Installed binary not found' }
           npm --prefix desktop test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

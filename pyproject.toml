@@ -11,6 +11,7 @@ license = "MIT"
 dependencies = ["numpy>=2,<3", "Pillow>=11,<13", "PyYAML>=6,<7", "opencv-python-headless>=4.10,<6"]
 
 [project.scripts]
+rift-frame = "h3_character_studio.cli:main"
 h3-character = "h3_character_studio.cli:main"
 
 [tool.setuptools.packages.find]

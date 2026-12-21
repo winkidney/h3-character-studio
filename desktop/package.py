@@ -177,7 +177,7 @@ def make_bundle(args):
         raise SystemExit("Give --runtime-manifest, --models-root, --tela-archive or a combination")
     out.mkdir(parents=True, exist_ok=True)
     platform = OS + "-x64-cu130"
-    info = dict(schema="h3-offline-bundle", schema_version=1, release=VERSION, platform=platform, runtime=None, models=[])
+    info = dict(schema="rift-frame-offline-bundle", schema_version=1, release=VERSION, platform=platform, runtime=None, models=[])
     sums = {}
     if args.runtime_manifest:
         manifest = json.loads(args.runtime_manifest.read_text(encoding="utf-8"))
@@ -230,7 +230,7 @@ def make_bundle(args):
         sums[tools["name"]] = tools["sha256"]
     if args.matting_tool:
         sums.update(copy_matting_tool(args.matting_tool, out / "matting"))
-    name = f"h3-offline-{VERSION}-{platform}.json"
+    name = f"rift-frame-offline-{VERSION}-{platform}.json"
     (out / name).write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
     sums[name] = sha256(out / name)
     (out / "SHA256SUMS.txt").write_text("".join(f"{digest}  {path}\n" for path, digest in sorted(sums.items())),

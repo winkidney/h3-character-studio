@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges">
+  <style>
+    .out { fill: #0B0D11; }
+    .body { fill: #252A34; }
+    .hi { fill: #434C5E; }
+    .glass { fill: #14171D; }
+    .sheen { fill: #64748B; }
+    .pin { fill: #94A3B8; }
+    .back { fill: #9F2940; }
+    .front { fill: #F43F5E; }
+    @media (prefers-color-scheme: light) {
+      .out { fill: #14171D; }
+      .body { fill: #2B313D; }
+      .hi { fill: #525E73; }
+    }
+  </style>
+  <!-- 16x16 SG-01 Rift Frame chamfered cartridge -->
+  <!-- Outer chamfered silhouette (top-left 45-degree notch) -->
+  <rect class="out" x="5" y="0" width="9" height="1"/>
+  <rect class="out" x="4" y="1" width="11" height="1"/>
+  <rect class="out" x="3" y="2" width="12" height="1"/>
+  <rect class="out" x="2" y="3" width="13" height="1"/>
+  <rect class="out" x="1" y="4" width="14" height="10"/>
+  <rect class="out" x="2" y="14" width="12" height="1"/>
+  <rect class="out" x="3" y="15" width="10" height="1"/>
+  <!-- Metallic body fill -->
+  <rect class="body" x="5" y="1" width="9" height="1"/>
+  <rect class="body" x="4" y="2" width="10" height="1"/>
+  <rect class="body" x="3" y="3" width="11" height="1"/>
+  <rect class="body" x="2" y="4" width="12" height="10"/>
+  <!-- Top-left 45-degree specular highlight -->
+  <rect class="hi" x="5" y="1" width="3" height="1"/>
+  <rect class="hi" x="4" y="2" width="1" height="1"/>
+  <rect class="hi" x="3" y="3" width="1" height="1"/>
+  <rect class="hi" x="2" y="4" width="1" height="2"/>
+  <!-- Top-right crimson signal LED -->
+  <rect class="front" x="11" y="2" width="2" height="1"/>
+  <!-- Smoked glass window -->
+  <rect class="glass" x="3" y="4" width="10" height="8"/>
+  <!-- Subtle glass sheen -->
+  <rect class="sheen" x="4" y="5" width="1" height="1"/>
+  <!-- Back offset crimson frame (upper-left) -->
+  <rect class="back" x="4" y="5" width="5" height="1"/>
+  <rect class="back" x="4" y="6" width="1" height="3"/>
+  <rect class="back" x="8" y="6" width="1" height="1"/>
+  <rect class="back" x="4" y="8" width="3" height="1"/>
+  <!-- Front crimson frame (lower-right) -->
+  <rect class="front" x="7" y="7" width="5" height="1"/>
+  <rect class="front" x="7" y="8" width="1" height="3"/>
+  <rect class="front" x="11" y="8" width="1" height="3"/>
+  <rect class="front" x="7" y="10" width="5" height="1"/>
+  <!-- Bottom contact pins -->
+  <rect class="pin" x="4" y="14" width="1" height="1"/>
+  <rect class="pin" x="6" y="14" width="1" height="1"/>
+  <rect class="pin" x="9" y="14" width="1" height="1"/>
+  <rect class="pin" x="11" y="14" width="1" height="1"/>
+</svg>

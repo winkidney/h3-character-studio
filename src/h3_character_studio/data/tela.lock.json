@@ -14,7 +14,7 @@
     "version": "n8.1.4-18-g22b33bc196",
     "license": "LGPL-2.1-or-later",
     "build": "https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-12-13-12-49",
-    "base": "https://github.com/winkidney/h3-character-studio/releases/download/v0.4.1/",
+    "base": "https://github.com/SlassGear/rift-frame/releases/download/v0.4.1/",
     "assets": {
       "linux-x64": {"name": "ffmpeg-n8.1.4-18-g22b33bc196-linux64-lgpl-8.1.tar.xz", "size": 56527484,
                     "sha256": "9ace05149d54470ffd49eb9db1ce2ecfc9bdb3431f921c6a617335e9532edf6b"},

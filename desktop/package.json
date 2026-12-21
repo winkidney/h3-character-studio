@@ -2,9 +2,9 @@
   "name": "h3-character-studio-desktop",
   "version": "0.8.0",
   "private": true,
-  "description": "A desktop workshop for character design and sprite animation",
+  "description": "SG-01 Rift Frame (formerly H3 Character Studio): pixel character animation desktop workshop",
   "desktopName": "io.github.winkidney.h3-character-studio.desktop",
-  "author": "H3 Character Studio contributors",
+  "author": "SlassGear (winkidney)",
   "license": "MIT",
   "main": "main.cjs",
   "scripts": {
@@ -39,13 +39,13 @@
   },
   "build": {
     "appId": "io.github.winkidney.h3-character-studio",
-    "productName": "H3 Character Studio",
-    "artifactName": "H3-Character-Studio-${version}-${os}-${arch}.${ext}",
+    "productName": "Rift Frame",
+    "artifactName": "Rift-Frame-${version}-${os}-${arch}.${ext}",
     "directories": {"output": "release"},
-    "files": ["dist/**", "main.cjs", "preload.cjs", "preferences.cjs", "matting-window.cjs", "matting-preload.cjs", "postprocess-host.cjs", "locales/*.json", "branding/icons/256x256.png", "package.json", "!node_modules/**"],
+    "files": ["dist/**", "main.cjs", "preload.cjs", "preferences.cjs", "legacy-migration.cjs", "matting-window.cjs", "matting-preload.cjs", "postprocess-host.cjs", "locales/*.json", "branding/icons/256x256.png", "package.json", "!node_modules/**"],
     "extraResources": [{"from": "resources", "to": "studio"}],
     "win": {"icon": "branding/icon.ico", "target": [{"target": "nsis", "arch": ["x64"]}]},
     "nsis": {"installerIcon": "branding/icon.ico", "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true},
-    "linux": {"icon": "branding/icons", "syncDesktopName": true, "target": [{"target": "AppImage", "arch": ["x64"]}, {"target": "tar.gz", "arch": ["x64"]}], "category": "Graphics", "maintainer": "H3 Character Studio contributors"}
+    "linux": {"icon": "branding/icons", "syncDesktopName": true, "target": [{"target": "AppImage", "arch": ["x64"]}, {"target": "tar.gz", "arch": ["x64"]}], "category": "Graphics", "maintainer": "SlassGear (winkidney)"}
   }
 }

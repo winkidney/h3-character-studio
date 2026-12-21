@@ -13,7 +13,7 @@ import {EngineSection} from './engine-settings';
 import {PreviewBackgroundSwitch} from './preview-background';
 import {UpdateSection, type useUpdateCheck} from './update-notice';
 
-const themes: Theme[] = ['system','light','dark'];
+const themes: Theme[] = ['system','light','dark','slassgear'];
 const languages: {value: Locale; name: string}[] = [{value:'en',name:'English'},{value:'zh-CN',name:'简体中文'}];
 
 export function h3StatusMessage(status?:H3Readiness|null):Message {
@@ -24,11 +24,12 @@ export function H3Status({state,setupPending,onOpen}:{state?:State;setupPending:
   const {t}=useI18n();
   const status=state?.h3;
   const phase=h3DisplayPhase(state,setupPending);
+  const engine=state?.engine?.engine==='tela'?'tela':'ComfyUI';
   const detail=phase==='preparing'?t('h3Setup.preparing'):
     status&&'issue' in status?translate(t,status.issue):t('h3Setup.openSettings');
-  const label=t('h3Setup.status',{status:t(`h3Setup.${phase}`)});
+  const label=t('h3Setup.status',{engine,status:t(`h3Setup.${phase}`)});
   return <div>
-    <Button variant="outline" size="sm" className="h3-status" data-phase={phase}
+    <Button variant="outline" size="sm" className="h3-status" data-phase={phase} data-engine={engine.toLowerCase()}
       title={detail} onClick={onOpen} aria-haspopup="dialog">
       <span className="h3-status-dot" aria-hidden="true"/>{label}
     </Button>

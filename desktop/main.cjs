@@ -6,10 +6,14 @@ const path = require('node:path');
 const readline = require('node:readline');
 const { pathToFileURL } = require('node:url');
 const { preferences } = require('./preferences.cjs');
+const { inheritLegacyUserData, resolveLegacyUserDataDir } = require('./legacy-migration.cjs');
 const { mattingTool } = require('./matting-window.cjs');
 const postprocess = require('./postprocess-host.cjs');
 
 const offlineDownloads = 'https://slassgear.com/downloads/#h3-character-studio';
+const slassgearOrigin = 'https://slassgear.com';
+const nativeThemeSource = theme => theme === 'slassgear' ? 'dark' : theme;
+const windowBackground = theme => theme === 'slassgear' ? '#14171d' : nativeTheme.shouldUseDarkColors ? '#09090b' : '#fafafa';
 
 const ops = new Set([
   'state', 'project.open', 'project.new', 'project.sample', 'project.save', 'project.position',
@@ -28,7 +32,7 @@ const ops = new Set([
 protocol.registerSchemesAsPrivileged([{scheme: 'studio-asset', privileges: {standard: true, secure: true, stream: true}},
   // The matting workshop needs fetch, module workers and WASM from its own origin.
   {scheme: 'h3tool', privileges: {standard: true, secure: true, supportFetchAPI: true, stream: true}}]);
-app.setName('H3 Character Studio');
+app.setName('Rift Frame');
 let win, worker, prefs, exitFlow, matting;
 
 // net.fetch of a file: URL ignores Range, and a video element cannot seek without it.
@@ -195,7 +199,7 @@ function requestExit() {
   exitFlow = (async () => {
     if (invalidRaw && win && !win.isDestroyed() && !win.webContents.isCrashed()) {
       const {response} = await dialog.showMessageBox(win, {
-        type:'warning', title:'H3 Character Studio', message:prefs.text('prompt.exitInvalid'),
+        type:'warning', title:'Rift Frame', message:prefs.text('prompt.exitInvalid'),
         buttons:[prefs.text('prompt.keepEditing'), prefs.text('edit.discard')], defaultId:0, cancelId:0, noLink:true,
       });
       if (response !== 1) return;
@@ -225,7 +229,7 @@ function requestExit() {
       let response;
       try {
         ({response} = await dialog.showMessageBox(win, {
-          type: 'warning', title: 'H3 Character Studio', message: prefs.text('exit.title'),
+          type: 'warning', title: 'Rift Frame', message: prefs.text('exit.title'),
           detail: prefs.text('exit.detail'), buttons: [prefs.text('exit.keep'), prefs.text('exit.stop')],
           defaultId: 0, cancelId: 0, noLink: true,
         }));
@@ -247,7 +251,7 @@ function requestExit() {
 
 async function confirmEdits() {
   const {response} = await dialog.showMessageBox(win, {
-    type:'question', title:'H3 Character Studio', message:prefs.text('edit.unsavedQuestion'),
+    type:'question', title:'Rift Frame', message:prefs.text('edit.unsavedQuestion'),
     buttons:[prefs.text('edit.save'), prefs.text('edit.discard'), prefs.text('edit.cancel')],
     defaultId:0, cancelId:2, noLink:true,
   });
@@ -261,9 +265,12 @@ function checkSender(event) {
 }
 
 function startApp() {
-  prefs = preferences(path.join(app.getPath('userData'), 'studio-preferences.json'),
+  const userDataDir = app.getPath('userData');
+  const legacyDir = resolveLegacyUserDataDir({appDataDir: app.getPath('appData'), userDataDir});
+  inheritLegacyUserData(userDataDir, legacyDir);
+  prefs = preferences(path.join(userDataDir, 'studio-preferences.json'),
     app.getPreferredSystemLanguages()[0] ?? app.getLocale());
-  nativeTheme.themeSource = prefs.get().theme;
+  nativeTheme.themeSource = nativeThemeSource(prefs.get().theme);
   launchWorker();
   protocol.handle('studio-asset', async request => {
     try {
@@ -343,6 +350,15 @@ function startApp() {
     await shell.openExternal(offlineDownloads);
     return true;
   });
+  ipcMain.handle('studio:open-slassgear', async (event, pathSuffix = '') => {
+    checkSender(event);
+    if (exitFlow) return false;
+    const raw = typeof pathSuffix === 'string' ? pathSuffix : '';
+    const target = new URL(raw.startsWith('/') || raw.startsWith('#') || raw === '' ? raw : '/' + raw, slassgearOrigin);
+    if (target.origin !== slassgearOrigin) throw new Error('Unexpected SlassGear URL');
+    await shell.openExternal(target.href);
+    return true;
+  });
   ipcMain.handle('studio:confirm-edits', async event => {
     checkSender(event);
     return exitFlow ? 'cancel' : confirmEdits();
@@ -362,8 +378,8 @@ function startApp() {
     checkSender(event);
     if (!change) return prefs.get();
     const current = prefs.set(change);
-    nativeTheme.themeSource = current.theme;
-    win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#09090b' : '#fafafa');
+    nativeTheme.themeSource = nativeThemeSource(current.theme);
+    win.setBackgroundColor(windowBackground(current.theme));
     return current;
   });
   ipcMain.handle('studio:choose', async (event, kind) => {
@@ -385,8 +401,8 @@ function startApp() {
     return picked.canceled ? [] : picked.filePaths;
   });
   win = new BrowserWindow({width: 1470, height: 960, minWidth: 1040, minHeight: 720,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#09090b' : '#fafafa', show: false,
-    icon: path.join(__dirname, 'branding', 'icons', '256x256.png'), title: 'H3 Character Studio', autoHideMenuBar: true,
+    backgroundColor: windowBackground(prefs.get().theme), show: false,
+    icon: path.join(__dirname, 'branding', 'icons', '256x256.png'), title: 'Rift Frame', autoHideMenuBar: true,
     webPreferences: {preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true,
       nodeIntegration: false, webSecurity: true}});
   win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));

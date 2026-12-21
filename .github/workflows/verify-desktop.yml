@@ -63,12 +63,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $installers = @(Get-ChildItem desktop/release -Filter 'H3-Character-Studio-*-win-x64.exe' -File)
+          $installers = @(Get-ChildItem desktop/release -Filter 'Rift-Frame-*-win-x64.exe' -File)
           if ($installers.Count -ne 1) { throw 'Expected exactly one Windows NSIS installer' }
-          $installDir = Join-Path $env:RUNNER_TEMP 'H3StudioInstall'
+          $installDir = Join-Path $env:RUNNER_TEMP 'RiftFrameInstall'
           $process = Start-Process -FilePath $installers[0].FullName -ArgumentList @('/S', ('/D=' + $installDir)) -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw ('NSIS installation failed: ' + $process.ExitCode) }
-          $env:H3_TEST_EXECUTABLE = Join-Path $installDir 'H3 Character Studio.exe'
+          $env:H3_TEST_EXECUTABLE = Join-Path $installDir 'Rift Frame.exe'
           if (-not (Test-Path $env:H3_TEST_EXECUTABLE)) { throw 'Installed executable not found' }
           npm --prefix desktop test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -76,14 +76,14 @@ jobs:
         run: |
           set -euo pipefail
           cd desktop/release
-          sha256sum H3-Character-Studio-*-win-x64.exe > SHA256SUMS-windows.txt
+          sha256sum Rift-Frame-*-win-x64.exe > SHA256SUMS-windows.txt
           sha256sum -c SHA256SUMS-windows.txt
           echo 'Windows unit tests, pinned offline CPU runtime, and installed NSIS passed. No model downloads or GPU inference. No GitHub Release changed.' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: windows-x64-tested-installer
           path: |
-            desktop/release/H3-Character-Studio-*-win-x64.exe
+            desktop/release/Rift-Frame-*-win-x64.exe
             desktop/release/SHA256SUMS-windows.txt
           if-no-files-found: error
           retention-days: 14

@@ -1405,7 +1405,8 @@ for(const options of [
       const manual=panel.getByRole('button',{name:options.weights,exact:true});
       const runtime=panel.getByRole('button',{name:options.localRuntime,exact:true});
       const legacy=panel.getByRole('button',{name:options.legacyRuntime,exact:true});
-      for(const item of [choose,get,advanced,panel.getByText('h3-offline-*.json',{exact:true}),
+      for(const item of [choose,get,advanced,panel.getByText('rift-frame-offline-*.json',{exact:true}),
+        panel.getByText('h3-offline-*.json',{exact:true}),
         panel.getByRole('button',{name:new RegExp(options.online)})]){
         await expect(item).toBeInViewport({ratio:1});
       }
@@ -1455,7 +1456,7 @@ test('H3 setup shows the selected model directory and links a configured Walk to
     await preset(profile);
     app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
     const page=await app.firstWindow();
-    const status=page.getByRole('button',{name:'H3 · Needs setup',exact:true});
+    const status=page.getByRole('button',{name:'ComfyUI · Needs setup',exact:true});
     await expect(status).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await status.click();
@@ -1501,7 +1502,7 @@ test('H3 engine choice offers tela with its own install and VRAM limit, and swit
     await preset(profile);
     app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:'',H3_TELA_ENGINE:''});
     const page=await app.firstWindow();
-    await page.getByRole('button',{name:/^H3 · /}).click();
+    await page.getByRole('button',{name:/^(ComfyUI|tela) · /}).click();
     const settings=page.getByRole('dialog',{name:'Settings'});
     const engines=settings.getByRole('radiogroup',{name:'H3 engine'});
     await expect(engines).toBeHidden();
@@ -1553,7 +1554,7 @@ test('source settings can choose a runtime and return to automatic discovery wit
     await preset(profile);
     app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
     const page=await app.firstWindow();
-    await page.getByRole('button',{name:'H3 · Needs setup',exact:true}).click();
+    await page.getByRole('button',{name:'ComfyUI · Needs setup',exact:true}).click();
     const settings=page.getByRole('dialog',{name:'Settings'});
     await expect(settings.getByRole('button',{name:'Choose runtime folder'})).toBeHidden();
     await settings.getByRole('button',{name:'Open local runtime settings'}).click();
@@ -1604,7 +1605,7 @@ test('offline bundle is reviewed before import and foreign weights are refused',
     await preset(profile);
     app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
     const page=await app.firstWindow();
-    await page.getByRole('button',{name:'H3 · Needs setup',exact:true}).click();
+    await page.getByRole('button',{name:'ComfyUI · Needs setup',exact:true}).click();
     const settings=page.getByRole('dialog',{name:'Settings'});
     const guide=settings.getByRole('region',{name:'Get H3 generation ready'});
     await expect(guide.getByRole('button',{name:'Download missing resources',exact:true})).toBeVisible();
@@ -1916,7 +1917,7 @@ test('a newer release on slassgear.com shows a notice that only opens the downlo
     const fixture=()=>app.evaluate(()=>globalThis.updateFixture);
     const prefs=async()=>JSON.parse(await readFile(path.join(root,'studio-preferences.json'),'utf8'));
     await page.reload();
-    await expect(banner.getByText('H3 Character Studio 0.7.1 is available',{exact:true})).toBeVisible();
+    await expect(banner.getByText('Rift Frame 0.7.1 is available',{exact:true})).toBeVisible();
     await expect(banner.getByText('Export fixes.',{exact:true})).toBeVisible();
     expect((await fixture()).calls).toEqual([{max_age:21600}]);
     await banner.getByRole('button',{name:'Open download page'}).click();
@@ -1937,7 +1938,7 @@ test('a newer release on slassgear.com shows a notice that only opens the downlo
 
     // Settings still names the skipped version, and the startup check can be turned off.
     await openGeneral();
-    await expect(settings.getByTestId('update-result')).toHaveText('H3 Character Studio 0.7.1 is available');
+    await expect(settings.getByTestId('update-result')).toHaveText('Rift Frame 0.7.1 is available');
     await settings.getByTestId('update-on-start').click();
     await expect.poll(async()=>(await prefs()).updateCheck).toBe(false);
     await app.evaluate(()=>{globalThis.updateFixture.result={...globalThis.updateFixture.result,latest:'0.7.0',newer:false,notes:''};});
@@ -2568,7 +2569,7 @@ test('a reference video becomes a project card, drives a motion card and needs i
     await page.screenshot({path:testInfo.outputPath('reference-motion-card.png'),animations:'disabled'});
 
     // Optional models stay outside "H3 ready" and come from Settings, from any download source.
-    await page.getByRole('button',{name:'H3 · Needs setup',exact:true}).click();
+    await page.getByRole('button',{name:'ComfyUI · Needs setup',exact:true}).click();
     const settings=page.getByRole('dialog',{name:'Settings'});
     await settings.getByText('Advanced settings',{exact:true}).click();
     for(const name of ['reference-motion','reference-video']){
@@ -2599,6 +2600,132 @@ test('a reference video becomes a project card, drives a motion card and needs i
     await expect(share).toBeHidden();
     const bytes=await readFile(path.join(output,'reference-motion-share-r1.h3share.zip'));
     expect(bytes.includes(await readFile(clip))).toBe(false);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('SG-01 Rift Frame inherits legacy H3 Character Studio preferences and 50 GB model path losslessly', async () => {
+  const root=await mkdtemp(path.join(tmpdir(),'riftframe-legacy-'));
+  const legacy=path.join(root,'H3 Character Studio');
+  const fresh=path.join(root,'Rift Frame');
+  const models=path.join(root,'shared-50gb-weights');
+  await mkdir(path.join(legacy,'workshop'),{recursive:true});
+  await mkdir(fresh,{recursive:true});
+  const lock=JSON.parse(await readFile(new URL('../../src/h3_character_studio/data/models.lock.json',import.meta.url),'utf8'));
+  for(const weight of lock.models){
+    const category=path.join(models,weight.subdir);
+    await mkdir(category,{recursive:true});
+    await writeFile(path.join(category,weight.filename??path.posix.basename(weight.file)),'existing legacy weight');
+  }
+  await writeFile(path.join(legacy,'studio-preferences.json'),JSON.stringify({locale:'zh-CN',theme:'dark',previewBackground:'black'}));
+  await writeFile(path.join(legacy,'workshop','models.json'),JSON.stringify({root:models,selected_root:models}));
+  await writeFile(path.join(legacy,'workshop','engine.json'),JSON.stringify({engine:'tela',vram_budget:'8gb',ram_budget:'auto',spark:false}));
+  let app;
+  try {
+    const executablePath=process.env.H3_TEST_EXECUTABLE;
+    app=await electron.launch({
+      args:[...(executablePath?[]:['.']),`--user-data-dir=${fresh}`,...headless],
+      ...(executablePath?{executablePath}:{}),
+      env:withoutWayland({...process.env,H3_STUDIO_NO_ONLINE_LIBRARY:'1',H3_STUDIO_DEV_RUNTIME:'',H3_TELA_ENGINE:'',
+        H3_STUDIO_UPDATE_URL:'https://127.0.0.1:9/latest.json',RIFTFRAME_LEGACY_USER_DATA:legacy}),
+      timeout:45_000,
+    });
+    await expect.poll(()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0]?.isVisible())).toBe(true);
+    const page=await app.firstWindow();
+    // Inherited zh-CN locale, dark theme, black preview background, tela engine, and 50 GB model folder!
+    await expect(page.locator('html')).toHaveAttribute('lang','zh-CN');
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    await expect(page.locator('html')).toHaveAttribute('data-preview-bg','black');
+    await expect(page.locator('.h3-status')).toContainText('tela ·');
+    const snap=await state(page);
+    expect(snap.models.ready).toBe(true);
+    expect(snap.models.selected_root).toBe(models);
+    expect(snap.engine.engine).toBe('tela');
+    // Legacy directory remains untouched for safe downgrade.
+    expect(JSON.parse(await readFile(path.join(legacy,'studio-preferences.json'),'utf8'))).toMatchObject({locale:'zh-CN',theme:'dark'});
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('SG-01 VI header lockup, About nameplate, Plan A loading, SG-02 badge, and optional SlassGear theme', async ({}, testInfo) => {
+  const root=await mkdtemp(path.join(tmpdir(),'riftframe-vi-'));
+  const data=path.join(root,'studio');
+  await preset(data,'zh-CN','light');
+  let app;
+  try {
+    app=await launch(data,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    const page=await app.firstWindow();
+    await app.evaluate(({shell})=>{
+      globalThis.openedSlassgear=[];
+      shell.openExternal=async location=>{globalThis.openedSlassgear.push(location);};
+    });
+    // Header lockup: 20x18 cartridge SVG + 7-row pixel wordmark + [SG-01] trigger
+    const brand=page.getByTestId('brand-lockup');
+    await expect(brand).toBeVisible();
+    await expect(brand.locator('svg.rf-cart-svg')).toHaveAttribute('viewBox','0 0 20 18');
+    await expect(brand.locator('svg.rf-wordmark-svg')).toBeVisible();
+    await expect(page.getByTestId('sg-about-trigger')).toHaveText('[SG-01]');
+
+    // Switch to optional SlassGear dark theme without clobbering default light/dark
+    await page.getByRole('button',{name:'设置',exact:true}).click();
+    const settings=page.getByRole('dialog');
+    await settings.getByRole('radio',{name:'SlassGear',exact:true}).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme','slassgear');
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    const palette=await page.evaluate(()=>{
+      const s=getComputedStyle(document.documentElement);
+      return {bg:s.getPropertyValue('--background').trim(),panel:s.getPropertyValue('--panel').trim(),
+        primary:s.getPropertyValue('--primary').trim()};
+    });
+    expect(palette).toEqual({bg:'#14171d',panel:'#252a34',primary:'#f43f5e'});
+    await page.keyboard.press('Escape');
+    await page.screenshot({path:testInfo.outputPath('vi-welcome-slassgear-zh.png'),animations:'disabled'});
+
+    // Open About unit nameplate card via [SG-01] badge
+    await page.getByTestId('sg-about-trigger').click();
+    const about=page.getByTestId('about-dialog');
+    await expect(about).toBeVisible();
+    const sprite=about.locator('img.about-unit-sprite');
+    await expect.poll(()=>sprite.evaluate(img=>[img.naturalWidth,img.naturalHeight,img.width,img.height])).toEqual([64,64,128,128]);
+    expect(await sprite.evaluate(img=>getComputedStyle(img).imageRendering)).toBe('pixelated');
+    await expect(about.locator('.about-unit-chip')).toHaveCount(4);
+    await expect(about.locator('.about-unit-chip.current')).toContainText('SG-01');
+    await page.screenshot({path:testInfo.outputPath('vi-about-nameplate.png'),animations:'disabled'});
+    await about.getByRole('button',{name:/SG-02/}).click();
+    await expect.poll(()=>app.evaluate(()=>globalThis.openedSlassgear)).toEqual(['https://slassgear.com/apps/matting/']);
+    await page.keyboard.press('Escape');
+    await expect(about).toBeHidden();
+
+    // Open DeepSeek sample to verify SG-02 optical-cyan badge on finishing card
+    await page.getByRole('button',{name:/DeepSeek.*示例/}).click();
+    await expect(card(page,'design')).toBeVisible();
+    const raw=(await state(page)).project.sources.find(s=>s.mode==='toonout');
+    const panel=card(page,'pixel-'+raw.id);
+    await page.getByLabel('定位卡片').selectOption('pixel-'+raw.id);
+    await expect(panel).toHaveAttribute('data-selected','true');
+    await panel.getByRole('radiogroup',{name:'抠图'}).getByRole('radio',{name:/抠图工坊/}).click();
+    await expect(panel.getByTestId('sg02-badge')).toHaveText('SG-02');
+    await page.screenshot({path:testInfo.outputPath('vi-canvas-slassgear-sg02.png'),animations:'disabled'});
+
+    // Verify Plan A cartridge loading (loading & failed popped-up states) in SetupGuide
+    const initial=await state(page);
+    await app.evaluate(({ipcMain},initial)=>{
+      globalThis.viMockState={...initial,h3:{phase:'starting'}};
+      ipcMain.removeHandler('studio:read');
+      ipcMain.handle('studio:read',(_event,method)=>method==='state'?{ok:true,result:globalThis.viMockState}:{ok:true,result:null});
+    },initial);
+    await page.locator('.h3-status').click();
+    const setupDialog=page.getByRole('dialog');
+    const loader=setupDialog.getByTestId('cartridge-loading');
+    await expect(loader).toHaveAttribute('data-state','loading');
+    await setupDialog.screenshot({path:testInfo.outputPath('vi-loading-starting.png'),animations:'disabled'});
+    await app.evaluate(()=>{globalThis.viMockState={...globalThis.viMockState,h3:{phase:'failed',issue:{key:'h3Setup.startFailed'}}};});
+    await expect(loader).toHaveAttribute('data-state','failed');
+    await setupDialog.screenshot({path:testInfo.outputPath('vi-loading-failed.png'),animations:'disabled'});
   } finally {
     await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});

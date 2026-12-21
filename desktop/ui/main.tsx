@@ -5,7 +5,9 @@ import {Alert, AlertDescription, AlertTitle} from '@/components/ui/alert';
 import {NativeSelect} from '@/components/ui/native-select';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog';
-import logo from '../branding/copper-courier.png';
+import {BrandLockup} from './brand';
+import {AboutDialog} from './about-dialog';
+import {CartridgeLoading} from './cartridge-loading';
 import {canvasDraft} from './canvas-model';
 import {Language, translate, useI18n, type Issue, type Preferences} from './i18n';
 import {IssueText} from './issue';
@@ -29,8 +31,12 @@ function useDark(preference:Preferences['theme']) {
     query.addEventListener('change',read);
     return ()=>query.removeEventListener('change',read);
   },[]);
-  const dark=preference==='dark'||(preference==='system'&&systemDark);
-  useEffect(()=>{document.documentElement.classList.toggle('dark',dark);},[dark]);
+  const dark=preference==='dark'||preference==='slassgear'||(preference==='system'&&systemDark);
+  useEffect(()=>{
+    document.documentElement.classList.toggle('dark',dark);
+    if(preference==='slassgear')document.documentElement.dataset.theme='slassgear';
+    else delete document.documentElement.dataset.theme;
+  },[dark,preference]);
   return dark;
 }
 
@@ -38,7 +44,10 @@ function Desktop({initial}:{initial:Preferences}) {
   const [preferences,setPreferences]=useState(initial);
   const [preferenceError,setPreferenceError]=useState(false);
   const dark=useDark(preferences.theme);
-  useEffect(()=>{document.documentElement.lang=preferences.locale;},[preferences.locale]);
+  useEffect(()=>{
+    document.documentElement.lang=preferences.locale;
+    document.title=preferences.locale==='zh-CN'?'Rift Frame — SG-01 像素角色工坊':'Rift Frame';
+  },[preferences.locale]);
   useEffect(()=>{document.documentElement.dataset.previewBg=preferences.previewBackground;},[preferences.previewBackground]);
   const updatePreferences=async(change:Partial<Preferences>)=>{
     try {
@@ -71,6 +80,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   const [libraryPending,setLibraryPending]=useState(false);
   const libraryFlight=useRef(false);
   const [settingsSection,setSettingsSection]=useState<'appearance'|'h3'>();
+  const [aboutOpen,setAboutOpen]=useState(false);
   const [pendingBackground,setPendingBackground]=useState({setup:false,matting:false});
   const activeBackground=useRef(pendingBackground);
   const currentCommand=useRef(false);
@@ -259,9 +269,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
 
   return <div className="shell" aria-busy={busy||libraryPending||closing}>
     <header className="topbar">
-      <div className="brand"><img src={logo} className="logo" width={30} height={30} alt=""/>
-        <div>H3 Character Studio<small>{t('shell.tagline')}</small></div>
-      </div>
+      <BrandLockup onOpenAbout={()=>setAboutOpen(true)} aboutLabel={t('about.open')}/>
       <div className="project-title" title={workspace?.name}>{workspace?.name||t('shell.start')}
         {draft&&<span className="unsaved-mark" title={t('edit.unsaved')}>●</span>}</div>
       <nav className="top-actions" aria-label={t('shell.nav')}>
@@ -291,7 +299,11 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
         <FolderOpenIcon/>{t('export.reveal')}</Button>}
       <Button size="icon-sm" variant="ghost" aria-label={t('shell.dismiss')} onClick={()=>{setNotice(undefined);dismissPreferenceError();}}><XIcon/></Button>
     </Alert>}
-    {!project||!workspace?<main className="welcome">
+    {!state?<main className="boot-screen">
+      <CartridgeLoading state={notice?.error?'failed':'loading'} scale={3}
+        label={t(notice?.error?'loading.workerFailed':'loading.workerStarting')}
+        detail={notice?.error?translate(t,notice.issue):t('loading.workerHint')}/>
+    </main>:!project||!workspace?<main className="welcome">
       <header className="welcome-heading"><div className="eyebrow">{t('welcome.eyebrow',{version:state?.release??''})}</div>
         <h1>{t('welcome.heading')}</h1><p>{t('start.description')}</p></header>
       <StartCards state={state} onSetup={openH3Settings}/>
@@ -323,6 +335,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
         const export_options=workspace?.canvas_draft.export_options??preferredExportOptions();
         return !!folder&&!!await libraryOperation('library.export',{project:project.id,folder,entry:{...entry,export_options}});
       }}/>}
+    <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} release={state?.release}/>
     {closing&&<div className="exit-screen" role="status">{t('exit.wait')}</div>}
   </div>;
 }
@@ -330,8 +343,11 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
 async function start() {
   const initial=await window.studio.preferences().catch(():Preferences=>({theme:'system',locale:'en',previewBackground:'checker',updateCheck:true,skippedUpdate:''}));
   document.documentElement.lang=initial.locale;
+  document.title=initial.locale==='zh-CN'?'Rift Frame — SG-01 像素角色工坊':'Rift Frame';
   document.documentElement.dataset.previewBg=initial.previewBackground;
-  document.documentElement.classList.toggle('dark',initial.theme==='dark'||(initial.theme==='system'&&matchMedia('(prefers-color-scheme: dark)').matches));
+  if(initial.theme==='slassgear')document.documentElement.dataset.theme='slassgear';
+  else delete document.documentElement.dataset.theme;
+  document.documentElement.classList.toggle('dark',initial.theme==='dark'||initial.theme==='slassgear'||(initial.theme==='system'&&matchMedia('(prefers-color-scheme: dark)').matches));
   createRoot(document.getElementById('root')!).render(<Desktop initial={initial}/>);
 }
 void start();

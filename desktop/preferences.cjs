@@ -1,7 +1,7 @@
 const { randomUUID } = require('node:crypto');
 const { readFileSync, renameSync, rmSync, writeFileSync } = require('node:fs');
 const catalogs = {en: require('./locales/en.json'), 'zh-CN': require('./locales/zh-CN.json')};
-const themes = new Set(['system', 'light', 'dark']);
+const themes = new Set(['system', 'light', 'dark', 'slassgear']);
 const backgrounds = new Set(['checker', 'gray', 'black', 'white']);
 const release = /^\d{1,4}\.\d{1,4}\.\d{1,6}$/;
 

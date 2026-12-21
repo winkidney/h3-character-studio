@@ -139,8 +139,11 @@ function MattePanel({project,state,source,branch,run,onImported}:{project:Projec
       </button>)}
     </div>
     {method==='external'&&<>
-      <Button size="sm" disabled={workshop==='open'} onClick={()=>void openWorkshop()}><PaletteIcon/>
-        {t(workshop==='open'?'matte.workshopOpen':'matte.openWorkshop')}</Button>
+      <Button size="sm" className="matte-workshop-btn" disabled={workshop==='open'} title={t('matte.sg02Hint')}
+        onClick={()=>void openWorkshop()}><PaletteIcon/>
+        {t(workshop==='open'?'matte.workshopOpen':'matte.openWorkshop')}
+        <span className="sg02-badge" data-testid="sg02-badge" aria-hidden="true"><i/>SG-02</span>
+      </Button>
       <small className="muted">{state.matting?.version?t('matte.workshopVersion',{version:state.matting.version}):t('matte.workshopDownload')}</small>
       {issue&&<small className="card-issue">{translate(t,issue)}</small>}
       <details className="matte-files"><summary>{t('matte.otherTool')}</summary>

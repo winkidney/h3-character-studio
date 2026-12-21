@@ -15,7 +15,7 @@ export type Issue = Message & {detail?: string};
 // A problem with one named field reads "Field: problem".
 export type Problem = Message & {field?: string; label?: MessageKey};
 export type Locale = 'en' | 'zh-CN';
-export type Theme = 'system' | 'light' | 'dark';
+export type Theme = 'system' | 'light' | 'dark' | 'slassgear';
 export type PreviewBackground = 'checker' | 'gray' | 'black' | 'white';
 export type Preferences = {locale: Locale; theme: Theme; previewBackground: PreviewBackground; updateCheck: boolean; skippedUpdate: string};
 

@@ -9,8 +9,11 @@ from . import __version__, core, delivery, extraction, generation, normals, reci
 from .studio.postprocess import cli as postprocess
 
 
-def parser():
-    p = argparse.ArgumentParser(prog="h3-character")
+def parser(prog=None):
+    if prog is None:
+        invoked = Path(sys.argv[0]).name if sys.argv else ""
+        prog = "h3-character" if invoked in ("h3-character", "h3-character.exe") else "rift-frame"
+    p = argparse.ArgumentParser(prog=prog)
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="command", required=True)
     q = sub.add_parser("validate"); q.add_argument("character", type=Path)

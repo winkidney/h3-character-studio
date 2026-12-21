@@ -4,6 +4,7 @@ import {Button} from '@/components/ui/button';
 import {Label} from '@/components/ui/label';
 import {RadioGroup, RadioGroupItem} from '@/components/ui/radio-group';
 import {version as studioVersion} from '../package.json';
+import {CartridgeLoading} from './cartridge-loading';
 import {translate, useI18n, type Issue, type Translator} from './i18n';
 import {AdvancedResources} from './setup-options';
 import type {BundleReport, Invoke, SetupNotice, SetupProgress, State} from './types';
@@ -99,14 +100,17 @@ export function SetupGuide({state,run,background,notice,pending=false}:{state:St
     {showIssue&&issue&&<SetupFeedback feedback={{error:true,issue}}/>}
     {state.legacy_shutdown_failed&&<p className="notice" role="alert">{t('error.legacyBusy')}</p>}
     {!busy&&feedback&&<SetupFeedback feedback={feedback}/>}
-    {busy?<ProgressLine progress={progress??{key:'h3Setup.preparing',cancellable:false}}
-      onCancel={()=>void window.studio.call('setup.cancel')}/>:
+    {busy?<div className="setup-loading-block">
+      <CartridgeLoading compact state="loading" scale={2} label={t('loading.enginePreparing')}/>
+      <ProgressLine progress={progress??{key:'h3Setup.preparing',cancellable:false}}
+        onCancel={()=>void window.studio.call('setup.cancel')}/>
+    </div>:
       report?<BundleReview report={report} mode={mode} setMode={setMode} busy={inspecting} state={state}
         onReview={()=>void inspectBundle(report.path)} onChoose={()=>void inspectBundle()}
         onImport={()=>void importBundle()} onClose={()=>setReport(undefined)} onModelSettings={()=>openAdvanced('models')}/>:
         <SetupEntry state={state} phase={phase} inspecting={inspecting} onChoose={()=>void inspectBundle()}
           onOnline={()=>void background('h3.prepare')} onRetry={()=>void run('h3.check')} openAdvanced={openAdvanced}/>}
-    {inspecting&&<p role="status" className="setup-inspecting">{t('setup.inspecting')}</p>}
+    {inspecting&&<CartridgeLoading compact state="loading" scale={2} label={t('setup.inspecting')}/>}
     <details ref={advanced} className="setup-disclosure setup-advanced" hidden={busy}>
       <summary><Settings2Icon aria-hidden/>{t('setup.advanced')}</summary>
       <AdvancedResources state={state} run={run} background={background} busy={busy||inspecting}/>
@@ -143,9 +147,13 @@ function SetupEntry({state,phase,inspecting,onChoose,onOnline,onRetry,openAdvanc
     try {if(!await window.studio.openOfflineDownloads())setHelpError(true);}
     catch {setHelpError(true);}
   };
+  const engine=state.engine?.engine==='tela'?'tela':'ComfyUI';
   if(phase==='ready'||phase==='failed'||phase==='starting'||readyFiles)return <div className="setup-compact">
     {phase==='ready'&&<p>{t('setup.readyBody')}</p>}
-    {phase==='starting'&&<p>{t('setup.startingBody')}</p>}
+    {phase==='starting'&&<CartridgeLoading compact state="loading" scale={2}
+      label={t('loading.engineStarting',{engine})} detail={t('setup.startingBody')}/>}
+    {phase==='failed'&&<CartridgeLoading compact state="failed" scale={2}
+      label={t('loading.engineFailed',{engine})}/>}
     {phase==='blocked'&&readyFiles&&<p>{t('h3Setup.resourcesFound')}</p>}
     <div className="inline wrap">
       {(phase==='failed'||phase==='blocked'&&readyFiles)&&<Button disabled={!state.models.selectable||inspecting}
@@ -163,7 +171,7 @@ function SetupEntry({state,phase,inspecting,onChoose,onOnline,onRetry,openAdvanc
       <ol className="setup-steps">
         <li>{t('setup.bundlePrepare',{platform,version:studioVersion})}</li>
         <li>{t('setup.bundleKeepTogether')}</li>
-        <li>{t('setup.bundlePickManifest')} <code>h3-offline-*.json</code></li>
+        <li>{t('setup.bundlePickManifest')} <code>rift-frame-offline-*.json</code> / <code>h3-offline-*.json</code></li>
       </ol>
       <div className="setup-entry-actions inline wrap">
         <Button disabled={inspecting} onClick={onChoose}>{t('setup.bundleAction')}</Button>
