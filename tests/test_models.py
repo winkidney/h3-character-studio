@@ -1,4 +1,5 @@
 import hashlib
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -31,6 +32,31 @@ class SharedModelsTests(unittest.TestCase):
         for arguments in (["download-models"], ["prepare-runtime", "--runtime", ".runtime"]):
             args = cli.parser().parse_args(arguments)
             self.assertEqual(args.models_dir, Path.home() / "Models/shared")
+
+
+
+class PreparedRuntimeTests(unittest.TestCase):
+    def test_preparing_an_existing_runtime_again_writes_the_current_node_folder(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = Path(directory)
+            record = {"schema_version": 1, "python": "python", "sources": {}, "models": {}, "inference_verified": True}
+            (runtime / "runtime.json").write_text(json.dumps(record))
+            earlier = runtime / "data/custom_nodes/H3CharacterStudio"
+            earlier.mkdir(parents=True)
+            (earlier / "__init__.py").write_text("earlier release")
+            with patch.object(setup, "verify_models") as verify, patch.object(setup.subprocess, "run") as run:
+                result = setup.prepare(runtime, runtime / "models")
+            verify.assert_not_called()
+            run.assert_not_called()
+            self.assertEqual(json.loads((runtime / "runtime.json").read_text()), record)
+            self.assertEqual(result, dict(record, updated=["data/custom_nodes/RiftFrame"]))
+            nodes = (runtime / "data/custom_nodes/RiftFrame/__init__.py").read_text()
+            self.assertIn("from rift_frame.comfy_nodes import NODE_CLASS_MAPPINGS", nodes)
+            self.assertEqual((earlier / "__init__.py").read_text(), "earlier release")
+            with patch.object(setup.subprocess, "call", return_value=0) as call:
+                setup.launch(runtime)
+            command = call.call_args.args[0]
+            self.assertEqual(command[command.index("--whitelist-custom-nodes") + 1], "RiftFrame")
 
 
 if __name__ == "__main__":

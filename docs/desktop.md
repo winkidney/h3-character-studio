@@ -4,16 +4,17 @@ Windows x64 下载 NSIS 的 `Rift-Frame-*-win-x64.exe`。Linux x64 下载 `Rift-
 
 ## 从 H3 Character Studio 升级
 
-Rift Frame 在 0.8.0 之后改名，此前的版本叫 H3 Character Studio。
+Rift Frame 从 0.9.0 起使用新名字，0.8.0 及更早的版本叫 H3 Character Studio。
 
-- **数据**：Rift Frame 第一次启动时，如果数据目录里还没有 `Rift Frame` 文件夹，就把旧的 `H3 Character Studio` 文件夹整体改名过去（Windows 在 `%APPDATA%`，Linux 在 `~/.config`），偏好设置、模型目录设置、已装的运行包和 tela 都随之保留，不用重新下载权重。只改名，不复制也不删除；之后只用新文件夹，不再读旧位置。搬迁记录写在新文件夹的 `user-data-move.log`。
-- **旧版还开着时**：先关掉 H3 Character Studio（以及它留下的 ComfyUI 进程）再启动 Rift Frame。检测到旧版在运行或改名失败时，Rift Frame 提示原因后退出，两个位置都不动，下次启动再试；一直失败时可以自己把旧文件夹移到新位置。
-- **两个文件夹都在时**：用 `Rift Frame`，旧文件夹原样保留，可在确认不需要后自己删除。
+- **数据**：Rift Frame 第一次启动时，如果数据目录里还没有 `Rift Frame` 文件夹，就把旧的 `H3 Character Studio` 文件夹整体改名过去（Windows 在 `%APPDATA%`，Linux 在 `~/.config`），偏好设置、模型目录设置、已装的运行包和 tela 都随之保留，不用重新下载权重。只改名，不复制也不删除；最近项目、手选的运行环境和 ComfyUI 记录里指向旧文件夹的路径随之改到新位置，之后只用新文件夹，不再读旧位置。搬迁记录写在新文件夹的 `user-data-move.log`。
+- **旧版还开着时**：先关掉 H3 Character Studio 再启动 Rift Frame。旧版启动的 ComfyUI 有时会在旧版退出后继续运行，这时也不能搬：它会按旧路径继续写文件，Rift Frame 也认不出它，会再加载一份权重。检测到旧版或它的 ComfyUI 还在运行、或改名失败时，Rift Frame 说明原因后退出，两个位置都不动，下次启动再试。ComfyUI 还在时结束那个 python 进程（Windows 用任务管理器）或重启电脑即可；一直失败时可以自己把旧文件夹移到新位置。
+- **两个文件夹都在时**：用 `Rift Frame`，旧文件夹原样保留，可在确认不需要后自己删除。删除前先看新文件夹的 `workshop/runtimes`、`workshop/engines` 和 `workshop/tools` 是不是指向旧文件夹的链接（运行过改名前开发版的机器上会有，Windows 上是目录联接）；是的话先把旧文件夹里对应的目录移过来替换链接，否则删掉旧文件夹会让运行包或 tela 一起失效。
 - **Windows 安装**：安装包的应用标识随改名变了，Rift Frame 的安装程序认不出旧版，不会替换或卸载它，两者并存，开始菜单和桌面上的 H3 Character Studio 快捷方式也还在。确认 Rift Frame 能正常打开后，到 **设置 → 应用** 卸载 H3 Character Studio；卸载不会删除数据目录。固定到任务栏的旧图标要换成新的。
 - **Linux**：压缩包里的可执行文件改名为 `rift-frame-desktop`，桌面文件改为 `io.github.slassgear.rift-frame.desktop`；自己写的启动器或快捷方式要跟着改，旧的 AppImage 可以直接删除。
 - **离线包**：只认 `rift-frame-offline-*.json`。离线包本来就只能用于同版本的安装包，旧版的 `h3-offline-*.json` 不再适用；已经导入的权重和 tela 原地复用。
 - **ComfyUI 节点**：Studio 自带节点改名为 `RiftFrameReference`、`RiftFrameRawFrames` 和 `RiftFrameMotion…`，分类为 **Rift Frame**。自己保存的 ComfyUI 工作流里的旧节点（`H3Character…`、`H3Motion…`）要删掉后重新选新节点；升级前生成的任务用 **在 ComfyUI 中打开** 时同样会显示缺节点。**按原设置重试** 会按新节点重新生成工作流，不受影响。
-- **命令行和开发变量**：命令只剩 `rift-frame`，Python 包名为 `rift-frame`（模块 `rift_frame`）。环境变量统一改用 `RIFT_FRAME_` 前缀（如 `RIFT_FRAME_PYTHON`、`RIFT_FRAME_DEV_RUNTIME`、`RIFT_FRAME_TELA_ENGINE`），旧的 `H3_STUDIO_…` 等不再读取。用 `rift-frame prepare-runtime` 准备过的环境要重新运行一次该命令，以写入新的节点目录。
+- **升级前没完成的任务**：升级前已经提交给 ComfyUI、还没完成或结果未知的 H3 任务，升级后都显示 **结果未知**，详情说明它来自改名前的版本。点 **作废**，再点 **按原设置重试**；不会自动重送。还没提交的排队任务不受影响。
+- **命令行和开发变量**：命令只剩 `rift-frame`，Python 包名为 `rift-frame`（模块 `rift_frame`）。环境变量统一改用 `RIFT_FRAME_` 前缀（如 `RIFT_FRAME_PYTHON`、`RIFT_FRAME_DEV_RUNTIME`、`RIFT_FRAME_TELA_ENGINE`），旧的 `H3_STUDIO_…` 等不再读取。用 `rift-frame prepare-runtime` 准备过的环境：先把新版 wheel 装进它的 `venv`，再对同一目录运行一次 `rift-frame prepare-runtime --runtime <目录>`。目录已准备过时，这条命令只补写新的节点目录 `data/custom_nodes/RiftFrame`，源码、依赖和模型路径不变；旧的 `H3CharacterStudio` 节点目录不再加载，可以删掉。
 
 ## 界面设置
 

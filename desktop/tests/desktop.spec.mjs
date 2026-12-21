@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } f
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { hostname, tmpdir, userInfo } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
@@ -2654,15 +2654,20 @@ test('first start moves the H3 Character Studio user data to Rift Frame and keep
   }
 });
 
-test('the move waits while H3 Character Studio is still running and changes nothing', async () => {
+test('the move waits while a ComfyUI started by H3 Character Studio still runs and changes nothing', async () => {
   test.skip(process.platform!=='linux','userData follows XDG_CONFIG_HOME only on Linux');
   const root=await mkdtemp(path.join(tmpdir(),'rift-frame-move-busy-'));
   const config=path.join(root,'config');
   const old=path.join(config,'H3 Character Studio');
-  await mkdir(old,{recursive:true});
+  await mkdir(path.join(old,'workshop'),{recursive:true});
   await writeFile(path.join(old,'studio-preferences.json'),JSON.stringify({locale:'en',theme:'dark'}));
-  // What a running Chromium leaves in its profile; this test process stands in for the old app.
-  await symlink(`${hostname()}-${process.pid}`,path.join(old,'SingletonLock'));
+  // Stands in for the old app's ComfyUI, answering Studio's identity check.
+  const instance='b'.repeat(32);
+  const comfy=createServer((req,res)=>res.end(JSON.stringify(req.url==='/h3-studio/identity'?{instance,mode:'studio'}:{})));
+  comfy.listen(0,'127.0.0.1');
+  await once(comfy,'listening');
+  const comfyState={instance,url:`http://127.0.0.1:${comfy.address().port}`,base:path.join(old,'workshop','comfy',instance)};
+  await writeFile(path.join(old,'workshop','comfy-active.json'),JSON.stringify(comfyState));
   let app;
   try {
     app=await launchInAppData(config,{TMPDIR:root});
@@ -2670,8 +2675,10 @@ test('the move waits while H3 Character Studio is still running and changes noth
     expect(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().length)).toBe(0);
     expect(await readdir(config)).toEqual(['H3 Character Studio']);
     expect(JSON.parse(await readFile(path.join(old,'studio-preferences.json'),'utf8'))).toEqual({locale:'en',theme:'dark'});
+    expect(JSON.parse(await readFile(path.join(old,'workshop','comfy-active.json'),'utf8'))).toEqual(comfyState);
   } finally {
     await app?.close().catch(()=>{});
+    comfy.close();
     await rm(root,{recursive:true,force:true,maxRetries:3});
   }
 });

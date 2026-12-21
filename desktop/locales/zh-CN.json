@@ -1120,6 +1120,7 @@
   "loading.enginePreparing": "正在自检并装载资源…",
   "loading.engineFailed": "{engine} 引擎启动中断",
   "userDataMove.busy": "H3 Character Studio 还开着。请先关闭它，再启动 Rift Frame：首次启动时会把设置和已下载的资源搬过来。",
-  "userDataMove.failed": "Rift Frame 没能把 H3 Character Studio 的数据搬到新文件夹，原有数据没有任何改动。如果 H3 Character Studio 还开着，请关闭后再启动 Rift Frame。",
+  "userDataMove.comfy": "H3 Character Studio 启动的 ComfyUI 还在运行（{url}）。请先停掉它：结束那个 python 进程（Windows 用任务管理器），或者重启电脑。然后再启动 Rift Frame，首次启动时会把设置和已下载的资源搬过来。",
+  "userDataMove.failed": "Rift Frame 没能把 H3 Character Studio 的数据搬到新文件夹，原有数据没有任何改动。请关闭 H3 Character Studio 以及它留下的 ComfyUI 或 python 进程，再启动 Rift Frame。",
   "userDataMove.detail": "旧文件夹：{from}\n新文件夹：{to}\n如果一直失败，可以手动把旧文件夹移到新位置；或者把它改名，Rift Frame 就会不带旧设置启动。"
 }

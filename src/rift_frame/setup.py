@@ -82,10 +82,21 @@ def checkout(path, url, revision):
     subprocess.run(["git", "-C", str(path), "checkout", "--detach", revision], check=True)
 
 
+NODES = "data/custom_nodes/RiftFrame"
+
+
+def write_nodes(runtime):
+    (runtime / NODES).mkdir(parents=True, exist_ok=True)
+    (runtime / NODES / "__init__.py").write_text(
+        "from rift_frame.comfy_nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS\n")
+
+
 def prepare(runtime, models_root, overrides=None, *, install_gpu=False, source_caches=None, wheelhouse=None):
     runtime = Path(runtime).absolute()
     if (runtime / "runtime.json").exists():
-        raise ValueError("Runtime exists; use doctor, or prepare a new directory")
+        # Sources, dependencies and model paths stay as prepared; only the Studio node folder follows this release.
+        write_nodes(runtime)
+        return dict(json.loads((runtime / "runtime.json").read_text()), updated=[NODES])
     references = verify_models(models_root, overrides)
     runtime.mkdir(parents=True, exist_ok=True)
     source_caches = source_caches or {}
@@ -108,10 +119,9 @@ def prepare(runtime, models_root, overrides=None, *, install_gpu=False, source_c
             pip.extend(["--extra-index-url", "https://download.pytorch.org/whl/cu130"])
         subprocess.run(pip + ["-r", str(DATA / "h3-linux-python312-cu130.lock")], check=True)
         # Caller provides the same built wheel in a separate explicit command.
-    for name in ("data/custom_nodes/RiftFrame", "input", "output", "temp", "user"):
+    for name in ("input", "output", "temp", "user"):
         (runtime / name).mkdir(parents=True, exist_ok=True)
-    (runtime / "data/custom_nodes/RiftFrame/__init__.py").write_text(
-        "from rift_frame.comfy_nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS\n")
+    write_nodes(runtime)
     paths = {}
     for row in models():
         if row["subdir"] != "toonout":

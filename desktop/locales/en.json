@@ -1120,6 +1120,7 @@
   "loading.enginePreparing": "Verifying & staging resources…",
   "loading.engineFailed": "{engine} startup interrupted",
   "userDataMove.busy": "H3 Character Studio is still open. Close it, then start Rift Frame again: your settings and downloads move over on the first start.",
-  "userDataMove.failed": "Rift Frame could not move the H3 Character Studio data to its new folder. Nothing was changed. Close H3 Character Studio if it is open and start Rift Frame again.",
+  "userDataMove.comfy": "A ComfyUI started by H3 Character Studio is still running ({url}). Stop it first: end that python process (Task Manager on Windows), or restart the computer. Then start Rift Frame again: your settings and downloads move over on the first start.",
+  "userDataMove.failed": "Rift Frame could not move the H3 Character Studio data to its new folder. Nothing was changed. Close H3 Character Studio and any ComfyUI or python process it left running, then start Rift Frame again.",
   "userDataMove.detail": "Old folder: {from}\nNew folder: {to}\nIf it keeps failing, move the old folder to the new location yourself, or rename it to start Rift Frame without the old settings."
 }

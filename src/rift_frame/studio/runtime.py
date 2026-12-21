@@ -804,7 +804,8 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: Fal
     if state and state.get("submission_attempts"):
         service = state["service"]
         if not runtime.owns(service) or state["run_id"] != attempt.name:
-            raise PendingSubmission("Stored task does not belong to this Studio runtime")
+            raise PendingSubmission("This task was sent by another Studio runtime or a release before the rename. "
+                                    "Abandon it, then retry with the same settings.")
         # Completed sealed frames are recoverable even after the owned runtime exited.
         raw = Path(service["base"]) / "output/rift-frame" / state["run_id"] / "raw.json"
         if not (raw.is_file() or identify(service)):

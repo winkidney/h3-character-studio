@@ -418,13 +418,14 @@ function startApp() {
 
 // Before requestSingleInstanceLock: asking for the userData path creates the new folder.
 const userDataMove = moveUserData({appData: app.getPath('appData')});
-if (userDataMove.status === 'busy' || userDataMove.status === 'failed') {
+if (['busy', 'comfy', 'failed'].includes(userDataMove.status)) {
   // Leave both folders as they are so the next start tries again; Chromium gets a scratch folder meanwhile.
   app.setPath('userData', path.join(os.tmpdir(), `rift-frame-move-pending-${os.userInfo().username}`));
   app.whenReady().then(() => {
     const text = textFor(app.getPreferredSystemLanguages()[0] ?? app.getLocale());
-    const reason = userDataMove.status === 'busy' ? '' : `\n\n${userDataMove.error?.code ?? ''} ${userDataMove.error?.message ?? ''}`;
-    return dialog.showMessageBox({type: 'error', title: 'Rift Frame', message: text(`userDataMove.${userDataMove.status}`),
+    const reason = userDataMove.status !== 'failed' ? '' : `\n\n${userDataMove.error?.code ?? ''} ${userDataMove.error?.message ?? ''}`;
+    return dialog.showMessageBox({type: 'error', title: 'Rift Frame',
+      message: text(`userDataMove.${userDataMove.status}`).replace('{url}', userDataMove.url ?? ''),
       detail: text('userDataMove.detail').replace('{from}', userDataMove.from).replace('{to}', userDataMove.to) + reason});
   }).catch(error => console.error(error)).finally(() => app.exit(1));
 } else if (!app.requestSingleInstanceLock()) app.quit();
