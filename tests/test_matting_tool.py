@@ -190,29 +190,47 @@ class MattingToolTests(unittest.TestCase):
         self.assertIsNone(tool.current())
         self.assertFalse(any(p.name.startswith(".staging-") for p in (self.temp / "home/tools/matting").iterdir()))
 
-    def test_staging_folder_is_removed_after_a_locked_file_lets_go(self):
+    def test_concurrent_installs_of_one_version_leave_no_staging_folder(self):
         tool = self.tool(FakeWeb({}))
-        bundled = self.bundled("0.2.0")
-        real_unpack, real_rmtree, locked = matting_tool.unpack, matting_tool.shutil.rmtree, []
+        manifest, data = package("0.2.0")
+        real_rmtree, real_unpack, both_started = matting_tool.shutil.rmtree, matting_tool.unpack, threading.Barrier(2)
 
-        def unpack_while_another_source_installs(data, target):
+        def held_open(path, *args, **kwargs):
+            # Windows still holds freshly unpacked files: a delete that ignores errors silently leaves the folder.
+            if kwargs.get("ignore_errors") and Path(path).name.startswith(".staging-"):
+                return None
+            return real_rmtree(path, *args, **kwargs)
+
+        def slow_unpack(data, target):
+            time.sleep(0.2)
             real_unpack(data, target)
-            matting_tool.unpack = real_unpack
-            tool.install_from(bundled, origin="bundled")
 
-        def locked_once(path, *args, **kwargs):
-            if Path(path).name.startswith(".staging-") and Path(path).exists() and not locked:
-                locked.append(path)
+        def install():
+            both_started.wait(timeout=5)
+            return tool.install(manifest, data, origin="bundled")
+
+        with mock.patch.object(matting_tool.shutil, "rmtree", held_open), \
+                mock.patch.object(matting_tool, "unpack", slow_unpack), ThreadPoolExecutor(2) as pool:
+            targets = [f.result(timeout=10) for f in [pool.submit(install), pool.submit(install)]]
+        self.assertEqual(targets[0], targets[1])
+        self.assertEqual(sorted(p.name for p in tool.root.iterdir()), ["0.2.0"])
+
+    def test_removing_a_folder_retries_while_its_files_are_held_open(self):
+        folder = self.temp / ".staging-held"
+        (folder / "assets").mkdir(parents=True)
+        (folder / "assets/app.js").write_text("x")
+        real_rmtree, calls = matting_tool.shutil.rmtree, []
+
+        def held_twice(path, *args, **kwargs):
+            calls.append(path)
+            if len(calls) <= 2:
                 raise PermissionError("file in use")
             return real_rmtree(path, *args, **kwargs)
 
-        with mock.patch.object(matting_tool, "unpack", unpack_while_another_source_installs), \
-                mock.patch.object(matting_tool.shutil, "rmtree", locked_once), \
-                mock.patch.object(matting_tool.time, "sleep"):
-            tool.install(*package("0.2.0"), origin="update")
-        self.assertEqual(len(locked), 1)
-        self.assertEqual(sorted(p.name for p in tool.root.iterdir()), ["0.2.0"])
-        self.assertEqual(tool.current()["origin"], "bundled")
+        with mock.patch.object(matting_tool.shutil, "rmtree", held_twice), mock.patch.object(matting_tool.time, "sleep"):
+            self.assertTrue(matting_tool.remove_tree(folder))
+        self.assertEqual(len(calls), 3)
+        self.assertFalse(folder.exists())
 
     def test_old_staging_leftovers_are_cleared_and_recent_ones_kept(self):
         tool = self.tool(FakeWeb({}))

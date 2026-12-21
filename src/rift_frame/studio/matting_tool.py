@@ -155,31 +155,31 @@ class MattingTool:
         if len(data) != manifest["size"] or hashlib.sha256(data).hexdigest() != manifest["sha256"]:
             raise Notice("matting.checksum", "The downloaded workshop does not match its manifest")
         target = self.root / manifest["version"]
-        if target.is_dir() and (target / "tool.json").is_file():
-            return target
-        self.root.mkdir(parents=True, exist_ok=True)
-        self._remove_stale_staging()
-        staging = Path(tempfile.mkdtemp(prefix=STAGING, dir=self.root))
-        try:
+        # One install at a time: concurrent requests for the bundled copy would otherwise each unpack it, and the
+        # losing copy's folder is what Windows keeps open after the winner is in place.
+        with self._install_lock:
+            if target.is_dir() and (target / "tool.json").is_file():
+                return target
+            self.root.mkdir(parents=True, exist_ok=True)
+            self._remove_stale_staging()
+            staging = Path(tempfile.mkdtemp(prefix=STAGING, dir=self.root))
             try:
-                unpack(data, staging)
-            except (zipfile.BadZipFile, EOFError, RuntimeError, zlib.error, LZMAError) as error:
-                raise Notice("matting.badManifest", f"Could not read the matting workshop archive: {error}") from error
-            # tool.json last: a folder without it is never treated as installed.
-            (staging / "tool.json").write_text(json.dumps(dict(manifest, origin=origin, installed_at=int(time.time())),
-                                                          indent=2, ensure_ascii=False), encoding="utf-8")
-            with self._install_lock:
-                # Another source may have installed the same version while this one was staged.
-                if not (target / "tool.json").is_file():
-                    if target.exists():
-                        shutil.rmtree(target)
-                    staging.rename(target)
-        finally:
-            remove_tree(staging)
+                try:
+                    unpack(data, staging)
+                except (zipfile.BadZipFile, EOFError, RuntimeError, zlib.error, LZMAError) as error:
+                    raise Notice("matting.badManifest", f"Could not read the matting workshop archive: {error}") from error
+                # tool.json last: a folder without it is never treated as installed.
+                (staging / "tool.json").write_text(json.dumps(dict(manifest, origin=origin, installed_at=int(time.time())),
+                                                              indent=2, ensure_ascii=False), encoding="utf-8")
+                if target.exists():
+                    shutil.rmtree(target)
+                staging.rename(target)
+            finally:
+                remove_tree(staging)
         return target
 
     def _remove_stale_staging(self):
-        # Leftovers of installs whose cleanup failed; a recent one may belong to an install still running.
+        # Leftovers of installs whose cleanup failed; a recent one may belong to another app instance still installing.
         cutoff = time.time() - STALE_STAGING
         for folder in self.root.glob(STAGING + "*"):
             try:
