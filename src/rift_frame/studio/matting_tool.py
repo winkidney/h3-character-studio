@@ -38,6 +38,8 @@ MAX_FILES = 2000
 RECHECK = 6 * 3600
 VERSION = re.compile(r"^(\d{1,4})\.(\d{1,4})\.(\d{1,6})$")
 ZIP_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.zip$")
+STAGING = ".staging-"
+STALE_STAGING = 3600
 
 
 def version_key(version):
@@ -82,6 +84,20 @@ def unpack(data, target):
                 shutil.copyfileobj(src, dst)
     if not (target / "index.html").is_file():
         raise Notice("matting.badManifest", "The workshop package has no index.html")
+
+
+def remove_tree(path, attempts=5, delay=0.2):
+    """Remove a folder, retrying while Windows still holds freshly unpacked files open (antivirus, indexer)."""
+    for attempt in range(attempts):
+        try:
+            shutil.rmtree(path)
+            return True
+        except FileNotFoundError:
+            return True
+        except OSError:
+            if attempt + 1 < attempts:
+                time.sleep(delay * (attempt + 1))
+    return False
 
 
 def read_local(path, limit):
@@ -142,7 +158,8 @@ class MattingTool:
         if target.is_dir() and (target / "tool.json").is_file():
             return target
         self.root.mkdir(parents=True, exist_ok=True)
-        staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=self.root))
+        self._remove_stale_staging()
+        staging = Path(tempfile.mkdtemp(prefix=STAGING, dir=self.root))
         try:
             try:
                 unpack(data, staging)
@@ -158,8 +175,18 @@ class MattingTool:
                         shutil.rmtree(target)
                     staging.rename(target)
         finally:
-            shutil.rmtree(staging, ignore_errors=True)
+            remove_tree(staging)
         return target
+
+    def _remove_stale_staging(self):
+        # Leftovers of installs whose cleanup failed; a recent one may belong to an install still running.
+        cutoff = time.time() - STALE_STAGING
+        for folder in self.root.glob(STAGING + "*"):
+            try:
+                if folder.is_dir() and folder.stat().st_mtime < cutoff:
+                    remove_tree(folder, attempts=1)
+            except OSError:
+                pass
 
     def install_from(self, folder, origin="bundle", *, optional=False):
         """Install from a folder holding studio-manifest.json and its ZIP (app resources or offline bundle)."""

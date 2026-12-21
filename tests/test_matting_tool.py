@@ -2,10 +2,13 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import threading
+import time
 import unittest
+from unittest import mock
 import zipfile
 
 from rift_frame.studio import matting_tool
@@ -186,6 +189,41 @@ class MattingToolTests(unittest.TestCase):
         (stray / "index.html").write_text("x")
         self.assertIsNone(tool.current())
         self.assertFalse(any(p.name.startswith(".staging-") for p in (self.temp / "home/tools/matting").iterdir()))
+
+    def test_staging_folder_is_removed_after_a_locked_file_lets_go(self):
+        tool = self.tool(FakeWeb({}))
+        bundled = self.bundled("0.2.0")
+        real_unpack, real_rmtree, locked = matting_tool.unpack, matting_tool.shutil.rmtree, []
+
+        def unpack_while_another_source_installs(data, target):
+            real_unpack(data, target)
+            matting_tool.unpack = real_unpack
+            tool.install_from(bundled, origin="bundled")
+
+        def locked_once(path, *args, **kwargs):
+            if Path(path).name.startswith(".staging-") and Path(path).exists() and not locked:
+                locked.append(path)
+                raise PermissionError("file in use")
+            return real_rmtree(path, *args, **kwargs)
+
+        with mock.patch.object(matting_tool, "unpack", unpack_while_another_source_installs), \
+                mock.patch.object(matting_tool.shutil, "rmtree", locked_once), \
+                mock.patch.object(matting_tool.time, "sleep"):
+            tool.install(*package("0.2.0"), origin="update")
+        self.assertEqual(len(locked), 1)
+        self.assertEqual(sorted(p.name for p in tool.root.iterdir()), ["0.2.0"])
+        self.assertEqual(tool.current()["origin"], "bundled")
+
+    def test_old_staging_leftovers_are_cleared_and_recent_ones_kept(self):
+        tool = self.tool(FakeWeb({}))
+        old, recent = tool.root / ".staging-old", tool.root / ".staging-recent"
+        for folder in (old, recent):
+            (folder / "assets").mkdir(parents=True)
+            (folder / "assets/app.js").write_text("x")
+        stale = time.time() - matting_tool.STALE_STAGING - 60
+        os.utime(old, (stale, stale))
+        tool.install(*package("0.2.0"), origin="bundled")
+        self.assertEqual(sorted(p.name for p in tool.root.iterdir()), [".staging-recent", "0.2.0"])
 
     def test_version_order_is_numeric(self):
         self.assertGreater(matting_tool.version_key("0.10.0"), matting_tool.version_key("0.9.9"))
