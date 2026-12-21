@@ -2,7 +2,7 @@ name: Native desktop release candidates
 
 on:
   push:
-    branches: [release/desktop-studio-v0.8]
+    branches: [release/desktop-studio-v0.9]
   workflow_dispatch:
 
 permissions:
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  RELEASE_TAG: v0.8.0
+  RELEASE_TAG: v0.9.0
 
 jobs:
   native:
@@ -67,7 +67,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          lock=src/h3_character_studio/data/tela.lock.json
+          lock=src/rift_frame/data/tela.lock.json
           name=$(python -c "import json,sys; print(json.load(open(sys.argv[1]))['ffmpeg']['assets']['${{ matrix.os }}-x64']['name'])" "$lock")
           build=$(python -c "import json,sys; print(json.load(open(sys.argv[1]))['ffmpeg']['build'].rsplit('/', 1)[1])" "$lock")
           mkdir "$RUNNER_TEMP/ffmpeg"
@@ -112,15 +112,15 @@ jobs:
           if [ "$DOWNLOADED" = true ]; then input="$RUNNER_TEMP/studio-delivery"; fi
           mkdir "$RUNNER_TEMP/studio-linux-install"
           tar -xzf "$input"/Rift-Frame-*-linux-x64.tar.gz -C "$RUNNER_TEMP/studio-linux-install"
-          export H3_TEST_EXECUTABLE="$(find "$RUNNER_TEMP/studio-linux-install" -name h3-character-studio-desktop -type f -print -quit)"
-          test -x "$H3_TEST_EXECUTABLE"
+          export RIFT_FRAME_TEST_EXECUTABLE="$(find "$RUNNER_TEMP/studio-linux-install" -name rift-frame-desktop -type f -print -quit)"
+          test -x "$RIFT_FRAME_TEST_EXECUTABLE"
           xvfb-run -a npm --prefix desktop test
           mkdir "$RUNNER_TEMP/studio-appimage"
           image=$(realpath "$input"/Rift-Frame-*-linux-*.AppImage)
           chmod +x "$image"
           (cd "$RUNNER_TEMP/studio-appimage" && "$image" --appimage-extract >/dev/null)
-          export H3_TEST_EXECUTABLE="$RUNNER_TEMP/studio-appimage/squashfs-root/h3-character-studio-desktop"
-          test -x "$H3_TEST_EXECUTABLE"
+          export RIFT_FRAME_TEST_EXECUTABLE="$RUNNER_TEMP/studio-appimage/squashfs-root/rift-frame-desktop"
+          test -x "$RIFT_FRAME_TEST_EXECUTABLE"
           xvfb-run -a npm --prefix desktop test
       - name: Install and launch the Windows NSIS asset
         if: matrix.os == 'windows'
@@ -136,8 +136,8 @@ jobs:
           $installDir = Join-Path $env:RUNNER_TEMP 'RiftFrameInstall'
           $process = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', ('/D=' + $installDir)) -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw ('NSIS installation failed: ' + $process.ExitCode) }
-          $env:H3_TEST_EXECUTABLE = Join-Path $installDir 'Rift Frame.exe'
-          if (-not (Test-Path $env:H3_TEST_EXECUTABLE)) { throw 'Installed binary not found' }
+          $env:RIFT_FRAME_TEST_EXECUTABLE = Join-Path $installDir 'Rift Frame.exe'
+          if (-not (Test-Path $env:RIFT_FRAME_TEST_EXECUTABLE)) { throw 'Installed binary not found' }
           npm --prefix desktop test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Report the hardware boundary

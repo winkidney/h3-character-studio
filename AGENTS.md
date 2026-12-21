@@ -1,4 +1,4 @@
-# H3 Character Studio
+# SG-01 Rift Frame
 
 在仓库根目录执行。需要 Python 3.12 和 Node.js。
 

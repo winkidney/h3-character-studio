@@ -149,7 +149,7 @@ class Studio:
         """Load libtela and run its FFmpeg tools in a child process: a missing CUDA library, driver or tool shows
         up here, not mid-task."""
         tools = self.tela.tools_dir()
-        result = subprocess.run([sys.executable, "-m", "h3_character_studio.studio.tela_worker", "--probe",
+        result = subprocess.run([sys.executable, "-m", "rift_frame.studio.tela_worker", "--probe",
                                  str(self.tela.location())] + ([str(tools)] if tools else []),
                                 capture_output=True, text=True, timeout=120,
                                 env=dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[2])),
@@ -1203,7 +1203,7 @@ class Studio:
 
     def foreground_stage(self, attempt, python, conf, module, stage, title, target, outputs, total, cancelled, progress):
         with (attempt / f"{stage}.log").open("xb") as log:
-            proc = subprocess.Popen([str(python), "-m", f"h3_character_studio.studio.{module}", str(conf)],
+            proc = subprocess.Popen([str(python), "-m", f"rift_frame.studio.{module}", str(conf)],
                 # Expandable segments hand back fragmented blocks, which lets ToonOut fit beside a desktop on 6 GB cards.
                 cwd=attempt, env=dict(runtime.env_for(self.home, self.runtime.source),
                                       PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"), stdin=subprocess.DEVNULL,
@@ -1300,7 +1300,7 @@ class Studio:
         """Probe the clip and make a playable preview in the runtime's Python (it has PyAV)."""
         clip = self.verified_clip(p, spec["clip"])
         out = attempt / "preview"
-        command = [str(self.runtime.layout().python), "-m", "h3_character_studio.motion_ref.preview", str(clip), str(out)]
+        command = [str(self.runtime.layout().python), "-m", "rift_frame.motion_ref.preview", str(clip), str(out)]
         error = None
         with (attempt / "preview.log").open("ab") as log:
             proc = subprocess.Popen(command, cwd=attempt, env=runtime.env_for(self.home, self.runtime.source),

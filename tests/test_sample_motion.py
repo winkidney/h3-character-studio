@@ -6,11 +6,11 @@ from unittest.mock import Mock, patch
 import numpy as np
 from PIL import Image, ImageDraw
 
-from h3_character_studio import generation, workflow
-from h3_character_studio.core import digest
-from h3_character_studio.studio import locomotion, runtime
-from h3_character_studio.studio.project import Project
-from h3_character_studio.studio.tail_sway import retarget
+from rift_frame import generation, workflow
+from rift_frame.core import digest
+from rift_frame.studio import locomotion, runtime
+from rift_frame.studio.project import Project
+from rift_frame.studio.tail_sway import retarget
 
 
 class SampleMotionTest(unittest.TestCase):

@@ -10,8 +10,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 import yaml
 
-from h3_character_studio import core, delivery, extraction, generation, normals, recipe, workflow, reference
-from h3_character_studio.studio import runtime
+from rift_frame import core, delivery, extraction, generation, normals, recipe, workflow, reference
+from rift_frame.studio import runtime
 
 
 class PipelineTests(unittest.TestCase):
@@ -42,7 +42,7 @@ class PipelineTests(unittest.TestCase):
         self.geo.write_text(yaml.safe_dump(dict(schema_version=1, keyframes={0: shapes})))
 
     def test_exported_webp_follows_animation_loop_setting(self):
-        from h3_character_studio.studio.aw import core as studio_core
+        from rift_frame.studio.aw import core as studio_core
 
         frames = [Image.new("RGBA", (8, 8), color) for color in ("red", "blue")]
         for name, serializer in (("pipeline", core), ("studio", studio_core)):
@@ -288,14 +288,14 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(call.call_count, 1)
 
     def test_unknown_submission_can_be_found_in_history(self):
-        history = {"server-id": dict(prompt=[0, "server-id", {}, {"h3_character_run_id": "one"}])}
+        history = {"server-id": dict(prompt=[0, "server-id", {}, {"rift_frame_run_id": "one"}])}
         self.assertEqual(generation.find_submission(dict(run_id="one"), {}, history), "server-id")
 
     def test_graph_uses_current_master_for_endpoints_and_middle_guide(self):
         g = workflow.graph("up.png", "one", recipe.DEFAULTS, "Back view walk", 241)
         self.assertEqual(g["6"]["inputs"]["first_frame"], g["6"]["inputs"]["last_frame"])
         self.assertEqual(g["17"]["inputs"]["frame_idx"], 27)
-        self.assertEqual(g["15"]["class_type"], "H3CharacterRawFrames")
+        self.assertEqual(g["15"]["class_type"], "RiftFrameRawFrames")
         self.assertFalse(any(n["class_type"].startswith("Pixel") for n in g.values()))
 
     def test_global_design_reaches_vision_encoder_but_not_timeline(self):

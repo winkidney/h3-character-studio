@@ -82,10 +82,39 @@ def checkout(path, url, revision):
     subprocess.run(["git", "-C", str(path), "checkout", "--detach", revision], check=True)
 
 
+NODES = "data/custom_nodes/RiftFrame"
+
+
+def write_nodes(runtime):
+    (runtime / NODES).mkdir(parents=True, exist_ok=True)
+    (runtime / NODES / "__init__.py").write_text(
+        "from rift_frame.comfy_nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS\n")
+
+
+def refresh_nodes(runtime, ignored=()):
+    """Sources, dependencies and model paths stay as prepared; only the Studio node folder follows this release."""
+    if ignored:
+        raise ValueError(f"{runtime} is already prepared and {', '.join(ignored)} would be ignored. "
+                         "Run prepare-runtime with only --runtime to update its Studio nodes, or prepare a new directory.")
+    record = json.loads((runtime / "runtime.json").read_text())
+    python = record.get("python", "")
+    try:
+        importable = subprocess.run([python, "-I", "-c", "import rift_frame"], capture_output=True).returncode == 0
+    except OSError:
+        importable = False
+    if not importable:
+        raise ValueError(f"{python or 'The runtime Python'} cannot import rift_frame. Install this release's wheel "
+                         f"first: {python or '<runtime python>'} -m pip install --no-deps dist/rift_frame-*.whl")
+    write_nodes(runtime)
+    return dict(record, updated=[NODES])
+
+
 def prepare(runtime, models_root, overrides=None, *, install_gpu=False, source_caches=None, wheelhouse=None):
     runtime = Path(runtime).absolute()
     if (runtime / "runtime.json").exists():
-        raise ValueError("Runtime exists; use doctor, or prepare a new directory")
+        return refresh_nodes(runtime, ignored=[name for name, given in (
+            ("--models-dir", Path(models_root).expanduser() != model_root()), ("--model-files", overrides),
+            ("--install-gpu", install_gpu), ("--source-caches", source_caches), ("--wheelhouse", wheelhouse)) if given])
     references = verify_models(models_root, overrides)
     runtime.mkdir(parents=True, exist_ok=True)
     source_caches = source_caches or {}
@@ -108,10 +137,9 @@ def prepare(runtime, models_root, overrides=None, *, install_gpu=False, source_c
             pip.extend(["--extra-index-url", "https://download.pytorch.org/whl/cu130"])
         subprocess.run(pip + ["-r", str(DATA / "h3-linux-python312-cu130.lock")], check=True)
         # Caller provides the same built wheel in a separate explicit command.
-    for name in ("data/custom_nodes/H3CharacterStudio", "input", "output", "temp", "user"):
+    for name in ("input", "output", "temp", "user"):
         (runtime / name).mkdir(parents=True, exist_ok=True)
-    (runtime / "data/custom_nodes/H3CharacterStudio/__init__.py").write_text(
-        "from h3_character_studio.comfy_nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS\n")
+    write_nodes(runtime)
     paths = {}
     for row in models():
         if row["subdir"] != "toonout":
@@ -138,6 +166,6 @@ def launch(runtime, port=8197, python=None):
         "--output-directory", str(runtime / "output"), "--temp-directory", str(runtime / "temp"),
         "--user-directory", str(runtime / "user"), "--database-url", "sqlite:///" + str(runtime / "user/comfyui.db"),
         "--extra-model-paths-config", str(runtime / "models.yaml"), "--disable-auto-launch",
-        "--disable-all-custom-nodes", "--whitelist-custom-nodes", "H3CharacterStudio", "--preview-method", "none",
+        "--disable-all-custom-nodes", "--whitelist-custom-nodes", "RiftFrame", "--preview-method", "none",
         "--lowvram", "--reserve-vram", "1", "--fast-disk", "--disable-pinned-memory", "--cache-none"]
     return subprocess.call(command)

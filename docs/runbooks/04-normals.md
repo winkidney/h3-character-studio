@@ -32,9 +32,9 @@ This is a form-study guide, not runtime normal-map pixel data.
 给首帧和其他关键姿态画实际几何。各关键姿态保持 shape ID、kind、点数及顺序一致；不能共用银饰少女旧坐标。遮挡拓扑有变化时，使用逐帧编辑，不靠插值伪装。
 
 ```sh
-h3-character normals runs/right-001-selected/pixel-256 \
+rift-frame normals runs/right-001-selected/pixel-256 \
   --geometry examples/jade-traveler/geometry/right.yaml --materials runs/right-reviewed-materials --output runs/right-001-normals
-h3-character verify-normals runs/right-001-selected/pixel-256 runs/right-001-normals
+rift-frame verify-normals runs/right-001-selected/pixel-256 runs/right-001-normals
 ```
 
 工具计算前后向 Farneback 光流，只将 RGB 当运动特征。它在相邻人工关键姿态之间双向传播几何，包含末帧回首帧，再解析绘制法线。颜色 Alpha 严格控制最终轮廓。材质蒙版白为金属、黑为其他材质，Alpha 同样匹配颜色。
@@ -50,7 +50,7 @@ python examples/jade-traveler/author_geometry.py runs/right-001-selected/pixel-2
   --direction right --output examples/jade-traveler/geometry/right.yaml
 python examples/jade-traveler/correct_boots.py runs/right-001-selected/pixel-256 \
   runs/right-001-normals/editable --output runs/right-boot-edits
-h3-character normals runs/right-001-selected/pixel-256 \
+rift-frame normals runs/right-001-selected/pixel-256 \
   --geometry examples/jade-traveler/geometry/right.yaml --edits runs/right-boot-edits \
   --materials runs/right-reviewed-materials --output runs/right-001-normals-v2
 ```
@@ -62,14 +62,14 @@ h3-character normals runs/right-001-selected/pixel-256 \
 几何修订：复制已有 editable 目录到单独编辑版本，修改对应 `geometry.json`，用新输出目录重建。
 
 ```sh
-h3-character normals runs/right-001-selected/pixel-256 --geometry examples/jade-traveler/geometry/right.yaml \
+rift-frame normals runs/right-001-selected/pixel-256 --geometry examples/jade-traveler/geometry/right.yaml \
   --edits runs/right-001-edits --materials runs/right-reviewed-materials --output runs/right-002-normals
 ```
 
 手绘向量层修订：复制 editable 后编辑各 shape PNG，保持其 Alpha／覆盖范围，RGB 按 `(normal+1)/2` 编码。不要给法线图套调色板。
 
 ```sh
-h3-character normals runs/right-001-selected/pixel-256 --geometry examples/jade-traveler/geometry/right.yaml \
+rift-frame normals runs/right-001-selected/pixel-256 --geometry examples/jade-traveler/geometry/right.yaml \
   --painted-layers runs/right-001-painted --materials runs/right-reviewed-materials --output runs/right-003-normals
 ```
 
@@ -89,7 +89,7 @@ h3-character normals runs/right-001-selected/pixel-256 --geometry examples/jade-
 
 ```sh
 python examples/jade-traveler/redraw_clothing.py runs/right-001-selected/pixel-256 runs/right-001-normals-v2 --direction right --output runs/right-precision-redraw-v6
-h3-character normals runs/right-001-selected/pixel-256 --geometry runs/right-precision-redraw-v6/geometry.yaml --edits runs/right-precision-redraw-v6/edits --materials runs/right-reviewed-materials --output runs/right-001-normals-v6
+rift-frame normals runs/right-001-selected/pixel-256 --geometry runs/right-precision-redraw-v6/geometry.yaml --edits runs/right-precision-redraw-v6/edits --materials runs/right-reviewed-materials --output runs/right-001-normals-v6
 python examples/jade-traveler/check_precision.py runs/right-001-selected/pixel-256 runs/right-001-normals-v6 --output output/right-precision.json
 ```
 

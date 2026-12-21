@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } f
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
@@ -23,11 +23,11 @@ async function launch(data,env=process.env) {
   // Fixture tests must not start a GPU service using the developer's models.
   await writeFile(path.join(workshop,'models.json'),JSON.stringify({root:path.join(workshop,'test-models')}),{flag:'wx'})
     .catch(error=>{if(error.code!=='EEXIST')throw error;});
-  const executablePath = process.env.H3_TEST_EXECUTABLE;
+  const executablePath = process.env.RIFT_FRAME_TEST_EXECUTABLE;
   const app=await electron.launch({args:[...(executablePath?[]:['.']),`--user-data-dir=${data}`,...headless],
-    ...(executablePath?{executablePath}:{}),env:withoutWayland({...env,H3_STUDIO_NO_ONLINE_LIBRARY:'1',
+    ...(executablePath?{executablePath}:{}),env:withoutWayland({...env,RIFT_FRAME_NO_ONLINE_LIBRARY:'1',
       // Never ask the real website for a newer release; a refused connection reads as offline.
-      H3_STUDIO_UPDATE_URL:env.H3_STUDIO_UPDATE_URL??'https://127.0.0.1:9/latest.json'}),timeout:45_000});
+      RIFT_FRAME_UPDATE_URL:env.RIFT_FRAME_UPDATE_URL??'https://127.0.0.1:9/latest.json'}),timeout:45_000});
   await expect.poll(()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0]?.isVisible())).toBe(true);
   app.context().setDefaultTimeout(25_000);
   return app;
@@ -1386,7 +1386,7 @@ for(const options of [
     let app;
     try {
       await preset(root,options.locale,options.theme);
-      app=await launch(root,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+      app=await launch(root,{...process.env,RIFT_FRAME_DEV_RUNTIME:''});
       await app.evaluate(({BrowserWindow,shell})=>{
         BrowserWindow.getAllWindows()[0].setSize(1040,720);
         shell.openExternal=async location=>{globalThis.offlineHelpLocation=location;};
@@ -1406,7 +1406,6 @@ for(const options of [
       const runtime=panel.getByRole('button',{name:options.localRuntime,exact:true});
       const legacy=panel.getByRole('button',{name:options.legacyRuntime,exact:true});
       for(const item of [choose,get,advanced,panel.getByText('rift-frame-offline-*.json',{exact:true}),
-        panel.getByText('h3-offline-*.json',{exact:true}),
         panel.getByRole('button',{name:new RegExp(options.online)})]){
         await expect(item).toBeInViewport({ratio:1});
       }
@@ -1419,7 +1418,7 @@ for(const options of [
       await page.screenshot({path:testInfo.outputPath('h3-setup-first-screen.png'),animations:'disabled'});
       await advanced.click();
       await expect(manual).toBeVisible();
-      if(process.env.H3_TEST_EXECUTABLE){
+      if(process.env.RIFT_FRAME_TEST_EXECUTABLE){
         await expect(legacy).toBeVisible();
         await expect(runtime).toBeHidden();
       }else{
@@ -1445,7 +1444,7 @@ test('H3 setup shows the selected model directory and links a configured Walk to
   const selected=path.join(root,'selected models');
   await Promise.all([mkdir(target),mkdir(models)]);
   await symlink(models,selected,process.platform==='win32'?'junction':'dir');
-  const lock=JSON.parse(await readFile(new URL('../../src/h3_character_studio/data/models.lock.json',import.meta.url),'utf8'));
+  const lock=JSON.parse(await readFile(new URL('../../src/rift_frame/data/models.lock.json',import.meta.url),'utf8'));
   for(const weight of lock.models){
     const category=path.join(models,weight.subdir);
     await mkdir(category,{recursive:true});
@@ -1454,7 +1453,7 @@ test('H3 setup shows the selected model directory and links a configured Walk to
   let app;
   try {
     await preset(profile);
-    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:''});
     const page=await app.firstWindow();
     const status=page.getByRole('button',{name:'ComfyUI · Needs setup',exact:true});
     await expect(status).toBeVisible();
@@ -1500,7 +1499,7 @@ test('H3 engine choice offers tela with its own install and VRAM limit, and swit
   let app;
   try {
     await preset(profile);
-    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:'',H3_TELA_ENGINE:''});
+    app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:'',RIFT_FRAME_TELA_ENGINE:''});
     const page=await app.firstWindow();
     await page.getByRole('button',{name:/^(ComfyUI|tela) · /}).click();
     const settings=page.getByRole('dialog',{name:'Settings'});
@@ -1538,7 +1537,7 @@ test('H3 engine choice offers tela with its own install and VRAM limit, and swit
 });
 
 test('source settings can choose a runtime and return to automatic discovery without restarting', async () => {
-  test.skip(!!process.env.H3_TEST_EXECUTABLE,'Release builds only use their pinned runtime pack');
+  test.skip(!!process.env.RIFT_FRAME_TEST_EXECUTABLE,'Release builds only use their pinned runtime pack');
   const root=await mkdtemp(path.join(tmpdir(),'h3-dev-location-'));
   const profile=path.join(root,'profile');
   const dir=path.join(root,'external H3 runtime');
@@ -1552,7 +1551,7 @@ test('source settings can choose a runtime and return to automatic discovery wit
   let app;
   try {
     await preset(profile);
-    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:''});
     const page=await app.firstWindow();
     await page.getByRole('button',{name:'ComfyUI · Needs setup',exact:true}).click();
     const settings=page.getByRole('dialog',{name:'Settings'});
@@ -1584,26 +1583,26 @@ test('source settings can choose a runtime and return to automatic discovery wit
 });
 
 test('offline bundle is reviewed before import and foreign weights are refused', async () => {
-  const root=await mkdtemp(path.join(tmpdir(),'h3-offline-bundle-'));
+  const root=await mkdtemp(path.join(tmpdir(),'rift-frame-offline-bundle-'));
   const profile=path.join(root,'profile');
   const folder=path.join(root,'bundle');
   await mkdir(path.join(folder,'models','vae'),{recursive:true});
-  const lock=JSON.parse(await readFile(new URL('../../src/h3_character_studio/data/models.lock.json',import.meta.url),'utf8'));
+  const lock=JSON.parse(await readFile(new URL('../../src/rift_frame/data/models.lock.json',import.meta.url),'utf8'));
   const vae=lock.models.find(row=>row.subdir==='vae');
   const relative=`models/vae/${vae.filename??path.posix.basename(vae.file)}`;
-  const runtimeOnly=path.join(folder,'h3-offline-runtime.json');
-  await writeFile(runtimeOnly,JSON.stringify({schema:'h3-offline-bundle',schema_version:1,
+  const runtimeOnly=path.join(folder,'rift-frame-offline-runtime.json');
+  await writeFile(runtimeOnly,JSON.stringify({schema:'rift-frame-offline-bundle',schema_version:1,
     runtime:{manifest:'h3-runtime-v0-test.json'},models:[]}));
-  const foreign=path.join(folder,'h3-offline-foreign.json');
-  await writeFile(foreign,JSON.stringify({schema:'h3-offline-bundle',schema_version:1,
+  const foreign=path.join(folder,'rift-frame-offline-foreign.json');
+  await writeFile(foreign,JSON.stringify({schema:'rift-frame-offline-bundle',schema_version:1,
     models:[{id:vae.id,path:relative,size:vae.size,sha256:'0'.repeat(64)}]}));
-  const missing=path.join(folder,'h3-offline-missing.json');
-  await writeFile(missing,JSON.stringify({schema:'h3-offline-bundle',schema_version:1,
+  const missing=path.join(folder,'rift-frame-offline-missing.json');
+  await writeFile(missing,JSON.stringify({schema:'rift-frame-offline-bundle',schema_version:1,
     models:[{id:vae.id,path:relative,size:vae.size,sha256:vae.sha256}]}));
   let app;
   try {
     await preset(profile);
-    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:''});
     const page=await app.firstWindow();
     await page.getByRole('button',{name:'ComfyUI · Needs setup',exact:true}).click();
     const settings=page.getByRole('dialog',{name:'Settings'});
@@ -1613,10 +1612,10 @@ test('offline bundle is reviewed before import and foreign weights are refused',
 
     await picks(app,[runtimeOnly]);
     await guide.getByRole('button',{name:'Choose offline bundle…'}).click();
-    await expect(guide.getByRole('heading',{name:'h3-offline-runtime.json'})).toBeVisible();
+    await expect(guide.getByRole('heading',{name:'rift-frame-offline-runtime.json'})).toBeVisible();
     await expect(guide.getByRole('radio')).toHaveCount(0);
     // A source checkout skips the runtime; the installed app checks it against its pinned release.
-    if(process.env.H3_TEST_EXECUTABLE){
+    if(process.env.RIFT_FRAME_TEST_EXECUTABLE){
       await expect(guide.getByRole('alert')).toContainText('The runtime in this bundle belongs to another Studio version.');
       await expect(guide.getByRole('button',{name:'Import',exact:true})).toBeDisabled();
     }else await expect(guide.locator('p').filter({hasText:'Skipped in a source checkout'})).toBeVisible();
@@ -1643,12 +1642,12 @@ test('offline bundle is reviewed before import and foreign weights are refused',
 // Keep real Electron controls and styling while exercising exact setup reply order and disk states.
 async function withSetupReplies(theme, check) {
   const root=await mkdtemp(path.join(tmpdir(),'h3-setup-replies-'));
-  const file=path.join(root,'h3-offline-test.json');
+  const file=path.join(root,'rift-frame-offline-test.json');
   const profile=path.join(root,'profile');
   let app;
   try {
     await preset(profile,'en',theme);
-    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:''});
     const page=await app.firstWindow();
     await expect(page.locator('.h3-status')).toHaveAttribute('data-phase','blocked');
     const initial=await state(page);
@@ -1672,7 +1671,7 @@ async function withSetupReplies(theme, check) {
     const guide=settings.locator('.setup-guide');
     const choose=async()=>{
       await guide.getByRole('button',{name:'Choose offline bundle…'}).click();
-      await expect(guide.getByRole('heading',{name:'h3-offline-test.json'})).toBeVisible();
+      await expect(guide.getByRole('heading',{name:'rift-frame-offline-test.json'})).toBeVisible();
     };
     const update=(section,patch)=>app.evaluate((_,{section,patch})=>{
       Object.assign(globalThis.setupReplies[section],patch);
@@ -1696,7 +1695,7 @@ test('offline bundle review summarizes a partial import and keeps individual fil
     await update('report',{models,can_reference:false,copy_bytes:copyBytes,
       copy_required_bytes:copyBytes+64*1024**2,free_bytes:copyBytes+20e9});
     await choose();
-    const review=guide.getByRole('group',{name:'h3-offline-test.json',exact:true});
+    const review=guide.getByRole('group',{name:'rift-frame-offline-test.json',exact:true});
     await expect(guide.getByText('Will import',{exact:true})).toBeVisible({timeout:2500});
     await expect(guide.getByText('1/4 model weights',{exact:true})).toBeVisible();
     await expect(guide.getByText('H3 runtime · 2/4 model weights',{exact:true})).toBeVisible();
@@ -1771,7 +1770,7 @@ test('changing the model directory invalidates a copy preview until it is review
     await expect(submit).toBeDisabled({timeout:3500});
     await update('report',{target_root:newRoot});
     await guide.getByRole('button',{name:'Review again',exact:true}).click();
-    await expect(guide.getByRole('group',{name:'h3-offline-test.json',exact:true}).getByText(newRoot,{exact:true})).toBeVisible();
+    await expect(guide.getByRole('group',{name:'rift-frame-offline-test.json',exact:true}).getByText(newRoot,{exact:true})).toBeVisible();
     await submit.click();
     await expect.poll(async()=>(await calls('bundle.install')).map(call=>call.args.expected_target)).toEqual([newRoot]);
   });
@@ -2076,7 +2075,7 @@ for(const [id,title,sizes] of [
     let app;
     try {
       await preset(profile);
-      app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+      app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:''});
       const page=await app.firstWindow();
       await page.getByRole('button',{name:`Open the ${title} sample`,exact:true}).click();
       await expect.poll(async()=>{
@@ -2112,7 +2111,7 @@ test('start cards lead into the sample, the guide follows its progress and reset
   let app;
   try {
     await preset(profile);
-    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:''});
     const page=await app.firstWindow();
     await expect(page.getByRole('button',{name:'Get H3 ready',exact:true})).toBeVisible();
     await expect(page.getByText('Generating needs H3',{exact:true})).toHaveCount(5);
@@ -2169,7 +2168,7 @@ test('opaque sample clip explains both matting paths and round-trips through an 
   let app;
   try {
     await preset(profile);
-    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:''});
     const page=await app.firstWindow();
     await page.getByRole('button',{name:'Open the DeepSeek Whale Girl sample',exact:true}).click();
     await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
@@ -2281,8 +2280,8 @@ test('the embedded matting workshop gets the raw frames and its result becomes a
       name:'fake-workshop',version:'9.9.9',protocol:'h3studio.matting/1',entry:'index.html',zip:'matting-web-9.9.9.zip',
       size:zip.length,sha256:createHash('sha256').update(zip).digest('hex')}));
     // The update check must stay local: a refused port, then the bundled copy opens.
-    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:'',H3_STUDIO_MATTING_TOOL:tool,
-      H3_STUDIO_MATTING_URL:'https://127.0.0.1:9/studio-manifest.json'});
+    app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:'',RIFT_FRAME_MATTING_TOOL:tool,
+      RIFT_FRAME_MATTING_URL:'https://127.0.0.1:9/studio-manifest.json'});
     const page=await app.firstWindow();
     await page.getByRole('button',{name:'Open the DeepSeek Whale Girl sample',exact:true}).click();
     await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
@@ -2499,7 +2498,7 @@ test('a reference video becomes a project card, drives a motion card and needs i
   await Promise.all([preset(profile),mkdir(target),mkdir(output),writeFile(clip,randomBytes(4096))]);
   let app;
   try {
-    app=await launch(profile,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:''});
     const page=await app.firstWindow();
     await pickFolder(app,target);
     await page.getByRole('button',{name:/A-Cheng .*8 views/}).click();
@@ -2606,35 +2605,38 @@ test('a reference video becomes a project card, drives a motion card and needs i
   }
 });
 
-test('SG-01 Rift Frame inherits legacy H3 Character Studio preferences and 50 GB model path losslessly', async () => {
-  const root=await mkdtemp(path.join(tmpdir(),'riftframe-legacy-'));
-  const legacy=path.join(root,'H3 Character Studio');
-  const fresh=path.join(root,'Rift Frame');
-  const models=path.join(root,'shared-50gb-weights');
-  await mkdir(path.join(legacy,'workshop'),{recursive:true});
-  await mkdir(fresh,{recursive:true});
-  const lock=JSON.parse(await readFile(new URL('../../src/h3_character_studio/data/models.lock.json',import.meta.url),'utf8'));
+// Electron puts userData under $XDG_CONFIG_HOME on Linux only, so these start the app without --user-data-dir there.
+async function launchInAppData(config, env={}) {
+  const executablePath=process.env.RIFT_FRAME_TEST_EXECUTABLE;
+  return electron.launch({args:[...(executablePath?[]:['.']),...headless],...(executablePath?{executablePath}:{}),
+    env:withoutWayland({...process.env,RIFT_FRAME_NO_ONLINE_LIBRARY:'1',RIFT_FRAME_DEV_RUNTIME:'',RIFT_FRAME_TELA_ENGINE:'',
+      RIFT_FRAME_UPDATE_URL:'https://127.0.0.1:9/latest.json',XDG_CONFIG_HOME:config,...env}),timeout:45_000});
+}
+
+test('first start moves the H3 Character Studio user data to Rift Frame and keeps the settings', async () => {
+  test.skip(process.platform!=='linux','userData follows XDG_CONFIG_HOME only on Linux');
+  const root=await mkdtemp(path.join(tmpdir(),'rift-frame-move-'));
+  const config=path.join(root,'config');
+  const old=path.join(config,'H3 Character Studio');
+  const fresh=path.join(config,'Rift Frame');
+  const models=path.join(root,'shared-weights');
+  await mkdir(path.join(old,'workshop'),{recursive:true});
+  const lock=JSON.parse(await readFile(new URL('../../src/rift_frame/data/models.lock.json',import.meta.url),'utf8'));
   for(const weight of lock.models){
     const category=path.join(models,weight.subdir);
     await mkdir(category,{recursive:true});
-    await writeFile(path.join(category,weight.filename??path.posix.basename(weight.file)),'existing legacy weight');
+    await writeFile(path.join(category,weight.filename??path.posix.basename(weight.file)),'existing weight');
   }
-  await writeFile(path.join(legacy,'studio-preferences.json'),JSON.stringify({locale:'zh-CN',theme:'dark',previewBackground:'black'}));
-  await writeFile(path.join(legacy,'workshop','models.json'),JSON.stringify({root:models,selected_root:models}));
-  await writeFile(path.join(legacy,'workshop','engine.json'),JSON.stringify({engine:'tela',vram_budget:'8gb',ram_budget:'auto',spark:false}));
+  await writeFile(path.join(old,'studio-preferences.json'),JSON.stringify({locale:'zh-CN',theme:'dark',previewBackground:'black'}));
+  await writeFile(path.join(old,'workshop','models.json'),JSON.stringify({root:models,selected_root:models}));
+  await writeFile(path.join(old,'workshop','engine.json'),JSON.stringify({engine:'tela',vram_budget:'8gb',ram_budget:'auto',spark:false}));
+  await writeFile(path.join(old,'workshop','recent.json'),JSON.stringify([path.join(old,'workshop','examples','gone')]));
   let app;
   try {
-    const executablePath=process.env.H3_TEST_EXECUTABLE;
-    app=await electron.launch({
-      args:[...(executablePath?[]:['.']),`--user-data-dir=${fresh}`,...headless],
-      ...(executablePath?{executablePath}:{}),
-      env:withoutWayland({...process.env,H3_STUDIO_NO_ONLINE_LIBRARY:'1',H3_STUDIO_DEV_RUNTIME:'',H3_TELA_ENGINE:'',
-        H3_STUDIO_UPDATE_URL:'https://127.0.0.1:9/latest.json',RIFTFRAME_LEGACY_USER_DATA:legacy}),
-      timeout:45_000,
-    });
+    app=await launchInAppData(config);
     await expect.poll(()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0]?.isVisible())).toBe(true);
+    expect(await app.evaluate(({app})=>app.getPath('userData'))).toBe(fresh);
     const page=await app.firstWindow();
-    // Inherited zh-CN locale, dark theme, black preview background, tela engine, and 50 GB model folder!
     await expect(page.locator('html')).toHaveAttribute('lang','zh-CN');
     await expect(page.locator('html')).toHaveClass(/dark/);
     await expect(page.locator('html')).toHaveAttribute('data-preview-bg','black');
@@ -2643,10 +2645,40 @@ test('SG-01 Rift Frame inherits legacy H3 Character Studio preferences and 50 GB
     expect(snap.models.ready).toBe(true);
     expect(snap.models.selected_root).toBe(models);
     expect(snap.engine.engine).toBe('tela');
-    // Legacy directory remains untouched for safe downgrade.
-    expect(JSON.parse(await readFile(path.join(legacy,'studio-preferences.json'),'utf8'))).toMatchObject({locale:'zh-CN',theme:'dark'});
+    expect(await readdir(config)).toEqual(['Rift Frame']);
+    expect(JSON.parse(await readFile(path.join(fresh,'workshop','recent.json'),'utf8'))).toEqual([path.join(fresh,'workshop','examples','gone')]);
+    expect(await readFile(path.join(fresh,'user-data-move.log'),'utf8')).toContain(`Moved "${old}" to "${fresh}"`);
   } finally {
     await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('the move waits while a ComfyUI started by H3 Character Studio still runs and changes nothing', async () => {
+  test.skip(process.platform!=='linux','userData follows XDG_CONFIG_HOME only on Linux');
+  const root=await mkdtemp(path.join(tmpdir(),'rift-frame-move-busy-'));
+  const config=path.join(root,'config');
+  const old=path.join(config,'H3 Character Studio');
+  await mkdir(path.join(old,'workshop'),{recursive:true});
+  await writeFile(path.join(old,'studio-preferences.json'),JSON.stringify({locale:'en',theme:'dark'}));
+  // Stands in for the old app's ComfyUI, answering Studio's identity check.
+  const instance='b'.repeat(32);
+  const comfy=createServer((req,res)=>res.end(JSON.stringify(req.url==='/h3-studio/identity'?{instance,mode:'studio'}:{})));
+  comfy.listen(0,'127.0.0.1');
+  await once(comfy,'listening');
+  const comfyState={instance,url:`http://127.0.0.1:${comfy.address().port}`,base:path.join(old,'workshop','comfy',instance)};
+  await writeFile(path.join(old,'workshop','comfy-active.json'),JSON.stringify(comfyState));
+  let app;
+  try {
+    app=await launchInAppData(config,{TMPDIR:root});
+    await expect.poll(()=>app.evaluate(({app})=>app.getPath('userData'))).toBe(path.join(root,`rift-frame-move-pending-${userInfo().username}`));
+    expect(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().length)).toBe(0);
+    expect(await readdir(config)).toEqual(['H3 Character Studio']);
+    expect(JSON.parse(await readFile(path.join(old,'studio-preferences.json'),'utf8'))).toEqual({locale:'en',theme:'dark'});
+    expect(JSON.parse(await readFile(path.join(old,'workshop','comfy-active.json'),'utf8'))).toEqual(comfyState);
+  } finally {
+    await app?.close().catch(()=>{});
+    comfy.close();
     await rm(root,{recursive:true,force:true,maxRetries:3});
   }
 });
@@ -2657,7 +2689,7 @@ test('SG-01 VI header lockup, About nameplate, Plan A loading, SG-02 badge, and 
   await preset(data,'zh-CN','light');
   let app;
   try {
-    app=await launch(data,{...process.env,H3_STUDIO_DEV_RUNTIME:''});
+    app=await launch(data,{...process.env,RIFT_FRAME_DEV_RUNTIME:''});
     const page=await app.firstWindow();
     await app.evaluate(({shell})=>{
       globalThis.openedSlassgear=[];

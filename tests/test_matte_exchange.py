@@ -7,9 +7,9 @@ import zipfile
 import numpy as np
 from PIL import Image
 
-from h3_character_studio.studio import pixels, project
-from h3_character_studio.studio.messages import Notice
-from h3_character_studio.studio.worker import Studio
+from rift_frame.studio import pixels, project
+from rift_frame.studio.messages import Notice
+from rift_frame.studio.worker import Studio
 
 
 class MatteExchangeTests(unittest.TestCase):

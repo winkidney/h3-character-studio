@@ -42,4 +42,7 @@ function preferences(file, systemLanguage) {
   return {get, set, text: key => catalogs[get().locale][key] ?? catalogs.en[key]};
 }
 
-module.exports = {preferences, systemLocale};
+// Messages shown before the preferences can be read.
+const textFor = systemLanguage => key => catalogs[systemLocale(systemLanguage)][key] ?? catalogs.en[key];
+
+module.exports = {preferences, systemLocale, textFor};

@@ -29,7 +29,7 @@
 
 ---
 
-**Rift Frame**（原 **H3 Character Studio**）是一款面向独立游戏开发者的**开源、离线优先像素角色动画桌面工坊**，支持 Windows 与 Linux。在无限制作画布上完成角色参考管理、八向走跑与独立动作生成、抠图、真像素采样、色板后处理、逐帧预览与游戏图集导出；同时提供独立 Python CLI（主命令 `rift-frame`，完整保留 `h3-character` 兼容别名）支持批处理与法线／材质蒙版生产流程。
+**Rift Frame** 是一款面向独立游戏开发者的**开源、离线优先像素角色动画桌面工坊**，支持 Windows 与 Linux。在无限制作画布上完成角色参考管理、八向走跑与独立动作生成、抠图、真像素采样、色板后处理、逐帧预览与游戏图集导出；同时提供独立 Python CLI `rift-frame` 支持批处理与法线／材质蒙版生产流程。
 
 An open-source, offline-first desktop workshop (Windows & Linux) for authoring character references, generating eight-direction walks, runs, and standalone actions, matting, native pixel sampling, palette post-processing, and exporting game-ready sprite sheets and Godot-friendly metadata.
 
@@ -40,7 +40,7 @@ An open-source, offline-first desktop workshop (Windows & Linux) for authoring c
 - **内置 ToonOut + SG-02 宿主无缝抠图**：GPU 环境下可自动 ToonOut 去背并做暗边保护修复；也可一键以宿主模式唤起 [**SG-02 Null Matte**](https://github.com/SlassGear/null-matte) 序列帧抠图工坊，手动取色后无缝回传为新版本（无需 GPU）。
 - **参考视频动作驱动**：支持从参考视频提取骨骼（SDPose / RT-DETR / FunControlNet）或使用参考视频直驱，并支持半速去拖影。
 - **真像素加工与色板后处理**：统一锚点与支点，支持 64×64 / 128×128 / 256×256 输出与原裁切尺寸导出；内置纯 NumPy 色板归并、吸管保留规则与实时前后对比。
-- **离线优先与零破坏无损升级**：内置五套可离线体验的角色预设与示例（无需 GPU 即可预览、加工与导出）；从旧版 **H3 Character Studio** 升级时，首次启动自动检测并无损继承原有偏好、约 50 GB 模型目录与已装运行包，离线包导入同时兼容新 `rift-frame-offline-*.json` 与旧 `h3-offline-*.json`。
+- **离线优先**：内置五套可离线体验的角色预设与示例（无需 GPU 即可预览、加工与导出）；从 H3 Character Studio 0.8.0 及更早版本升级时，首次启动把旧的数据文件夹整体搬到 Rift Frame 名下，偏好、约 50 GB 模型权重的目录设置和 tela 都保留，权重无需重新下载；GPU 运行包按版本固定，需要按提示重新下载或导入新版离线包。
 - **可选 SlassGear 暗色主题**：默认明暗主题保持不变，设置内可选深炭底 `#14171D` + 板岩面板 `#252A34` + 绯红 `#F43F5E` 的 SlassGear 工业暗色主题。
 
 ## 界面预览
@@ -56,9 +56,9 @@ An open-source, offline-first desktop workshop (Windows & Linux) for authoring c
    - Linux x64：`Rift-Frame-<version>-linux-x64.AppImage`（或无 FUSE 环境使用 `.tar.gz`）
 2. **零 GPU 体验内置示例**：打开软件后可从首页项目库直接打开内置离线示例（阿澄、DeepSeek 大肥鱼、月饰少女、守门人等），沿画布顶部引导条体验加工与导出。
 3. **准备本地生成引擎（NVIDIA GPU）**：点击顶栏引擎状态灯（`ComfyUI / tela`）进入设置：
-   - **离线包导入（推荐）**：选择离线包内的 `rift-frame-offline-*.json`（同样兼容旧版 `h3-offline-*.json`），支持「复制到模型目录」或「原地使用」。
+   - **离线包导入（推荐）**：选择离线包内的 `rift-frame-offline-*.json`，支持「复制到模型目录」或「原地使用」。
    - **联网补齐**：在设置内一键续传下载缺失的运行包与模型权重（国内可在高级设置切换 ModelScope 镜像，所有文件均做固定 SHA-256 校验）。
-   - **老用户无损升级**：已安装过 H3 Character Studio 的机器启动 Rift Frame 时会自动继承旧配置与 50 GB 权重路径，无需重新下载。
+   - **从 H3 Character Studio 升级**：首次启动时搬迁旧数据（见上）。Windows 上旧版不会被自动卸载，确认 Rift Frame 能打开后到「设置 → 应用」卸载 H3 Character Studio 即可，详见[桌面版手册](docs/desktop.md#从-h3-character-studio-升级)。
 4. **导出游戏资源**：在项目导出卡一键导出透明 PNG 序列、图集 PNG、无损透明动态 WebP、`character.json`、逐段 `metadata.json` 与 `SHA256SUMS.txt`。
 
 详细操作手册见 [桌面版手册](docs/desktop.md) 与 [用户流程说明](docs/desktop-ux.md)。
@@ -86,12 +86,11 @@ npm --prefix desktop test
 
 ### 独立 CLI 使用
 
-主命令为 `rift-frame`，同时保留 `h3-character` 兼容既有脚本与 Runbook：
+命令为 `rift-frame`：
 
 ```bash
 make install
 .venv/bin/rift-frame --help
-# 兼容别名：.venv/bin/h3-character --help
 
 # 下载固定版本与固定 SHA-256 校验的模型权重（默认目录 ~/Models/shared）
 .venv/bin/rift-frame download-models
@@ -101,7 +100,7 @@ make install
 
 # 构建 wheel 并启动本地推理服务
 make wheel
-.runtime/venv/bin/python -m pip install --no-deps dist/h3_character_studio-*.whl
+.runtime/venv/bin/python -m pip install --no-deps dist/rift_frame-*.whl
 .runtime/venv/bin/rift-frame serve --runtime .runtime
 ```
 

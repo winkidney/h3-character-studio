@@ -8,8 +8,8 @@ import threading
 import unittest
 import zipfile
 
-from h3_character_studio.studio import matting_tool
-from h3_character_studio.studio.messages import Notice
+from rift_frame.studio import matting_tool
+from rift_frame.studio.messages import Notice
 
 URL = "https://tools.example/apps/matting/studio-manifest.json"
 

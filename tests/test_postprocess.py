@@ -12,10 +12,10 @@ import unittest
 import numpy as np
 from PIL import Image
 
-from h3_character_studio import cli, core
-from h3_character_studio.studio import pixels, postprocess, project, shares
-from h3_character_studio.studio.postprocess import cli as post_cli, engine as pp, project as post
-from h3_character_studio.studio.worker import Studio
+from rift_frame import cli, core
+from rift_frame.studio import pixels, postprocess, project, shares
+from rift_frame.studio.postprocess import cli as post_cli, engine as pp, project as post
+from rift_frame.studio.worker import Studio
 
 SKIN, SHADOW, HAIR, OUTLINE = (240, 200, 170), (200, 150, 120), (90, 110, 220), (20, 18, 30)
 LIP, GREY = (220, 60, 70), (172, 168, 176)
@@ -461,13 +461,13 @@ class ModuleTests(unittest.TestCase):
                 elif isinstance(node, ast.ImportFrom):
                     self.assertIn(node.module.split(".")[0], allowed, name)
         # The package defers its Studio adapter, so the command line loads no Studio module.
-        code = ("import sys, h3_character_studio.studio.postprocess.cli; "
-                "print(sorted(m for m in sys.modules if m.startswith('h3_character_studio.studio.')))")
+        code = ("import sys, rift_frame.studio.postprocess.cli; "
+                "print(sorted(m for m in sys.modules if m.startswith('rift_frame.studio.')))")
         loaded = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
                                 env={**os.environ, "PYTHONPATH": str(Path(core.__file__).parents[1])}).stdout
-        self.assertEqual(json.loads(loaded.replace("'", '"')), ["h3_character_studio.studio.postprocess",
-                                                                "h3_character_studio.studio.postprocess.cli",
-                                                                "h3_character_studio.studio.postprocess.engine"])
+        self.assertEqual(json.loads(loaded.replace("'", '"')), ["rift_frame.studio.postprocess",
+                                                                "rift_frame.studio.postprocess.cli",
+                                                                "rift_frame.studio.postprocess.engine"])
 
     def test_command_line_maps_frames_to_one_palette(self):
         with tempfile.TemporaryDirectory() as tmp:

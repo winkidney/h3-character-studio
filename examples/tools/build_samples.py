@@ -24,8 +24,8 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from h3_character_studio import core, prompts  # noqa: E402
-from h3_character_studio.studio import samples  # noqa: E402
+from rift_frame import core, prompts  # noqa: E402
+from rift_frame.studio import samples  # noqa: E402
 
 SIZE = 384
 LOOPED = {"walk": (14, 40), "run": (8, 30)}

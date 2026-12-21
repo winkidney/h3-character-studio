@@ -17,9 +17,9 @@ from pathlib import Path
 from PIL import Image
 
 from build_samples import read, workspace
-from h3_character_studio import core, prompts
-from h3_character_studio.studio import pixels, runtime, samples
-from h3_character_studio.studio.presets import Catalog
+from rift_frame import core, prompts
+from rift_frame.studio import pixels, runtime, samples
+from rift_frame.studio.presets import Catalog
 
 ROLES = {"b": "gatekeeper-pixel64", "normal": "gatekeeper-original"}
 

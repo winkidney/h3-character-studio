@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 import yaml
-from h3_character_studio import geometry, normals
+from rift_frame import geometry, normals
 
 
 def ellipse(name, coords, slope=.55, colors=None, metallic=False, yaw=0):

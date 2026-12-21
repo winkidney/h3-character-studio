@@ -11,7 +11,7 @@ from ..recipe import identifier
 from . import poses as pose_ops
 from . import timeline as time_ops
 
-CATEGORY = "H3 Character Studio/Reference motion"
+CATEGORY = "Rift Frame/Reference motion"
 
 
 def _input(name):
@@ -25,12 +25,12 @@ def _input(name):
 
 def _output(run_id):
     import folder_paths
-    return Path(folder_paths.get_output_directory()) / "h3-motion" / identifier(run_id)
+    return Path(folder_paths.get_output_directory()) / "rift-frame-motion" / identifier(run_id)
 
 
-class H3MotionTimeline:
+class RiftFrameMotionTimeline:
     CATEGORY = CATEGORY
-    RETURN_TYPES = ("IMAGE", "H3_MOTION_TIMELINE")
+    RETURN_TYPES = ("IMAGE", "RIFT_FRAME_MOTION_TIMELINE")
     FUNCTION = "load"
 
     @classmethod
@@ -48,10 +48,10 @@ class H3MotionTimeline:
         return torch.from_numpy(arrays).float() / 255, timeline
 
 
-class H3MotionFixedArea:
+class RiftFrameMotionFixedArea:
     """The same area on every frame, for close-ups with no whole person to detect."""
     CATEGORY = CATEGORY
-    RETURN_TYPES = ("BOUNDING_BOX", "H3_MOTION_TRACK")
+    RETURN_TYPES = ("BOUNDING_BOX", "RIFT_FRAME_MOTION_TRACK")
     FUNCTION = "area"
 
     @classmethod
@@ -63,9 +63,9 @@ class H3MotionFixedArea:
         return boxes, {"mode": "fixed", "selected": boxes, "detections": []}
 
 
-class H3MotionTrackSubject:
+class RiftFrameMotionTrackSubject:
     CATEGORY = CATEGORY
-    RETURN_TYPES = ("BOUNDING_BOX", "H3_MOTION_TRACK")
+    RETURN_TYPES = ("BOUNDING_BOX", "RIFT_FRAME_MOTION_TRACK")
     FUNCTION = "track"
 
     @classmethod
@@ -102,7 +102,7 @@ def _previews(target, images, keypoints):
                        loop=0, quality=70, method=4)
 
 
-class H3MotionSaveCoordinates:
+class RiftFrameMotionSaveCoordinates:
     CATEGORY = CATEGORY
     RETURN_TYPES = ("STRING",)
     FUNCTION = "save"
@@ -111,7 +111,7 @@ class H3MotionSaveCoordinates:
     @classmethod
     def INPUT_TYPES(cls):
         return {"required": {"keypoints": ("POSE_KEYPOINT",), "images": ("IMAGE",), "run_id": ("STRING",)},
-                "optional": {"timeline": ("H3_MOTION_TIMELINE",), "track": ("H3_MOTION_TRACK",)}}
+                "optional": {"timeline": ("RIFT_FRAME_MOTION_TIMELINE",), "track": ("RIFT_FRAME_MOTION_TRACK",)}}
 
     def save(self, keypoints, images, run_id, timeline=None, track=None):
         from PIL import Image
@@ -141,7 +141,7 @@ class H3MotionSaveCoordinates:
         return {"ui": {"text": [str(target)]}, "result": (str(target),)}
 
 
-class H3MotionControl:
+class RiftFrameMotionControl:
     """Draw the confirmed, fitted skeleton as the control video for H3."""
     CATEGORY = CATEGORY
     RETURN_TYPES = ("IMAGE",)
@@ -170,5 +170,5 @@ class H3MotionControl:
         return (torch.from_numpy(images).float() / 255,)
 
 
-NODE_CLASS_MAPPINGS = {c.__name__: c for c in (H3MotionTimeline, H3MotionFixedArea, H3MotionTrackSubject,
-                                               H3MotionSaveCoordinates, H3MotionControl)}
+NODE_CLASS_MAPPINGS = {c.__name__: c for c in (RiftFrameMotionTimeline, RiftFrameMotionFixedArea, RiftFrameMotionTrackSubject,
+                                               RiftFrameMotionSaveCoordinates, RiftFrameMotionControl)}

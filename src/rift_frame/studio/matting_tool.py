@@ -188,7 +188,7 @@ class MattingTool:
         if parsed.scheme != "https" or parsed.username or parsed.password:
             raise Notice("matting.badManifest", "The workshop must be downloaded over HTTPS")
         # A generic client name: no user or project details leave the machine.
-        request = urllib.request.Request(url, headers={"User-Agent": "H3CharacterStudio"})
+        request = urllib.request.Request(url, headers={"User-Agent": "RiftFrame"})
         with self.opener(request, timeout=20) as response:
             data = response.read(limit + 1)
         if len(data) > limit:

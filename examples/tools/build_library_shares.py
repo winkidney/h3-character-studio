@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 
 from verify_samples import ROOT, verify
-from h3_character_studio.studio.worker import Studio
+from rift_frame.studio.worker import Studio
 
 
 SAMPLE_IDS = ("gatekeeper-pixel64-v1", "gatekeeper-original-v1")

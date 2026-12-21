@@ -1,7 +1,7 @@
 """One H3 render with libtela in its own process, so its CUDA memory is gone before ToonOut starts.
 
-    python -m h3_character_studio.studio.tela_worker request.json   # render
-    python -m h3_character_studio.studio.tela_worker --probe ROOT   # load the library and check its ABI
+    python -m rift_frame.studio.tela_worker request.json   # render
+    python -m rift_frame.studio.tela_worker --probe ROOT   # load the library and check its ABI
 
 Progress goes to stdout as JSON lines. Frames are sealed like the ComfyUI raw node: lossless PNGs and a
 raw.json written last, so a half-written output is never taken as a finished clip.

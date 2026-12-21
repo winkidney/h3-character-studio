@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
-from h3_character_studio.geometry import unit
+from rift_frame.geometry import unit
 
 p = argparse.ArgumentParser()
 p.add_argument("animation", type=Path)

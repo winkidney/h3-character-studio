@@ -5,7 +5,7 @@ import argparse,json
 from pathlib import Path
 import numpy as np
 from PIL import Image
-from h3_character_studio import normals,core
+from rift_frame import normals,core
 
 def build(bundle,destination):
     destination.mkdir(parents=True,exist_ok=False)

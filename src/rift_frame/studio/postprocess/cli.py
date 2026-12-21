@@ -1,4 +1,4 @@
-"""`h3-character postprocess`: the palette pass on any PNG frames, without a Studio project. Uses only the engine."""
+"""`rift-frame postprocess`: the palette pass on any PNG frames, without a Studio project. Uses only the engine."""
 import json
 from pathlib import Path
 

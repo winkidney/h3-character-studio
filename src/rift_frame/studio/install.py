@@ -19,7 +19,7 @@ from .. import core, setup
 from ..workflow import COMFY_REVISION, NODE_REVISION
 from .messages import Notice
 
-RELEASE = "v0.8.0"
+RELEASE = "v0.9.0"
 RELEASE_ASSETS = f"https://github.com/SlassGear/rift-frame/releases/download/{RELEASE}/"
 MODEL_ENDPOINT = "https://huggingface.co"
 CHUNK_CAP = 1536 * 1024**2
@@ -571,7 +571,7 @@ class TelaPack:
 
     tela reads the first, last and pose pictures by running ffprobe and ffmpeg found on PATH, and its releases ship
     neither; Studio therefore pins an LGPL FFmpeg build and puts it first on the tela worker's PATH.
-    H3_TELA_ENGINE may point at an unpacked release for development; it is used as is, with FFmpeg from PATH
+    RIFT_FRAME_TELA_ENGINE may point at an unpacked release for development; it is used as is, with FFmpeg from PATH
     unless the pinned tools are installed.
     """
 
@@ -583,7 +583,7 @@ class TelaPack:
         self.root = self.home / "engines" / f"tela-{self.version}"
         self.tools_lock, self.tools_asset = ffmpeg_asset()
         self.tools_root = self.home / "engines" / f"ffmpeg-{self.tools_lock['version']}"
-        override = os.environ.get("H3_TELA_ENGINE")
+        override = os.environ.get("RIFT_FRAME_TELA_ENGINE")
         self.override = Path(override).expanduser().resolve() if override else None
 
     def location(self):
@@ -638,7 +638,7 @@ class TelaPack:
             return self.status()
         if not self.engine_ready():
             if self.override:
-                raise ValueError("H3_TELA_ENGINE points at a folder without the tela library")
+                raise ValueError("RIFT_FRAME_TELA_ENGINE points at a folder without the tela library")
             self.install_engine(archive, progress, cancelled, step, steps)
         if not self.tools_ready():
             self.install_tools(tools_archive, progress, cancelled, step, steps)

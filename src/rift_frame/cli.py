@@ -9,11 +9,8 @@ from . import __version__, core, delivery, extraction, generation, normals, reci
 from .studio.postprocess import cli as postprocess
 
 
-def parser(prog=None):
-    if prog is None:
-        invoked = Path(sys.argv[0]).name if sys.argv else ""
-        prog = "h3-character" if invoked in ("h3-character", "h3-character.exe") else "rift-frame"
-    p = argparse.ArgumentParser(prog=prog)
+def parser():
+    p = argparse.ArgumentParser(prog="rift-frame")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="command", required=True)
     q = sub.add_parser("validate"); q.add_argument("character", type=Path)
@@ -73,7 +70,7 @@ def execute(args):
     if c == "doctor":
         runtime = json.loads((args.runtime / "runtime.json").read_text())
         info = generation.request(args.url, "/object_info")
-        required = {"H3CharacterRawFrames", "H3CharacterReference", "MiniMaxH3ImageToVideo", "MiniMaxH3AddGuide"}
+        required = {"RiftFrameRawFrames", "RiftFrameReference", "MiniMaxH3ImageToVideo", "MiniMaxH3AddGuide"}
         missing = sorted(required - set(info))
         if missing: raise ValueError("Required nodes missing: " + str(missing))
         if args.verify_models:

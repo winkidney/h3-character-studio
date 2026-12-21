@@ -12,8 +12,8 @@ from unittest import mock
 from PIL import Image, ImageDraw
 import numpy as np
 
-from h3_character_studio import core, workflow
-from h3_character_studio.studio import install, pixels, project, runtime
+from rift_frame import core, workflow
+from rift_frame.studio import install, pixels, project, runtime
 
 
 def fixture(target, x):

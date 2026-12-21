@@ -1,7 +1,7 @@
 // Raster assets use nearest-neighbor scaling; SVG paths retain the game font.
 const fs=require('fs');
 const path=require('path');
-const sharp=require(process.env.H3_COVER_SHARP || 'sharp');
+const sharp=require(process.env.RIFT_FRAME_COVER_SHARP || 'sharp');
 
 async function main(){
   const folder=path.resolve(process.argv[2]);

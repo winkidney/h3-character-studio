@@ -30,7 +30,7 @@
           "path": "acheng/NE.png",
           "sha256": "9e0adbd14e2b4f92c84104d0de82136966a8c4a535e510f39a637445dde08da3",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/authoring/studio-presets/acheng-extra-views.png",
             "sha256": "6074d8897b6ccc8c9670ebf1662158a0b8e1b9a181bea067500f79f9d5bd9717",
             "method": "Built-in ImageGen, crop without rescaling",
@@ -64,7 +64,7 @@
           "path": "acheng/E.png",
           "sha256": "32aed40884787dfa4027641515b6f46cd0337df1b978926cca7f93bccb16a3f2",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/authoring/studio-presets/acheng-extra-views.png",
             "sha256": "6074d8897b6ccc8c9670ebf1662158a0b8e1b9a181bea067500f79f9d5bd9717",
             "method": "Built-in ImageGen, crop without rescaling",
@@ -125,7 +125,7 @@
           "path": "acheng/W.png",
           "sha256": "1b92096bc8d13aaf9022c4f503b4eb19bb071175735dd11a869b8672ab76f4c3",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/authoring/studio-presets/acheng-extra-views.png",
             "sha256": "6074d8897b6ccc8c9670ebf1662158a0b8e1b9a181bea067500f79f9d5bd9717",
             "method": "Built-in ImageGen, crop without rescaling",
@@ -159,7 +159,7 @@
           "path": "acheng/NW.png",
           "sha256": "5e91ffa6a3de74b2d2bda0373814edfd40cf46f8393aa2f9e2b0a6704a2c961e",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/authoring/studio-presets/acheng-extra-views.png",
             "sha256": "6074d8897b6ccc8c9670ebf1662158a0b8e1b9a181bea067500f79f9d5bd9717",
             "method": "Built-in ImageGen, crop without rescaling",
@@ -309,7 +309,7 @@
           "path": "deepseek/NE.png",
           "sha256": "a1184a0fbf7ab7c2f81a6b69e7ed4d8d7ea9630920c3d505e3ad765167714d75",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/authoring/whale-girl/turnaround.png",
             "sha256": "3769106ec0735094d3d0f9eb19cc877387558d2e9fef43778fe1b47cd36fed32",
             "crop_xyxy": [
@@ -334,7 +334,7 @@
           "path": "deepseek/E.png",
           "sha256": "b185180c94793414f60103c7c4db654c1c3a075dca5fd2ea361c1d5e491abee1",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/authoring/whale-girl/turnaround.png",
             "sha256": "3769106ec0735094d3d0f9eb19cc877387558d2e9fef43778fe1b47cd36fed32",
             "crop_xyxy": [
@@ -369,7 +369,7 @@
           "path": "deepseek/S.png",
           "sha256": "41cb261caae81ab692f234298b22404e7f87270d0b0fcd73ecd1e4d4e2dd9fee",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/authoring/whale-girl/cardinal-depth/S-closed-1254.png",
             "sha256": "41cb261caae81ab692f234298b22404e7f87270d0b0fcd73ecd1e4d4e2dd9fee",
             "transform": "byte-identical 1254 px original"
@@ -389,7 +389,7 @@
           "path": "deepseek/W.png",
           "sha256": "083ffbbd4db74bfa7986af31ffc833665d41f2a8ec091e881d0db6921c8428b9",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/authoring/whale-girl/turnaround.png",
             "sha256": "3769106ec0735094d3d0f9eb19cc877387558d2e9fef43778fe1b47cd36fed32",
             "crop_xyxy": [
@@ -414,7 +414,7 @@
           "path": "deepseek/NW.png",
           "sha256": "90af933ff71c8110eef37bd2cb0be7ec548909af5b79de2090dcba7482488c7b",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/authoring/whale-girl/turnaround.png",
             "sha256": "3769106ec0735094d3d0f9eb19cc877387558d2e9fef43778fe1b47cd36fed32",
             "crop_xyxy": [
@@ -580,7 +580,7 @@
           "path": "moon/NE.png",
           "sha256": "dec65d0dc39288514cd3ade27f03f1a623226e0ebb745a44e1ab59fb8377190a",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/authoring/studio-presets/moon-extra-views.png",
             "sha256": "52f7745a6ec1d27a50492ad417684ef33718a3c069d81ca10db6df478c73d92b",
             "method": "Built-in ImageGen, crop without rescaling",
@@ -614,7 +614,7 @@
           "path": "moon/E.png",
           "sha256": "c2fe8526accdad8f949a3450df91daf86c3328821b66d3330f09c015f7a90595",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/authoring/studio-presets/moon-extra-views.png",
             "sha256": "52f7745a6ec1d27a50492ad417684ef33718a3c069d81ca10db6df478c73d92b",
             "method": "Built-in ImageGen, crop without rescaling",
@@ -675,7 +675,7 @@
           "path": "moon/W.png",
           "sha256": "85d83e25a0a047d5384eb51039b36c1a9038e8e1d4ff491be80aa310789aeda4",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/authoring/studio-presets/moon-extra-views.png",
             "sha256": "52f7745a6ec1d27a50492ad417684ef33718a3c069d81ca10db6df478c73d92b",
             "method": "Built-in ImageGen, crop without rescaling",
@@ -709,7 +709,7 @@
           "path": "moon/NW.png",
           "sha256": "5f382628493b626880ef840c28aedda00c76746f17f1669aad4bac44052dc50d",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/authoring/studio-presets/moon-extra-views.png",
             "sha256": "52f7745a6ec1d27a50492ad417684ef33718a3c069d81ca10db6df478c73d92b",
             "method": "Built-in ImageGen, crop without rescaling",
@@ -852,7 +852,7 @@
           "path": "gatekeeper-pixel64/N.png",
           "sha256": "665ad4be748c609b19f4a6b62aa3e7eb407694da8b668cb9a92c7d60d1cf5507",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/presets/gatekeeper-pixel64/native/N.png",
             "sha256": "0cc72ec07053c0a01eac7c4b2e880e02d8a31c9d5aa6931ca51d14e667f83511",
             "method": "16x nearest-neighbor",
@@ -868,7 +868,7 @@
           "path": "gatekeeper-pixel64/NE.png",
           "sha256": "2380611b3f9f2ba81940ee4e3ba0767a4af35a36269b18abe437cafccc0f1297",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/presets/gatekeeper-pixel64/native/NE.png",
             "sha256": "e3bf32de9d618dcf216a7abeaa2750eb1f80b656bb120dc2482cee7353e4dc4c",
             "method": "16x nearest-neighbor",
@@ -884,7 +884,7 @@
           "path": "gatekeeper-pixel64/E.png",
           "sha256": "3eee0bf2c5777e4d56441e22f8f02cb68cb6189dda84d184e8303011515f8830",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/presets/gatekeeper-pixel64/native/E.png",
             "sha256": "0a524dba58d1884264d5f5f39be37be8946792321b3e0ed5260a41f8a806c103",
             "method": "16x nearest-neighbor",
@@ -900,7 +900,7 @@
           "path": "gatekeeper-pixel64/SE.png",
           "sha256": "9d211aa9a121387fe6b6144cfec9b5fb601e68deaa9b43ea03932329ce6f619e",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/presets/gatekeeper-pixel64/native/SE.png",
             "sha256": "7cd08fb157f4ae9d375a731f700fa4cdaa35f5c68f8b5a356c28576a70c96ef4",
             "method": "16x nearest-neighbor",
@@ -916,7 +916,7 @@
           "path": "gatekeeper-pixel64/S.png",
           "sha256": "483802068a02f9c00b34ec5b79c54248dfe007097dc4bfa1c574344e96d24176",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/presets/gatekeeper-pixel64/native/S.png",
             "sha256": "db2803a1cdd0168345503dfdd73d92ecbdc4d8a77069c19c2d02228c87113f32",
             "method": "16x nearest-neighbor",
@@ -932,7 +932,7 @@
           "path": "gatekeeper-pixel64/SW.png",
           "sha256": "6df6f6b951a1374a9ac6cc7c6d697f9e4383b71eeeeb1be87d658311507a82f8",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/presets/gatekeeper-pixel64/native/SW.png",
             "sha256": "2e92f7c6090eb4a1f8de1979ee8501d23dce31655d128730c26a26c4bb143233",
             "method": "16x nearest-neighbor",
@@ -948,7 +948,7 @@
           "path": "gatekeeper-pixel64/W.png",
           "sha256": "fdb5c9d12253a811c4584dd506bb0b507e29dc24dc8349ba81bc73ed62c7fb5b",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/presets/gatekeeper-pixel64/native/W.png",
             "sha256": "fa7771598ee751a5bede9bbabe64b47933bfb5c2cdf26b00ad13cebbecd40be1",
             "method": "16x nearest-neighbor",
@@ -964,7 +964,7 @@
           "path": "gatekeeper-pixel64/NW.png",
           "sha256": "2ef5411d18ee8d3dd3995b40bb05c52522d25b96a7f7b295e1f3facb36726f6b",
           "source": {
-            "repository": "h3-character-studio",
+            "repository": "rift-frame",
             "path": "examples/presets/gatekeeper-pixel64/native/NW.png",
             "sha256": "351a89ced7337a9cad15d904d647cd4ac2bf2ab042ff15cb8f5397e6dd49e8d8",
             "method": "16x nearest-neighbor",

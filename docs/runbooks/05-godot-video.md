@@ -3,8 +3,8 @@
 四方向行走、静态待机、法线和金属蒙版都通过人工审查后，填写 `delivery.template.yaml`。每方向明确颜色目录、法线目录和待机帧，四方向使用同一色板和 `[128,240]` 锚点。
 
 ```sh
-h3-character assemble delivery.yaml --output output/jade-traveler-v1
-h3-character verify output/jade-traveler-v1
+rift-frame assemble delivery.yaml --output output/jade-traveler-v1
+rift-frame verify output/jade-traveler-v1
 ```
 
 独立项目只交付相对路径资源包。hd-2d-godot 的私有场景不进入开源项目；以下接入发生在游戏自己的临时演示副本中。

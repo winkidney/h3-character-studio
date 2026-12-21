@@ -89,7 +89,7 @@ class Review:
             text(im,(80,258),spec['source'],24,'#a6d3b8')
         y=306 if spec.get('source') else 270
         for line in spec['lines']:
-            is_command=line.startswith(('python','.venv','h3-character','.runtime','simple scheduler','https://'))
+            is_command=line.startswith(('python','.venv','rift-frame','.runtime','simple scheduler','https://'))
             size=24 if is_command else 36
             assert text_width(line,size)<1730,line
             text(im,(80,y),line,size);y+=63

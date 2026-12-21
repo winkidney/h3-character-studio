@@ -15,9 +15,9 @@ import urllib.error
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(REPO / "src"))
-from h3_character_studio.workflow import COMFY_REVISION, NODE_REVISION
+from rift_frame.workflow import COMFY_REVISION, NODE_REVISION
 
-VERSION = "v0.8.0"
+VERSION = "v0.9.0"
 PYTHON_VERSION = "3.12.12"
 PACK_LIMIT = 1536 * 1024**2
 OS = "windows" if sys.platform == "win32" else "linux"
@@ -56,7 +56,7 @@ def python_tree(dest, seed, uv, lock, *, cache=None, gpu=False):
         # Developer-only local wheel closure reuse. Release Actions use the checked-in locks.
         assert OS == "linux" and gpu
         shutil.copytree(cache, target, symlinks=False, dirs_exist_ok=True, ignore=shutil.ignore_patterns(
-            "__pycache__", "*.pyc", "*.pth", "asset_workbench*", "h3_character_studio*"))
+            "__pycache__", "*.pyc", "*.pth", "asset_workbench*", "rift_frame*"))
         probe = "import torch, torchvision, numpy, PIL, yaml, pymatting; print(torch.__version__)"
         run(py(dest), "-I", "-B", "-c", probe)
     else:
@@ -109,7 +109,7 @@ def chunk(path, output, prefix):
 
 def make_desktop(args, stage, scratch, seed):
     python_tree(stage / "python", seed, args.uv, HERE / "locks/cpu.txt")
-    shutil.copytree(REPO / "src/h3_character_studio", stage / "source/h3_character_studio", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.copytree(REPO / "src/rift_frame", stage / "source/rift_frame", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     shutil.copytree(REPO / "examples/desktop", stage / "sample")
     shutil.copytree(REPO / "examples/presets", stage / "presets")
     shutil.copytree(REPO / "third_party", stage / "licenses")
@@ -169,7 +169,7 @@ def place(source, target):
 
 def make_bundle(args):
     """Offline bundle: one JSON beside runtime parts and unpacked weights (docs/adr/0006-offline-bundle.md)."""
-    from h3_character_studio import setup
+    from rift_frame import setup
     out = args.output
     if out.exists() and any(out.iterdir()):
         raise SystemExit("Choose an empty output folder for the offline bundle")
@@ -210,7 +210,7 @@ def make_bundle(args):
             sums[relative] = row["sha256"]
     if args.tela_archive:
         # Only the archive this build pins; Studio unpacks it on import (see src/.../data/tela.lock.json).
-        lock = json.loads((REPO / "src/h3_character_studio/data/tela.lock.json").read_text(encoding="utf-8"))
+        lock = json.loads((REPO / "src/rift_frame/data/tela.lock.json").read_text(encoding="utf-8"))
         asset = lock["assets"][platform.rsplit("-", 1)[0]]
         if (args.tela_archive.name != asset["name"] or args.tela_archive.stat().st_size != asset["size"]
                 or sha256(args.tela_archive) != asset["sha256"]):
@@ -268,7 +268,7 @@ def main():
     if args.kind == "desktop":
         args.output.parent.mkdir(parents=True, exist_ok=True)
     stage_parent = args.output.parent if args.kind == "desktop" else args.cache
-    with tempfile.TemporaryDirectory(prefix="h3-pack-", dir=stage_parent) as directory:
+    with tempfile.TemporaryDirectory(prefix="rift-frame-pack-", dir=stage_parent) as directory:
         stage = Path(directory) / "stage"
         stage.mkdir()
         if args.kind == "desktop":

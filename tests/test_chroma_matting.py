@@ -1,7 +1,7 @@
 import unittest
 import numpy as np
 from PIL import Image
-from h3_character_studio import matting
+from rift_frame import matting
 
 class ChromaMattingTests(unittest.TestCase):
     def image(self):

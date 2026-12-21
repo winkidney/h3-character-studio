@@ -15,7 +15,7 @@ import numpy as np
 import cv2
 from PIL import Image
 import yaml
-from h3_character_studio import core, geometry, normals
+from rift_frame import core, geometry, normals
 
 KEYS = [0, 6, 11, 13, 20, 26]
 # The side-view foreground hand crosses the torso during the walk. These

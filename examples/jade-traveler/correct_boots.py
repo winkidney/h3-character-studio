@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from h3_character_studio import core
+from rift_frame import core
 
 
 def main():

@@ -10,8 +10,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from h3_character_studio import core
-from h3_character_studio.studio import intake, project, worker
+from rift_frame import core
+from rift_frame.studio import intake, project, worker
 
 
 def dog(size=(600, 400), box=(150, 120, 470, 330), background=(0, 0, 0, 0), fill=(150, 150, 160, 255)):
@@ -50,7 +50,7 @@ class AssessTests(unittest.TestCase):
 
     def test_studio_worker_does_not_need_opencv(self):
         # The packaged CPU environment has numpy and Pillow only.
-        code = "import sys; sys.modules['cv2'] = None; import h3_character_studio.studio.worker"
+        code = "import sys; sys.modules['cv2'] = None; import rift_frame.studio.worker"
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                                 env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")})
         self.assertEqual(result.returncode, 0, result.stderr[-2000:])
