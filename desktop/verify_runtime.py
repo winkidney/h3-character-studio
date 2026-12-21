@@ -5,8 +5,8 @@ import subprocess
 import sys
 import tempfile
 
-from h3_character_studio import core, generation
-from h3_character_studio.studio import install, runtime
+from rift_frame import core, generation
+from rift_frame.studio import install, runtime
 
 
 def run(manifest):
@@ -25,7 +25,7 @@ def run(manifest):
                             "-p", "test_edge_finish.py", "-q"], check=True, env=runtime.env_for(home, implementation))
             state = service.ensure(cpu=True)
             nodes = generation.request(state["url"], "/object_info")
-            assert {"MiniMaxH3ImageToVideo", "H3CharacterRawFrames", "H3CharacterReference"} <= nodes.keys()
+            assert {"MiniMaxH3ImageToVideo", "RiftFrameRawFrames", "RiftFrameReference"} <= nodes.keys()
             queue = generation.request(state["url"], "/queue")
             assert not (queue["queue_running"] or queue["queue_pending"])
             print(json.dumps({"scope": "CPU-only runtime import, edge finishing and launch, no model downloads or GPU inference",

@@ -8,7 +8,7 @@ import unittest
 import urllib.error
 from unittest.mock import patch
 
-from h3_character_studio.studio import updates
+from rift_frame.studio import updates
 
 
 def record(version="0.7.1", notes="0.7.1 fixes", **extra):
@@ -38,7 +38,7 @@ class UpdateCheckTest(unittest.TestCase):
                          {"current": "0.7.0", "latest": "0.7.1", "notes": "0.7.1 fixes", "newer": True, "error": None})
         [(request, timeout)] = site.requests
         self.assertEqual((request.full_url, request.get_method(), timeout), (updates.UPDATE_URL, "GET", updates.DEADLINE))
-        self.assertEqual(request.get_header("User-agent"), "H3CharacterStudio")
+        self.assertEqual(request.get_header("User-agent"), "RiftFrame")
 
     def test_same_or_older_release_is_not_offered(self):
         for version in ("0.7.0", "0.6.9", "0.10.0"):
@@ -111,7 +111,7 @@ class UpdateCheckTest(unittest.TestCase):
         self.assertEqual(len(site.requests), 3)
 
     def test_default_current_version_is_the_running_release(self):
-        from h3_character_studio.studio import install
+        from rift_frame.studio import install
         self.assertEqual(updates.UpdateCheck(opener=Site(record())).current, install.RELEASE.lstrip("v"))
 
 

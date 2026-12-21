@@ -18,7 +18,7 @@ def pose_loader(frame):
 def graph(image, run_id, settings, prompt, seed, *, poses=None, background="#ff00ff", identity_reference=None):
     g = copy.deepcopy(json.loads((DATA / "h3.api.json").read_text(encoding="utf-8")))
     g["1"]["inputs"]["image"] = image
-    g["2"]["class_type"] = "H3CharacterReference"
+    g["2"]["class_type"] = "RiftFrameReference"
     g["2"]["inputs"].update(background=background, width=settings["width"], height=settings["height"])
     if "allow_upscale" in settings:
         g["2"]["inputs"]["allow_upscale"] = settings["allow_upscale"]
@@ -51,7 +51,7 @@ def graph(image, run_id, settings, prompt, seed, *, poses=None, background="#ff0
             loader = pose_loader(frame)
             prepared = str(int(loader) + 1)
             g[loader] = {"class_type": "LoadImage", "inputs": {"image": poses[frame]}}
-            g[prepared] = {"class_type": "H3CharacterReference", "inputs": {
+            g[prepared] = {"class_type": "RiftFrameReference", "inputs": {
                 **g["2"]["inputs"], "images": [loader, 0], "mask": [loader, 1]}}
         g[key] = {"class_type": "MiniMaxH3AddGuide", "inputs": {
             "positive": conditioning, "latent": ["6", 1], "vae": ["5", 0],
@@ -59,7 +59,7 @@ def graph(image, run_id, settings, prompt, seed, *, poses=None, background="#ff0
         conditioning = [key, 0]
     g["7"]["inputs"]["conditioning"] = conditioning
     del g["14"]
-    g["15"] = {"class_type": "H3CharacterRawFrames", "inputs": {
+    g["15"] = {"class_type": "RiftFrameRawFrames", "inputs": {
         "images": ["12", 0], "run_id": run_id, "fps": settings["fps"], "expected_frames": settings["frames"]}}
     return g
 

@@ -3,39 +3,38 @@ requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "h3-character-studio"
+name = "rift-frame"
 version = "0.1.0"
-description = "Four-direction H3 character animation, native pixel extraction and geometric normal authoring"
+description = "SG-01 Rift Frame: H3-driven character animation, native pixel extraction and geometric normal authoring"
 requires-python = ">=3.12,<3.13"
 license = "MIT"
 dependencies = ["numpy>=2,<3", "Pillow>=11,<13", "PyYAML>=6,<7", "opencv-python-headless>=4.10,<6"]
 
 [project.scripts]
-rift-frame = "h3_character_studio.cli:main"
-h3-character = "h3_character_studio.cli:main"
+rift-frame = "rift_frame.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-h3_character_studio = ["data/*"]
+rift_frame = ["data/*"]
 
 [tool.setuptools.data-files]
-"share/h3-character-studio" = ["README.md", "SOURCE.json", "THIRD_PARTY.md", "delivery.jade-traveler.yaml"]
-"share/h3-character-studio/docs" = ["docs/*.md", "docs/validation.json"]
-"share/h3-character-studio/docs/topics" = ["docs/topics/*.md"]
-"share/h3-character-studio/docs/runbooks" = ["docs/runbooks/*.md"]
-"share/h3-character-studio/third_party" = ["third_party/asset-workbench-LICENSE"]
-"share/h3-character-studio/examples/godot" = ["examples/godot/*.gdshaderinc"]
-"share/h3-character-studio/examples" = ["examples/*.yaml", "examples/*.py"]
-"share/h3-character-studio/examples/jade-traveler" = ["examples/jade-traveler/*.yaml", "examples/jade-traveler/*.py"]
-"share/h3-character-studio/examples/jade-traveler/concepts" = ["examples/jade-traveler/concepts/*"]
-"share/h3-character-studio/examples/jade-traveler/masters" = ["examples/jade-traveler/masters/*"]
-"share/h3-character-studio/examples/jade-traveler/prepared" = ["examples/jade-traveler/prepared/*"]
-"share/h3-character-studio/examples/jade-traveler/prompts" = ["examples/jade-traveler/prompts/*"]
-"share/h3-character-studio/examples/jade-traveler/geometry" = ["examples/jade-traveler/geometry/*.yaml"]
-"share/h3-character-studio/examples/jade-traveler/geometry/references" = ["examples/jade-traveler/geometry/references/*"]
+"share/rift-frame" = ["README.md", "SOURCE.json", "THIRD_PARTY.md", "delivery.jade-traveler.yaml"]
+"share/rift-frame/docs" = ["docs/*.md", "docs/validation.json"]
+"share/rift-frame/docs/topics" = ["docs/topics/*.md"]
+"share/rift-frame/docs/runbooks" = ["docs/runbooks/*.md"]
+"share/rift-frame/third_party" = ["third_party/asset-workbench-LICENSE"]
+"share/rift-frame/examples/godot" = ["examples/godot/*.gdshaderinc"]
+"share/rift-frame/examples" = ["examples/*.yaml", "examples/*.py"]
+"share/rift-frame/examples/jade-traveler" = ["examples/jade-traveler/*.yaml", "examples/jade-traveler/*.py"]
+"share/rift-frame/examples/jade-traveler/concepts" = ["examples/jade-traveler/concepts/*"]
+"share/rift-frame/examples/jade-traveler/masters" = ["examples/jade-traveler/masters/*"]
+"share/rift-frame/examples/jade-traveler/prepared" = ["examples/jade-traveler/prepared/*"]
+"share/rift-frame/examples/jade-traveler/prompts" = ["examples/jade-traveler/prompts/*"]
+"share/rift-frame/examples/jade-traveler/geometry" = ["examples/jade-traveler/geometry/*.yaml"]
+"share/rift-frame/examples/jade-traveler/geometry/references" = ["examples/jade-traveler/geometry/references/*"]
 
-"share/h3-character-studio/examples/video" = ["examples/video/*.py", "examples/video/*.json", "examples/video/README.md"]
-"share/h3-character-studio/examples/video/fonts" = ["examples/video/fonts/*.ttf", "examples/video/fonts/*.txt", "examples/video/fonts/SOURCE.json"]
-"share/h3-character-studio/examples/video/lighting-control" = ["examples/video/lighting-control/*.py", "examples/video/lighting-control/*.gd", "examples/video/lighting-control/*.html", "examples/video/lighting-control/*.md"]
+"share/rift-frame/examples/video" = ["examples/video/*.py", "examples/video/*.json", "examples/video/README.md"]
+"share/rift-frame/examples/video/fonts" = ["examples/video/fonts/*.ttf", "examples/video/fonts/*.txt", "examples/video/fonts/SOURCE.json"]
+"share/rift-frame/examples/video/lighting-control" = ["examples/video/lighting-control/*.py", "examples/video/lighting-control/*.gd", "examples/video/lighting-control/*.html", "examples/video/lighting-control/*.md"]

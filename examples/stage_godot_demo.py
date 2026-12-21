@@ -5,7 +5,7 @@ import math
 import json
 from pathlib import Path
 import shutil
-from h3_character_studio import core, delivery
+from rift_frame import core, delivery
 
 
 def main():
@@ -68,7 +68,7 @@ def main():
             text = text.replace("animation_clock += delta", "animation_clock += delta * "
                 "Vector2(get_real_velocity().x,get_real_velocity().z).length() / " + str(a.stride_reference_speed))
         (project / name).write_text(text)
-    core.write_json(project / "h3-character-adoption.json", dict(character_id=identifier,
+    core.write_json(project / "rift-frame-adoption.json", dict(character_id=identifier,
         bundle_manifest_sha256=core.digest(a.bundle / "SHA256SUMS.json"),
         temporary_copy=True, modified_scripts=list(replacements),
         stride_reference_speed=a.stride_reference_speed,

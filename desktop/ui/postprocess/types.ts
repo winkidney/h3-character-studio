@@ -1,4 +1,4 @@
-// Shapes the worker's post.* operations send and take (h3_character_studio.studio.postprocess).
+// Shapes the worker's post.* operations send and take (rift_frame.studio.postprocess).
 export type PostRule = {id:string; from:string; range:number; action:'merge'|'keep'; to?:string; enabled:boolean};
 export type PostColor = {rgb:string; locked:boolean; merge?:string};
 export const extractKeys = ['accent_share','accent_dist','hue_dist','hue_deg','min_chroma','accent_slots','fringe_px','fringe_ratio'] as const;

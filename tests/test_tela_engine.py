@@ -13,10 +13,10 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from h3_character_studio import core
-from h3_character_studio.comfy_nodes import prepare_reference
-from h3_character_studio.studio import bundle, install, runtime, tela, tela_worker
-from h3_character_studio.studio.messages import Notice
+from rift_frame import core
+from rift_frame.comfy_nodes import prepare_reference
+from rift_frame.studio import bundle, install, runtime, tela, tela_worker
+from rift_frame.studio.messages import Notice
 
 
 def digest(path):
@@ -148,7 +148,7 @@ class TelaEngineTests(unittest.TestCase):
         self.assertIn("lora=none", rows)
         self.assertFalse(any(r.startswith(("prompt-refs", "pins")) for r in rows))
         self.assertEqual(request["sheets"], [])
-        # The keyframe is the exact picture ComfyUI's H3CharacterReference node prepares.
+        # The keyframe is the exact picture ComfyUI's RiftFrameReference node prepares.
         expected = prepare_reference(Image.open(self.root / "master.png"), "#00ff00", 256, 256)
         self.assertEqual(Image.open(keyframe).tobytes(), expected.tobytes())
 
@@ -209,7 +209,7 @@ class TelaEngineTests(unittest.TestCase):
         self.assertTrue(raw["generation_complete"])
         # Open in ComfyUI gets the equivalent graph.
         graph = runtime.read_json(attempt / "workflow.api.json")
-        self.assertIn("H3CharacterReference", {node["class_type"] for node in graph.values()})
+        self.assertIn("RiftFrameReference", {node["class_type"] for node in graph.values()})
         # A restarted task ingests the sealed frames and never renders again.
         with mock.patch.object(runtime.subprocess, "Popen", side_effect=AssertionError("rendered twice")):
             again = runtime.h3_tela(self.pack(), dict(engine="tela", vram_budget="auto"), MODELS, self.root, attempt,
@@ -277,7 +277,7 @@ class TelaEngineTests(unittest.TestCase):
     def patch_locks(self, stack, asset, pin):
         stack.enter_context(mock.patch.object(install, "tela_asset", return_value=(dict(version="v9", repo="a/b"), asset)))
         stack.enter_context(mock.patch.object(install, "ffmpeg_asset", return_value=(dict(version="n1", base="https://x/"), pin)))
-        stack.enter_context(mock.patch.dict("os.environ", {"H3_TELA_ENGINE": ""}))
+        stack.enter_context(mock.patch.dict("os.environ", {"RIFT_FRAME_TELA_ENGINE": ""}))
 
     def test_pack_installs_only_the_pinned_archive(self):
         path, tools = self.archive(), self.tools_archive()
@@ -335,7 +335,7 @@ class TelaEngineTests(unittest.TestCase):
         asset, pin, stack = self.pinned(path, tools)
         info = dict(schema=bundle.SCHEMA, schema_version=1, release=install.RELEASE, models=[],
                     tela=dict(archive=path.name, size=asset["size"], sha256=asset["sha256"], ffmpeg=dict(pin)))
-        manifest = self.root / "h3-offline.json"
+        manifest = self.root / "rift-frame-offline.json"
         core.write_json(manifest, info)
         with stack:
             self.patch_locks(stack, asset, pin)
@@ -360,7 +360,7 @@ class TelaEngineTests(unittest.TestCase):
     def test_bundle_without_ffmpeg_reports_the_tela_archive_only(self):
         path, tools = self.archive("tela-linux-x86_64.tar.gz"), self.tools_archive()
         asset, pin, stack = self.pinned(path, tools)
-        manifest = self.root / "h3-offline.json"
+        manifest = self.root / "rift-frame-offline.json"
         core.write_json(manifest, dict(schema=bundle.SCHEMA, schema_version=1, release=install.RELEASE, models=[],
                                        tela=dict(archive=path.name, size=asset["size"], sha256=asset["sha256"])))
         with stack:

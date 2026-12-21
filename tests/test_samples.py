@@ -7,11 +7,11 @@ import zipfile
 
 from PIL import Image
 
-from h3_character_studio import prompts
-from h3_character_studio.core import digest
-from h3_character_studio.studio import motion, samples
-from h3_character_studio.studio.messages import Notice
-from h3_character_studio.studio.worker import Studio
+from rift_frame import prompts
+from rift_frame.core import digest
+from rift_frame.studio import motion, samples
+from rift_frame.studio.messages import Notice
+from rift_frame.studio.worker import Studio
 
 ROOT = Path(__file__).resolve().parents[1]
 

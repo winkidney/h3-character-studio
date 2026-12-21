@@ -199,13 +199,13 @@ class Runtime:
         folders = {name: base / name for name in ("input", "output", "temp", "user", "data")}
         for folder in folders.values():
             folder.mkdir(parents=True)
-        nodes = folders["data"] / "custom_nodes/H3CharacterStudio"
+        nodes = folders["data"] / "custom_nodes/RiftFrame"
         nodes.mkdir(parents=True)
         (nodes / "__init__.py").write_text(
             "import os\nfrom server import PromptServer\n"
-            "from h3_character_studio.comfy_nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS\n"
-            "from h3_character_studio.studio.comfy_bridge import install_bridge\n"
-            "install_bridge(PromptServer.instance, os.environ['H3_RUNTIME_INSTANCE'], os.environ['H3_RUNTIME_KEY'])\n",
+            "from rift_frame.comfy_nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS\n"
+            "from rift_frame.studio.comfy_bridge import install_bridge\n"
+            "install_bridge(PromptServer.instance, os.environ['RIFT_FRAME_RUNTIME_INSTANCE'], os.environ['RIFT_FRAME_RUNTIME_KEY'])\n",
             encoding="utf-8")
         model_paths = {m["id"]: {m["subdir"]: str(Path(refs[m["id"]]["path"]).parent)}
                        for m in setup.models() if m["id"] in refs and m["subdir"] != "toonout"}
@@ -217,7 +217,7 @@ class Runtime:
                      "--output-directory", str(folders["output"]), "--user-directory", str(folders["user"]),
                      "--temp-directory", str(folders["temp"]), "--extra-model-paths-config", str(base / "models.yaml"),
                      "--disable-auto-launch", "--disable-api-nodes", "--disable-all-custom-nodes",
-                     "--whitelist-custom-nodes", "H3CharacterStudio", "--preview-method", "none"]
+                     "--whitelist-custom-nodes", "RiftFrame", "--preview-method", "none"]
         arguments.extend(["--cpu"] if cpu else ["--lowvram", "--reserve-vram", "1", "--fast-disk",
                                                "--disable-pinned-memory", "--cache-none"])
         if cancelled():
@@ -226,7 +226,7 @@ class Runtime:
         try:
             with (base / "comfy.log").open("ab") as log:
                 process = subprocess.Popen(arguments, cwd=base, env=dict(env_for(self.home, self.source),
-                                           H3_RUNTIME_INSTANCE=instance, H3_RUNTIME_KEY=key), stdin=subprocess.DEVNULL,
+                                           RIFT_FRAME_RUNTIME_INSTANCE=instance, RIFT_FRAME_RUNTIME_KEY=key), stdin=subprocess.DEVNULL,
                                            stdout=log, stderr=subprocess.STDOUT, creationflags=FLAGS)
             self.process = process
             self.instance = instance
@@ -661,7 +661,7 @@ def h3_tela(pack, choice, models, root, attempt, spec, *, cancelled, progress, c
         raise InterruptedError("H3 generation cancelled before submission")
     import sys
     log = attempt / "tela.log"
-    arguments = [sys.executable, "-m", "h3_character_studio.studio.tela_worker", str(attempt / "tela-request.json")]
+    arguments = [sys.executable, "-m", "rift_frame.studio.tela_worker", str(attempt / "tela-request.json")]
     env = dict(os.environ, PYTHONUTF8="1", PYTHONPATH=str(Path(__file__).resolve().parents[2]))
     if request.get("host_ram_mb"):
         # tela sizes its host weight heap from this; the rest streams from the checkpoint file.
@@ -734,7 +734,7 @@ class _LineReader:
 
 def run_motion_graph(service, run_id, graph, *, cancelled, limit=30 * 60):
     """Run a pose-reading graph in the Studio-owned ComfyUI and return its output folder."""
-    out = Path(service["base"]) / "output/h3-motion" / run_id
+    out = Path(service["base"]) / "output/rift-frame-motion" / run_id
     response = generation.request(service["url"], "/prompt", dict(prompt=graph, client_id=uuid.uuid4().hex),
                                   headers={"X-H3-Studio-Key": service["key"]})
     if response.get("node_errors") or "prompt_id" not in response:
@@ -806,7 +806,7 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: Fal
         if not runtime.owns(service) or state["run_id"] != attempt.name:
             raise PendingSubmission("Stored task does not belong to this Studio runtime")
         # Completed sealed frames are recoverable even after the owned runtime exited.
-        raw = Path(service["base"]) / "output/h3-character" / state["run_id"] / "raw.json"
+        raw = Path(service["base"]) / "output/rift-frame" / state["run_id"] / "raw.json"
         if not (raw.is_file() or identify(service)):
             raise PendingSubmission("Cannot find the original ComfyUI instance. Previous submission not repeated.")
     else:
@@ -859,7 +859,7 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: Fal
         if cancelled():
             raise InterruptedError("H3 generation cancelled before submission")
         state = generation.submit(attempt, headers={"X-H3-Studio-Key": service["key"]}, send_gate=send_gate)
-    raw_dir = Path(service["base"]) / "output/h3-character" / state["run_id"]
+    raw_dir = Path(service["base"]) / "output/rift-frame" / state["run_id"]
     # Keep the original provider UUID and job graph across network or process loss.
     deadline = time.monotonic() + 90 * 60
     while not (raw_dir / "raw.json").is_file():

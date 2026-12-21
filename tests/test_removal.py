@@ -8,10 +8,10 @@ import unittest
 
 from PIL import Image
 
-from h3_character_studio.studio import canvas, motion, pixels, project, shares
-from h3_character_studio.studio.messages import Notice
-from h3_character_studio.studio.postprocess import project as post_project
-from h3_character_studio.studio.worker import Studio
+from rift_frame.studio import canvas, motion, pixels, project, shares
+from rift_frame.studio.messages import Notice
+from rift_frame.studio.postprocess import project as post_project
+from rift_frame.studio.worker import Studio
 
 
 class RemovalTests(unittest.TestCase):

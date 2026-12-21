@@ -7,8 +7,8 @@ from . import core
 from .recipe import identifier
 
 
-class H3CharacterReference:
-    CATEGORY = "H3 Character Studio"
+class RiftFrameReference:
+    CATEGORY = "Rift Frame"
     RETURN_TYPES = ("IMAGE",)
     FUNCTION = "prepare"
 
@@ -41,8 +41,8 @@ def prepare_reference(image, background, width, height, *, allow_upscale=True):
     return result.convert("RGB")
 
 
-class H3CharacterRawFrames:
-    CATEGORY = "H3 Character Studio"
+class RiftFrameRawFrames:
+    CATEGORY = "Rift Frame"
     RETURN_TYPES = ("STRING",)
     FUNCTION = "save"
     OUTPUT_NODE = True
@@ -56,7 +56,7 @@ class H3CharacterRawFrames:
 
     def save(self, images, run_id, fps, expected_frames, prompt=None):
         import folder_paths
-        target = Path(folder_paths.get_output_directory()) / "h3-character" / identifier(run_id)
+        target = Path(folder_paths.get_output_directory()) / "rift-frame" / identifier(run_id)
         # Never overwrite outputs or accept a frame count silently rounded by H3.
         target.mkdir(parents=True, exist_ok=False)
         core.write_json(target / "request.json", dict(prompt=prompt, fps=fps, expected_frames=expected_frames))
@@ -81,11 +81,11 @@ class H3CharacterRawFrames:
         return {"ui": {"text": [str(target)]}, "result": (str(target),)}
 
 
-NODE_CLASS_MAPPINGS = {"H3CharacterReference": H3CharacterReference, "H3CharacterRawFrames": H3CharacterRawFrames}
+NODE_CLASS_MAPPINGS = {"RiftFrameReference": RiftFrameReference, "RiftFrameRawFrames": RiftFrameRawFrames}
 try:
     from .motion_ref.nodes import NODE_CLASS_MAPPINGS as MOTION_NODES
 except ImportError as error:  # pragma: no cover - reported by the runtime's node check
-    print("H3 Character Studio: reference motion nodes unavailable:", error)
+    print("Rift Frame: reference motion nodes unavailable:", error)
 else:
     NODE_CLASS_MAPPINGS.update(MOTION_NODES)
 NODE_DISPLAY_NAME_MAPPINGS = {k: k for k in NODE_CLASS_MAPPINGS}

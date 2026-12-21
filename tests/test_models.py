@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from h3_character_studio import cli, setup
+from rift_frame import cli, setup
 
 
 class SharedModelsTests(unittest.TestCase):

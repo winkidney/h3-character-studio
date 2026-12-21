@@ -1,5 +1,5 @@
 // Palette post-processing: a project-wide, non-destructive colour pass over finished sprites. The rest of the
-// interface uses only what this file exports; the worker side is h3_character_studio.studio.postprocess.
+// interface uses only what this file exports; the worker side is rift_frame.studio.postprocess.
 import {useI18n} from '../i18n';
 import type {Project} from '../types';
 

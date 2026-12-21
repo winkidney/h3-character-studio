@@ -111,7 +111,7 @@ def submit(output, *, headers=None, send_gate=None):
 
     graph = json.loads((output / "workflow.api.json").read_text(encoding="utf-8"))
     try:
-        payload = dict(prompt=graph, client_id=state["client_id"], extra_data={"h3_character_run_id": state["run_id"]})
+        payload = dict(prompt=graph, client_id=state["client_id"], extra_data={"rift_frame_run_id": state["run_id"]})
         if send_gate:
             response = send_studio_prompt(state["url"], payload, headers, send_gate, record_attempt)
         else:
@@ -137,11 +137,11 @@ def submit(output, *, headers=None, send_gate=None):
 
 def find_submission(state, queue, history):
     for item in queue.get("queue_running", []) + queue.get("queue_pending", []):
-        if len(item) > 3 and item[3].get("h3_character_run_id") == state["run_id"]:
+        if len(item) > 3 and item[3].get("rift_frame_run_id") == state["run_id"]:
             return item[1]
     for key, item in history.items():
         prompt = item.get("prompt", [])
-        if len(prompt) > 3 and prompt[3].get("h3_character_run_id") == state["run_id"]:
+        if len(prompt) > 3 and prompt[3].get("rift_frame_run_id") == state["run_id"]:
             return key
     return None
 

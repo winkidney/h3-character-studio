@@ -6,10 +6,10 @@ import time
 import unittest
 from unittest import mock
 
-from h3_character_studio import core
-from h3_character_studio.studio import bundle, install, project, runtime, worker
-from h3_character_studio.studio.messages import Notice
-from h3_character_studio.studio.runtime_location import Layout
+from rift_frame import core
+from rift_frame.studio import bundle, install, project, runtime, worker
+from rift_frame.studio.messages import Notice
+from rift_frame.studio.runtime_location import Layout
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -45,7 +45,7 @@ class H3StartupTest(unittest.TestCase):
     def offline_bundle(self):
         folder = self.root / "offline"
         self.write_weights(folder / "models")
-        path = folder / "h3-offline-test.json"
+        path = folder / "rift-frame-offline-test.json"
         core.write_json(path, {"schema": bundle.SCHEMA, "schema_version": 1, "models": [
             {**row, "path": bundle.model_entry(row)} for row in self.model_manifest
         ]})

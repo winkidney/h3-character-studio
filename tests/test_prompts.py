@@ -6,8 +6,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from h3_character_studio import generation, prompts, recipe, workflow
-from h3_character_studio.studio import runtime
+from rift_frame import generation, prompts, recipe, workflow
+from rift_frame.studio import runtime
 
 
 ROOT = Path(__file__).resolve().parents[1]

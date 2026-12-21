@@ -8,9 +8,9 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from h3_character_studio import core, prompts, reference, workflow
-from h3_character_studio.studio import motion, pixels, presets, project
-from h3_character_studio.studio.worker import Studio
+from rift_frame import core, prompts, reference, workflow
+from rift_frame.studio import motion, pixels, presets, project
+from rift_frame.studio.worker import Studio
 
 ROOT = Path(__file__).resolve().parents[1]
 FIELDS = ("subject_definitions", "summary", "retention_analysis", "detailed_description",

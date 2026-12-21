@@ -5,7 +5,7 @@ import argparse,json,copy,shutil
 from pathlib import Path
 import numpy as np
 from PIL import Image
-from h3_character_studio import core,geometry,normals
+from rift_frame import core,geometry,normals
 
 def adjustment(ident,side):
     factor=1.0;bias=[0.,0.,0.]

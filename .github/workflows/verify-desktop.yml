@@ -68,8 +68,8 @@ jobs:
           $installDir = Join-Path $env:RUNNER_TEMP 'RiftFrameInstall'
           $process = Start-Process -FilePath $installers[0].FullName -ArgumentList @('/S', ('/D=' + $installDir)) -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw ('NSIS installation failed: ' + $process.ExitCode) }
-          $env:H3_TEST_EXECUTABLE = Join-Path $installDir 'Rift Frame.exe'
-          if (-not (Test-Path $env:H3_TEST_EXECUTABLE)) { throw 'Installed executable not found' }
+          $env:RIFT_FRAME_TEST_EXECUTABLE = Join-Path $installDir 'Rift Frame.exe'
+          if (-not (Test-Path $env:RIFT_FRAME_TEST_EXECUTABLE)) { throw 'Installed executable not found' }
           npm --prefix desktop test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Stage the tested installer with its checksum

@@ -8,10 +8,10 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from h3_character_studio import core
-from h3_character_studio.studio import pixels, project, worker
-from h3_character_studio.studio.aw import chroma
-from h3_character_studio.studio.runtime_location import Layout
+from rift_frame import core
+from rift_frame.studio import pixels, project, worker
+from rift_frame.studio.aw import chroma
+from rift_frame.studio.runtime_location import Layout
 
 
 class PixelQualityTests(unittest.TestCase):

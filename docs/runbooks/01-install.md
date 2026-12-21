@@ -7,7 +7,7 @@
 ```sh
 python3.12 -m venv .venv
 .venv/bin/python -m pip install .
-.venv/bin/h3-character --version
+.venv/bin/rift-frame --version
 ```
 
 ## 模型
@@ -15,7 +15,7 @@ python3.12 -m venv .venv
 阅读 THIRD_PARTY.md 的模型许可，准备约 52 GB 权重空间，并另留环境和生成帧的空间。
 
 ```sh
-.venv/bin/h3-character download-models
+.venv/bin/rift-frame download-models
 ```
 
 下载使用随包 `data/models.lock.json` 的固定 revision、文件大小与 SHA-256。先写 `.part`，验证后才改为正式文件。已存在但校验失败的文件不会被覆盖；网络中断时保留 `.part`，检查后将其移到备份位置再重跑。不会盲目反复下载大文件。
@@ -25,9 +25,9 @@ python3.12 -m venv .venv
 ## 固定源码与 GPU 环境
 
 ```sh
-.venv/bin/h3-character prepare-runtime --runtime .runtime --install-gpu
+.venv/bin/rift-frame prepare-runtime --runtime .runtime --install-gpu
 make wheel
-.runtime/venv/bin/python -m pip install --no-deps dist/h3_character_studio-0.1.0-py3-none-any.whl
+.runtime/venv/bin/python -m pip install --no-deps dist/rift_frame-0.1.0-py3-none-any.whl
 .runtime/venv/bin/python -c 'import torch; print(torch.__version__, torch.cuda.is_available())'
 ```
 
@@ -40,9 +40,9 @@ make wheel
 ## 启动 ComfyUI
 
 ```sh
-.runtime/venv/bin/h3-character serve --runtime .runtime --port 8197
+.runtime/venv/bin/rift-frame serve --runtime .runtime --port 8197
 # 另一个终端
-.venv/bin/h3-character doctor --runtime .runtime --url http://127.0.0.1:8197 --verify-models
+.venv/bin/rift-frame doctor --runtime .runtime --url http://127.0.0.1:8197 --verify-models
 ```
 
 浏览器进入 `http://127.0.0.1:8197`。服务仅绑定本机，只加载项目自带两个节点，使用独立 input、output、temp、user 和数据库。默认 lowvram、reserve-vram=1、关闭预览、关闭节点缓存；不接管占用同一端口的服务。启动失败时保留日志并选一个未占用端口。

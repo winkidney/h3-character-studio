@@ -7,10 +7,10 @@ import zipfile
 
 from PIL import Image, ImageDraw
 
-from h3_character_studio import core
-from h3_character_studio.studio import library, motion, pixels, project, shares
-from h3_character_studio.studio.messages import Notice
-from h3_character_studio.studio.worker import Studio
+from rift_frame import core
+from rift_frame.studio import library, motion, pixels, project, shares
+from rift_frame.studio.messages import Notice
+from rift_frame.studio.worker import Studio
 
 
 REPO = Path(__file__).resolve().parents[1]

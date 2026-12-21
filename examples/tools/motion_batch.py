@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from h3_character_studio.studio import runtime, worker  # noqa: E402
+from rift_frame.studio import runtime, worker  # noqa: E402
 
 ACTIVE = ("queued", "running", "reconcile", "cancelling")
 

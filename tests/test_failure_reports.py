@@ -7,10 +7,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from h3_character_studio import core
-from h3_character_studio.studio import matte_worker, pixels, project
-from h3_character_studio.studio.aw import chroma
-from h3_character_studio.studio.messages import Notice
+from rift_frame import core
+from rift_frame.studio import matte_worker, pixels, project
+from rift_frame.studio.aw import chroma
+from rift_frame.studio.messages import Notice
 
 
 def figure(path, *, fill=(40, 200, 60, 255), box=(60, 60, 190, 220), size=(256, 256), background=(0, 0, 0, 0)):

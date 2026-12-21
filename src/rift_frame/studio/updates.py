@@ -16,6 +16,7 @@ from pathlib import Path
 from . import install
 from .matting_tool import version_key
 
+# Published address that released builds already read; the site serves no other path for SG-01 yet.
 UPDATE_URL = "https://slassgear.com/downloads/h3-character-studio/latest.json"
 SCHEMA = "h3studio.release"
 MAX_RESPONSE = 16 * 1024
@@ -80,7 +81,7 @@ class UpdateCheck:
         if parsed.scheme != "https" or parsed.username or parsed.password:
             raise ValueError("Release information must come over HTTPS")
         # A generic client name: no user or project details leave the machine.
-        request = urllib.request.Request(self.url, headers={"User-Agent": "H3CharacterStudio"})
+        request = urllib.request.Request(self.url, headers={"User-Agent": "RiftFrame"})
         with self.opener(request, timeout=self.deadline) as response:
             data = response.read(MAX_RESPONSE + 1)
         if len(data) > MAX_RESPONSE:

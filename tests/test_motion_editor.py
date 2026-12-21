@@ -5,10 +5,10 @@ from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
-from h3_character_studio import core, workflow
-from h3_character_studio.studio import motion, runtime
-from h3_character_studio.studio.messages import Notice
-from h3_character_studio.studio.worker import Studio
+from rift_frame import core, workflow
+from rift_frame.studio import motion, runtime
+from rift_frame.studio.messages import Notice
+from rift_frame.studio.worker import Studio
 
 
 class MotionEditorTests(unittest.TestCase):

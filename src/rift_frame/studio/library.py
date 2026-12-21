@@ -138,7 +138,7 @@ class Library:
         if not self.enabled:
             raise OSError("The online project library is disabled")
         url = ORIGIN + path
-        request = urllib.request.Request(url, headers={"User-Agent": "H3CharacterStudio", "Accept-Encoding": "identity"})
+        request = urllib.request.Request(url, headers={"User-Agent": "RiftFrame", "Accept-Encoding": "identity"})
         return self.opener(request, timeout=12)
 
     def local(self, kind, row):

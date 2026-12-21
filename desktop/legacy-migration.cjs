@@ -1,119 +1,119 @@
-// Lossless migration from legacy "H3 Character Studio" userData to "Rift Frame".
-// Copies preferences and lightweight workshop configs (including the 50 GB models.json
-// pointer, engine choice, mirrors, and recent projects) and links heavy unpacked dirs
-// (runtimes, engines, tools) without modifying or deleting the legacy directory.
-const { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, symlinkSync } = require('node:fs');
+// One-time move of the user data that releases up to 0.8.0 kept under "H3 Character Studio".
+// It must run before anything asks Electron for the userData path: app.getPath('userData') creates the folder,
+// and an existing new folder means "already moved".
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
-const LEGACY_APP_NAME = 'H3 Character Studio';
-const CONFIG_SENTINELS = [
-  'studio-preferences.json',
-  path.join('workshop', 'models.json'),
-  path.join('workshop', 'engine.json'),
-  path.join('workshop', 'recent.json'),
-  path.join('workshop', 'download-sources.json'),
-  path.join('workshop', 'local-runtime.json'),
-];
-const WORKSHOP_CONFIG_FILES = [
-  'models.json',
-  'engine.json',
-  'download-sources.json',
-  'recent.json',
-  'local-runtime.json',
-  'dev-runtime.json',
-  'update-check.json',
-];
-const WORKSHOP_HEAVY_DIRS = ['runtimes', 'engines', 'tools'];
+const OLD_NAME = 'H3 Character Studio';
+const NEW_NAME = 'Rift Frame';
+const LOG = 'user-data-move.log';
+// Config files that name folders inside the user data; their paths follow the move.
+const PATH_FILES = [path.join('workshop', 'recent.json'), path.join('workshop', 'local-runtime.json')];
 
-function isExistingDir(target) {
+function isDirectory(target) {
   try {
-    return lstatSync(target).isDirectory();
+    return fs.statSync(target).isDirectory();
   } catch {
     return false;
   }
 }
 
-function isExistingFile(target) {
+function present(target) {
   try {
-    return lstatSync(target).isFile();
+    fs.lstatSync(target);
+    return true;
   } catch {
     return false;
   }
 }
 
-function hasAnyUserState(dir) {
-  if (!existsSync(dir)) return false;
-  if (CONFIG_SENTINELS.some(rel => existsSync(path.join(dir, rel)))) return true;
-  return WORKSHOP_HEAVY_DIRS.some(name => existsSync(path.join(dir, 'workshop', name)));
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
 }
 
-function resolveLegacyUserDataDir({appDataDir, userDataDir, argv = process.argv, env = process.env}) {
-  if (env.RIFTFRAME_LEGACY_USER_DATA) {
-    return path.resolve(env.RIFTFRAME_LEGACY_USER_DATA);
+// A running Chromium keeps a SingletonLock symlink "<host>-<pid>" in its user data (Linux and macOS).
+// Windows holds the folder open instead, so the rename itself fails there.
+function inUse(dir, {hostname = os.hostname(), isAlive = alive} = {}) {
+  let target;
+  try {
+    target = fs.readlinkSync(path.join(dir, 'SingletonLock'));
+  } catch {
+    return false;
   }
-  const hasExplicitUserData = argv.some(arg => arg === '--user-data-dir' || arg.startsWith('--user-data-dir='));
-  if (hasExplicitUserData) return null;
-  if (!appDataDir) return null;
-  const candidate = path.resolve(appDataDir, LEGACY_APP_NAME);
-  if (userDataDir && path.resolve(userDataDir) === candidate) return null;
-  return candidate;
+  const at = target.lastIndexOf('-');
+  const pid = Number(target.slice(at + 1));
+  return at > 0 && target.slice(0, at) === hostname && Number.isInteger(pid) && pid > 0 && isAlive(pid);
 }
 
-function inheritLegacyUserData(targetDir, legacyDir, {platform = process.platform} = {}) {
-  if (!targetDir || !legacyDir) return {migrated: false, reason: 'disabled', copied: [], linked: []};
-  const dest = path.resolve(targetDir);
-  const src = path.resolve(legacyDir);
-  if (dest === src || !existsSync(src)) return {migrated: false, reason: 'no-legacy', copied: [], linked: []};
-  if (hasAnyUserState(dest)) return {migrated: false, reason: 'already-configured', copied: [], linked: []};
-  if (!hasAnyUserState(src)) return {migrated: false, reason: 'legacy-empty', copied: [], linked: []};
-
-  const copied = [];
-  const linked = [];
-  mkdirSync(dest, {recursive: true});
-
-  const srcPrefs = path.join(src, 'studio-preferences.json');
-  const dstPrefs = path.join(dest, 'studio-preferences.json');
-  if (isExistingFile(srcPrefs) && !existsSync(dstPrefs)) {
-    copyFileSync(srcPrefs, dstPrefs);
-    copied.push('studio-preferences.json');
+// Each distinct event is written once, so a launch with both folders present does not grow the log every time.
+function note(dir, line) {
+  const file = path.join(dir, LOG);
+  try {
+    if (present(file) && fs.readFileSync(file, 'utf8').includes(line)) return;
+    fs.appendFileSync(file, `${new Date().toISOString()} ${line}\n`);
+  } catch {
+    // The note is for diagnosis only.
   }
-
-  const srcWorkshop = path.join(src, 'workshop');
-  if (existsSync(srcWorkshop)) {
-    const dstWorkshop = path.join(dest, 'workshop');
-    mkdirSync(dstWorkshop, {recursive: true});
-
-    for (const file of WORKSHOP_CONFIG_FILES) {
-      const from = path.join(srcWorkshop, file);
-      const to = path.join(dstWorkshop, file);
-      if (isExistingFile(from) && !existsSync(to)) {
-        copyFileSync(from, to);
-        copied.push(path.join('workshop', file));
-      }
-    }
-
-    const srcPost = path.join(srcWorkshop, 'postprocess');
-    const dstPost = path.join(dstWorkshop, 'postprocess');
-    if (isExistingDir(srcPost) && !existsSync(dstPost)) {
-      cpSync(srcPost, dstPost, {recursive: true, errorOnExist: false});
-      copied.push(path.join('workshop', 'postprocess'));
-    }
-
-    for (const dir of WORKSHOP_HEAVY_DIRS) {
-      const from = path.join(srcWorkshop, dir);
-      const to = path.join(dstWorkshop, dir);
-      if (isExistingDir(from) && !existsSync(to)) {
-        try {
-          symlinkSync(from, to, platform === 'win32' ? 'junction' : 'dir');
-          linked.push(path.join('workshop', dir));
-        } catch {
-          // Non-fatal: config and model paths are already inherited.
-        }
-      }
-    }
-  }
-
-  return {migrated: copied.length > 0 || linked.length > 0, reason: 'migrated', copied, linked};
 }
 
-module.exports = {LEGACY_APP_NAME, inheritLegacyUserData, resolveLegacyUserDataDir};
+function retarget(to, from) {
+  const swap = value => typeof value === 'string' && value.startsWith(from + path.sep) ? to + value.slice(from.length) : value;
+  for (const rel of PATH_FILES) {
+    const file = path.join(to, rel);
+    try {
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const next = Array.isArray(data) ? data.map(swap) : data && typeof data === 'object' ? {...data, path: swap(data.path)} : data;
+      if (JSON.stringify(next) === JSON.stringify(data)) continue;
+      const temporary = `${file}.${process.pid}.tmp`;
+      fs.writeFileSync(temporary, JSON.stringify(next));
+      fs.renameSync(temporary, file);
+    } catch {
+      // Missing or unreadable: the app treats a stale path as not found.
+    }
+  }
+}
+
+// Windows antivirus or indexing can hold a handle for a moment; a running old app holds it for good.
+function renameWithRetry(from, to, rename, attempts) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return rename(from, to);
+    } catch (error) {
+      if (attempt >= attempts || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+    }
+  }
+}
+
+// Returns {status}: 'none' (nothing to move, or --user-data-dir given), 'moved', 'both' (both exist: the new one is
+// used, the old one is left alone), 'busy' (the old app is running) or 'failed' (with `error`). Nothing is copied or
+// deleted, so a failed rename leaves the old folder exactly as it was.
+function moveUserData({appData, argv = process.argv, rename = fs.renameSync, attempts = 5, lock} = {}) {
+  if (!appData || argv.some(arg => arg === '--user-data-dir' || arg.startsWith('--user-data-dir='))) return {status: 'none'};
+  const from = path.join(appData, OLD_NAME);
+  const to = path.join(appData, NEW_NAME);
+  if (!isDirectory(from)) return {status: 'none', from, to};
+  if (present(to)) {
+    note(to, `Both "${from}" and "${to}" exist: using "${to}", "${from}" was left untouched.`);
+    return {status: 'both', from, to};
+  }
+  if (inUse(from, lock)) return {status: 'busy', from, to};
+  try {
+    renameWithRetry(from, to, rename, attempts);
+  } catch (error) {
+    // A second launch may have moved it a moment earlier.
+    if (!present(from) && isDirectory(to)) return {status: 'moved', from, to};
+    return {status: 'failed', from, to, error};
+  }
+  retarget(to, from);
+  note(to, `Moved "${from}" to "${to}".`);
+  return {status: 'moved', from, to};
+}
+
+module.exports = {NEW_NAME, OLD_NAME, moveUserData};

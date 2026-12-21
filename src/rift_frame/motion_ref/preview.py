@@ -3,7 +3,7 @@
 Runs in the GPU runtime (PyAV is not part of the desktop CPU lock). Phone and Bilibili clips are often
 HEVC, which Chromium cannot always decode; VP9 always plays. Prints JSON progress lines.
 
-    python -m h3_character_studio.motion_ref.preview CLIP OUTPUT_FOLDER
+    python -m rift_frame.motion_ref.preview CLIP OUTPUT_FOLDER
 """
 from fractions import Fraction
 import json

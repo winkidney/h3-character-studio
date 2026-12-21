@@ -13,21 +13,21 @@ def extraction(video, run_id, *, start, end, speed, subject_box, area="track", l
     if area not in ("track", "fixed"):
         raise ValueError("Choose person tracking or a fixed area")
     graph = {
-        "1": {"class_type": "H3MotionTimeline", "inputs": {"video": video, "start": start, "end": end, "speed": speed,
+        "1": {"class_type": "RiftFrameMotionTimeline", "inputs": {"video": video, "start": start, "end": end, "speed": speed,
                                                          "letterbox": letterbox}},
         "5": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": POSE_MODEL}},
         "6": {"class_type": "SDPoseKeypointExtractor", "inputs": {"model": ["5", 0], "vae": ["5", 2], "image": ["1", 0],
                                                                  "batch_size": 1, "bboxes": ["4", 0]}},
-        "7": {"class_type": "H3MotionSaveCoordinates", "inputs": {"keypoints": ["6", 0], "images": ["1", 0], "run_id": run_id,
+        "7": {"class_type": "RiftFrameMotionSaveCoordinates", "inputs": {"keypoints": ["6", 0], "images": ["1", 0], "run_id": run_id,
                                                                   "timeline": ["1", 1], "track": ["4", 1]}},
     }
     if area == "track":
         graph["2"] = {"class_type": "UNETLoader", "inputs": {"unet_name": DETECTOR, "weight_dtype": "default"}}
         graph["3"] = {"class_type": "RTDETR_detect", "inputs": {"model": ["2", 0], "image": ["1", 0], "threshold": .5,
                                                                "class_name": "person", "max_detections": 100}}
-        graph["4"] = {"class_type": "H3MotionTrackSubject", "inputs": {"bboxes": ["3", 0], "subject_box": json.dumps(subject_box)}}
+        graph["4"] = {"class_type": "RiftFrameMotionTrackSubject", "inputs": {"bboxes": ["3", 0], "subject_box": json.dumps(subject_box)}}
     else:
-        graph["4"] = {"class_type": "H3MotionFixedArea", "inputs": {"images": ["1", 0], "subject_box": json.dumps(subject_box)}}
+        graph["4"] = {"class_type": "RiftFrameMotionFixedArea", "inputs": {"images": ["1", 0], "subject_box": json.dumps(subject_box)}}
     return graph
 
 
@@ -35,11 +35,11 @@ def still(image, run_id, subject_box):
     """Read the character's own skeleton from its prepared view (same canvas as generation)."""
     return {
         "1": {"class_type": "LoadImage", "inputs": {"image": image}},
-        "4": {"class_type": "H3MotionFixedArea", "inputs": {"images": ["1", 0], "subject_box": json.dumps(subject_box)}},
+        "4": {"class_type": "RiftFrameMotionFixedArea", "inputs": {"images": ["1", 0], "subject_box": json.dumps(subject_box)}},
         "5": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": POSE_MODEL}},
         "6": {"class_type": "SDPoseKeypointExtractor", "inputs": {"model": ["5", 0], "vae": ["5", 2], "image": ["1", 0],
                                                                  "batch_size": 1, "bboxes": ["4", 0]}},
-        "7": {"class_type": "H3MotionSaveCoordinates", "inputs": {"keypoints": ["6", 0], "images": ["1", 0], "run_id": run_id}},
+        "7": {"class_type": "RiftFrameMotionSaveCoordinates", "inputs": {"keypoints": ["6", 0], "images": ["1", 0], "run_id": run_id}},
     }
 
 
@@ -47,7 +47,7 @@ def attach_control(graph, control, control_sha256, settings, strength=1.0):
     """Patch the FL2VA model with the pose ControlNet; the sampler's guider uses the patched model."""
     if type(strength) not in (int, float) or not 0 < strength <= 2:
         raise ValueError("Control strength must be above 0 and at most 2")
-    graph[CONTROL_LOADER] = {"class_type": "H3MotionControl", "inputs": {
+    graph[CONTROL_LOADER] = {"class_type": "RiftFrameMotionControl", "inputs": {
         "control": control, "control_sha256": control_sha256, "width": settings["width"],
         "height": settings["height"], "frames": settings["frames"]}}
     graph[PATCH_LOADER] = {"class_type": "ModelPatchLoader", "inputs": {"name": CONTROL_PATCH}}
@@ -75,7 +75,7 @@ def attach_reference_video(graph, video, *, start, end, speed, unet, lora=None):
         model = [VIDEO_LORA, 0]
     graph["7"]["inputs"]["model"] = model
     graph["8"]["inputs"]["model"] = model
-    graph[VIDEO_LOADER] = {"class_type": "H3MotionTimeline", "inputs": {
+    graph[VIDEO_LOADER] = {"class_type": "RiftFrameMotionTimeline", "inputs": {
         "video": video, "start": start, "end": end, "speed": speed, "letterbox": False}}
     # The video VAE puts the clip's latents into the DiT reference blocks, not only Qwen's view of it.
     graph["6"]["inputs"]["vae"] = ["5", 0]

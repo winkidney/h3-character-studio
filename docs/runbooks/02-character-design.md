@@ -39,7 +39,7 @@ Actual transparent background, no floor or cast shadow, no text, no duplicate ch
 no extra limbs, no generic costume simplification, no blurred or airbrushed outline.
 ```
 
-准备 `masters/down.png`、`up.png`、`left.png`、`right.png` 后，复制 `character.template.yaml` 为 `character.yaml`，填入各方向动画提示词。用户确认四方向身份与朝向后运行 `h3-character validate character.yaml`。缺母版时命令失败，不偷偷用占位图或镜像补齐。
+准备 `masters/down.png`、`up.png`、`left.png`、`right.png` 后，复制 `character.template.yaml` 为 `character.yaml`，填入各方向动画提示词。用户确认四方向身份与朝向后运行 `rift-frame validate character.yaml`。缺母版时命令失败，不偷偷用占位图或镜像补齐。
 
 ## 本次四方向与输入布局
 
@@ -48,7 +48,7 @@ no extra limbs, no generic costume simplification, no blurred or airbrushed outl
 母版统一布局只做一次，不对动画每帧居中。按原图实体 Alpha 至少 128 的范围测量人物高度，最近邻缩放到 768 画布中的 648 像素高，脚底线设为 720，对应最终 256 帧的 240。躯干水平参考点由本次图形测量明确提供，原始 1254 图的 down/up/left/right 分别使用 X=635/635/600/665。
 
 ```sh
-h3-character normalize-master examples/jade-traveler/masters/right.png \
+rift-frame normalize-master examples/jade-traveler/masters/right.png \
   --root-x 665 --output examples/jade-traveler/prepared/right.png
 ```
 

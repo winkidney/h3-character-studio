@@ -14,8 +14,8 @@ from types import SimpleNamespace
 from unittest import mock
 import urllib.request
 
-from h3_character_studio import core, generation
-from h3_character_studio.studio import comfy_bridge, install, runtime, worker
+from rift_frame import core, generation
+from rift_frame.studio import comfy_bridge, install, runtime, worker
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -38,7 +38,7 @@ elif sys.argv[1] == "middle":
     child = subprocess.Popen([sys.executable, __file__, "server", sys.argv[2]], stdin=subprocess.DEVNULL)
     child.wait()
 else:
-    from h3_character_studio.studio.process_tree import OwnedTree
+    from rift_frame.studio.process_tree import OwnedTree
     tree = OwnedTree()
     child = subprocess.Popen([sys.executable, __file__, "middle", sys.argv[2]], stdin=subprocess.DEVNULL)
     try:

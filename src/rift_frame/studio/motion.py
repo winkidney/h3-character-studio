@@ -401,7 +401,7 @@ def from_take(p, spec, *, attempt=None):
     elif background and mode == "studio":
         prompt, mode = runtime.generation_prompt(spec, background), "verbatim"
     view = editor_image(p, spec.get("generation_reference", spec["master"]), direction + " · H3 source")
-    identity = editor_image(p, spec.get("identity_reference"), "H3 character design")
+    identity = editor_image(p, spec.get("identity_reference"), "Character design for H3")
     edit = draft(dict(**spec["settings"], action=action, direction=direction, prompt_mode=mode,
                       seed=spec["seed"], background=background, view_id=view, identity_id=identity,
                       auto_pixels=spec.get("auto_pixels", True)))

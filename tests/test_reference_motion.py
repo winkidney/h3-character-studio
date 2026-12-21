@@ -10,11 +10,11 @@ import urllib.error
 
 import numpy as np
 
-from h3_character_studio import core, prompts, workflow
-from h3_character_studio.studio import install, motion, project, reference_motion, runtime
-from h3_character_studio.studio.messages import Notice
-from h3_character_studio.motion_ref import fit, graphs, poses, timeline
-from h3_character_studio.motion_ref.poses import BODY, COUNTS, L_ANKLE, L_HIP, NECK, R_ELBOW, R_SHOULDER, R_WRIST
+from rift_frame import core, prompts, workflow
+from rift_frame.studio import install, motion, project, reference_motion, runtime
+from rift_frame.studio.messages import Notice
+from rift_frame.motion_ref import fit, graphs, poses, timeline
+from rift_frame.motion_ref.poses import BODY, COUNTS, L_ANKLE, L_HIP, NECK, R_ELBOW, R_SHOULDER, R_WRIST
 
 SETTINGS = dict(width=768, height=768, frames=56, steps=40, fps=24, mid_guide_frame=-1)
 
@@ -214,8 +214,8 @@ class MotionGraphTest(unittest.TestCase):
             return {"prompt_id": "p"} if endpoint == "/prompt" else {}
 
         with TemporaryDirectory() as base, patch.object(runtime.generation, "request", answer):
-            (Path(base) / "output/h3-motion/run").mkdir(parents=True)
-            (Path(base) / "output/h3-motion/run/done.json").write_text("{}")
+            (Path(base) / "output/rift-frame-motion/run").mkdir(parents=True)
+            (Path(base) / "output/rift-frame-motion/run/done.json").write_text("{}")
             runtime.run_motion_graph({"base": base, "url": "http://127.0.0.1:1", "key": "k"}, "run", {},
                                      cancelled=lambda: False)
         self.assertEqual(calls, ["/prompt", "/free"])
@@ -225,7 +225,7 @@ class MotionProjectCase(unittest.TestCase):
     """Reference motions on a real preset project; nothing here needs a GPU."""
 
     def setUp(self):
-        from h3_character_studio.studio.worker import Studio
+        from rift_frame.studio.worker import Studio
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -366,7 +366,7 @@ class ProjectMotionTest(MotionProjectCase):
 class ShareMotionTest(MotionProjectCase):
     def share(self, include_video):
         import zipfile
-        from h3_character_studio.studio import shares
+        from rift_frame.studio import shares
         record = self.extracted()
         for name in ("overlay", "skeleton"):
             path = self.p.root / f"assets/{record['id']}/{name}.webp"

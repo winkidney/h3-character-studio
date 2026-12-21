@@ -1,6 +1,6 @@
 // Palette post-processing in the main process, kept apart from main.cjs like the matting tool:
 // the worker operations the renderer may call, the frames it serves over studio-asset:// and the profile files
-// the user picks. The worker side is h3_character_studio.studio.postprocess.
+// the user picks. The worker side is rift_frame.studio.postprocess.
 
 const ops = [
   'post.state', 'post.preview', 'post.colors', 'post.pick', 'post.save', 'post.profiles', 'post.profile.save',

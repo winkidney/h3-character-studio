@@ -1,15 +1,17 @@
 const { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const { createReadStream, createWriteStream, existsSync, mkdirSync, statSync } = require('node:fs');
+const os = require('node:os');
 const { Readable } = require('node:stream');
 const path = require('node:path');
 const readline = require('node:readline');
 const { pathToFileURL } = require('node:url');
-const { preferences } = require('./preferences.cjs');
-const { inheritLegacyUserData, resolveLegacyUserDataDir } = require('./legacy-migration.cjs');
+const { preferences, textFor } = require('./preferences.cjs');
+const { moveUserData } = require('./legacy-migration.cjs');
 const { mattingTool } = require('./matting-window.cjs');
 const postprocess = require('./postprocess-host.cjs');
 
+// The downloads anchor slassgear.com publishes for SG-01; links to it are already out in the wild.
 const offlineDownloads = 'https://slassgear.com/downloads/#h3-character-studio';
 const slassgearOrigin = 'https://slassgear.com';
 const nativeThemeSource = theme => theme === 'slassgear' ? 'dark' : theme;
@@ -71,23 +73,23 @@ function launchWorker() {
   const bundle = path.join(process.resourcesPath, 'studio');
   const windows = process.platform === 'win32';
   const executable = app.isPackaged ? path.join(bundle, 'python', windows ? 'python.exe' : 'bin/python3') :
-    process.env.H3_STUDIO_PYTHON || path.join(repo, '.venv', windows ? 'Scripts/python.exe' : 'bin/python');
+    process.env.RIFT_FRAME_PYTHON || path.join(repo, '.venv', windows ? 'Scripts/python.exe' : 'bin/python');
   const home = path.join(app.getPath('userData'), 'workshop');
   mkdirSync(home, {recursive: true});
-  const args = ['-s', '-B', '-u', '-m', 'h3_character_studio.studio.worker', '--owned-process-tree', '--home', home,
+  const args = ['-s', '-B', '-u', '-m', 'rift_frame.studio.worker', '--owned-process-tree', '--home', home,
     '--sample', app.isPackaged ? path.join(bundle, 'sample') : path.join(repo, 'examples', 'desktop'),
     '--presets', app.isPackaged ? path.join(bundle, 'presets') : path.join(repo, 'examples', 'presets')];
   // Tests (also of the installed binary) supply their own workshop copy and keep the update check local.
   // Either way the workshop is only used after its SHA-256 matches its manifest.
-  const tool = process.env.H3_STUDIO_MATTING_TOOL || (app.isPackaged ? path.join(bundle, 'matting') : '');
+  const tool = process.env.RIFT_FRAME_MATTING_TOOL || (app.isPackaged ? path.join(bundle, 'matting') : '');
   if (tool && existsSync(path.join(tool, 'studio-manifest.json'))) args.push('--matting-tool', tool);
-  if (process.env.H3_STUDIO_MATTING_URL) args.push('--matting-url', process.env.H3_STUDIO_MATTING_URL);
-  if (process.env.H3_STUDIO_UPDATE_URL) args.push('--update-url', process.env.H3_STUDIO_UPDATE_URL);
-  if (process.env.H3_STUDIO_NO_ONLINE_LIBRARY === '1') args.push('--no-online-library');
+  if (process.env.RIFT_FRAME_MATTING_URL) args.push('--matting-url', process.env.RIFT_FRAME_MATTING_URL);
+  if (process.env.RIFT_FRAME_UPDATE_URL) args.push('--update-url', process.env.RIFT_FRAME_UPDATE_URL);
+  if (process.env.RIFT_FRAME_NO_ONLINE_LIBRARY === '1') args.push('--no-online-library');
   if (app.isPackaged) args.push('--runtime-pin', path.join(bundle, 'runtime-pin.txt'));
   else {
     args.push('--dev-root', repo);
-    if (process.env.H3_STUDIO_DEV_RUNTIME) args.push('--dev-runtime', process.env.H3_STUDIO_DEV_RUNTIME);
+    if (process.env.RIFT_FRAME_DEV_RUNTIME) args.push('--dev-runtime', process.env.RIFT_FRAME_DEV_RUNTIME);
   }
   const env = {...process.env, PYTHONPATH: app.isPackaged ? path.join(bundle, 'source') : path.join(repo, 'src'),
     PYTHONUTF8: '1', PYTHONNOUSERSITE: '1', PYTHONIOENCODING: 'utf-8'};
@@ -265,10 +267,7 @@ function checkSender(event) {
 }
 
 function startApp() {
-  const userDataDir = app.getPath('userData');
-  const legacyDir = resolveLegacyUserDataDir({appDataDir: app.getPath('appData'), userDataDir});
-  inheritLegacyUserData(userDataDir, legacyDir);
-  prefs = preferences(path.join(userDataDir, 'studio-preferences.json'),
+  prefs = preferences(path.join(app.getPath('userData'), 'studio-preferences.json'),
     app.getPreferredSystemLanguages()[0] ?? app.getLocale());
   nativeTheme.themeSource = nativeThemeSource(prefs.get().theme);
   launchWorker();
@@ -417,7 +416,18 @@ function startApp() {
   win.loadFile(path.join(__dirname, 'dist', 'index.html'));
 }
 
-if (!app.requestSingleInstanceLock()) app.quit();
+// Before requestSingleInstanceLock: asking for the userData path creates the new folder.
+const userDataMove = moveUserData({appData: app.getPath('appData')});
+if (userDataMove.status === 'busy' || userDataMove.status === 'failed') {
+  // Leave both folders as they are so the next start tries again; Chromium gets a scratch folder meanwhile.
+  app.setPath('userData', path.join(os.tmpdir(), `rift-frame-move-pending-${os.userInfo().username}`));
+  app.whenReady().then(() => {
+    const text = textFor(app.getPreferredSystemLanguages()[0] ?? app.getLocale());
+    const reason = userDataMove.status === 'busy' ? '' : `\n\n${userDataMove.error?.code ?? ''} ${userDataMove.error?.message ?? ''}`;
+    return dialog.showMessageBox({type: 'error', title: 'Rift Frame', message: text(`userDataMove.${userDataMove.status}`),
+      detail: text('userDataMove.detail').replace('{from}', userDataMove.from).replace('{to}', userDataMove.to) + reason});
+  }).catch(error => console.error(error)).finally(() => app.exit(1));
+} else if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.whenReady().then(startApp).catch(error => {console.error(error); app.quit();});
   app.on('window-all-closed', () => app.quit());

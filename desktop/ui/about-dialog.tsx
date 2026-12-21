@@ -59,7 +59,6 @@ export function AboutDialog({
               <strong>Rift Frame</strong>
               <span className="about-version mono">v{ver}</span>
             </div>
-            <p className="about-formerly">{t('about.formerly')}</p>
             <p className="about-engine mono">{t('about.engine')}</p>
             <p className="about-archive">{t('about.archive')}</p>
             <div className="about-tags mono">

@@ -21,9 +21,9 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from h3_character_studio import core  # noqa: E402
-from h3_character_studio.studio import pixels, samples  # noqa: E402
-from h3_character_studio.studio.worker import Studio  # noqa: E402
+from rift_frame import core  # noqa: E402
+from rift_frame.studio import pixels, samples  # noqa: E402
+from rift_frame.studio.worker import Studio  # noqa: E402
 
 
 def require(condition, label):

@@ -921,7 +921,6 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .about-title-row {display:flex; align-items:baseline; gap:8px; flex-wrap:wrap}
 .about-title-row strong {font-size:1.15rem; font-weight:720; letter-spacing:-.02em}
 .about-version {font-size:.75rem; padding:1px 6px; border-radius:4px; background:var(--quiet); border:1px solid var(--border); color:var(--muted-ink)}
-.about-formerly {margin:0; font-size:.76rem; color:var(--muted-ink)}
 .about-engine {margin:0; font-size:.74rem; color:var(--accent-ink)}
 .about-archive {margin:4px 0; font-size:.85rem; line-height:1.5; color:var(--foreground)}
 .about-tags {display:flex; flex-wrap:wrap; gap:6px; margin-top:2px}

@@ -108,10 +108,10 @@ def prepare(runtime, models_root, overrides=None, *, install_gpu=False, source_c
             pip.extend(["--extra-index-url", "https://download.pytorch.org/whl/cu130"])
         subprocess.run(pip + ["-r", str(DATA / "h3-linux-python312-cu130.lock")], check=True)
         # Caller provides the same built wheel in a separate explicit command.
-    for name in ("data/custom_nodes/H3CharacterStudio", "input", "output", "temp", "user"):
+    for name in ("data/custom_nodes/RiftFrame", "input", "output", "temp", "user"):
         (runtime / name).mkdir(parents=True, exist_ok=True)
-    (runtime / "data/custom_nodes/H3CharacterStudio/__init__.py").write_text(
-        "from h3_character_studio.comfy_nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS\n")
+    (runtime / "data/custom_nodes/RiftFrame/__init__.py").write_text(
+        "from rift_frame.comfy_nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS\n")
     paths = {}
     for row in models():
         if row["subdir"] != "toonout":
@@ -138,6 +138,6 @@ def launch(runtime, port=8197, python=None):
         "--output-directory", str(runtime / "output"), "--temp-directory", str(runtime / "temp"),
         "--user-directory", str(runtime / "user"), "--database-url", "sqlite:///" + str(runtime / "user/comfyui.db"),
         "--extra-model-paths-config", str(runtime / "models.yaml"), "--disable-auto-launch",
-        "--disable-all-custom-nodes", "--whitelist-custom-nodes", "H3CharacterStudio", "--preview-method", "none",
+        "--disable-all-custom-nodes", "--whitelist-custom-nodes", "RiftFrame", "--preview-method", "none",
         "--lowvram", "--reserve-vram", "1", "--fast-disk", "--disable-pinned-memory", "--cache-none"]
     return subprocess.call(command)

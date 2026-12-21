@@ -13,18 +13,12 @@ from . import install
 from .messages import Notice
 
 SCHEMA = "rift-frame-offline-bundle"
-LEGACY_SCHEMA = "h3-offline-bundle"
-SCHEMAS = (SCHEMA, LEGACY_SCHEMA)
 MAX_BYTES = 256 * 1024
 COPY_RESERVE = 64 * 1024**2
 
 
 def bundle_name():
     return f"rift-frame-offline-{install.RELEASE}-{install.platform_id()}"
-
-
-def legacy_bundle_name():
-    return f"h3-offline-{install.RELEASE}-{install.platform_id()}"
 
 
 def model_entry(row):
@@ -36,15 +30,15 @@ class Bundle:
     def __init__(self, path):
         path = Path(path).expanduser()
         if not path.is_file() or path.stat().st_size > MAX_BYTES:
-            raise Notice("bundle.invalid", "Choose the rift-frame-offline-….json or h3-offline-….json file from an offline bundle")
+            raise Notice("bundle.invalid", "Choose the rift-frame-offline-….json file from an offline bundle")
         self.path = path.resolve(strict=True)
         self.folder = self.path.parent
         try:
             info = install.read_json(self.path)
         except (OSError, ValueError) as error:
             raise Notice("bundle.invalid", f"Offline bundle file is not valid JSON: {error}") from error
-        if not isinstance(info, dict) or info.get("schema") not in SCHEMAS or info.get("schema_version") != 1:
-            raise Notice("bundle.invalid", "This file is not a Rift Frame / H3 Studio offline bundle")
+        if not isinstance(info, dict) or info.get("schema") != SCHEMA or info.get("schema_version") != 1:
+            raise Notice("bundle.invalid", "This file is not a Rift Frame offline bundle")
         self.info = info
         self.runtime = self.parse_runtime(info.get("runtime"))
         self.models = self.parse_models(info.get("models") or [])
@@ -56,7 +50,7 @@ class Bundle:
         if value is None:
             return None
         name = value.get("manifest") if isinstance(value, dict) else None
-        if not isinstance(name, str) or not re.fullmatch(r"(?:h3|rift-frame)-runtime-[A-Za-z0-9._-]+\.json", name):
+        if not isinstance(name, str) or not re.fullmatch(r"h3-runtime-[A-Za-z0-9._-]+\.json", name):
             raise Notice("bundle.invalid", "The bundle's runtime entry is invalid")
         return self.folder / name
 

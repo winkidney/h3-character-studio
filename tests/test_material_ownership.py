@@ -1,7 +1,7 @@
 import unittest,tempfile
 from pathlib import Path
 import numpy as np
-from h3_character_studio import materials,core,normals
+from rift_frame import materials,core,normals
 class MaterialOwnershipTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.root=Path(self.temp.name)

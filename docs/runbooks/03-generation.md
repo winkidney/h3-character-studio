@@ -15,9 +15,9 @@
 第二轮虽保持背向，用户指出双脚没有自然前后交替，拒绝该步态。第三轮 `up-003` 使用种子443、`up-v3.txt`，移除13与41帧重复姿态引导，仅保留27帧。提示词描述单腿支撑、另一腿抬跟和屈膝经过、前后脚交换，再检查实际帧中的动作。第三轮候选27帧包含一个完整周期；第二轮约14帧一轮与其他方向节奏不一致。方向正确与步态正确分别审查。
 
 ```sh
-h3-character prepare examples/jade-traveler/character.yaml --direction right --output runs/right-001
-h3-character run runs/right-001 --observe-seconds 30
-h3-character resume runs/right-001 --observe-seconds 30
+rift-frame prepare examples/jade-traveler/character.yaml --direction right --output runs/right-001
+rift-frame run runs/right-001 --observe-seconds 30
+rift-frame resume runs/right-001 --observe-seconds 30
 ```
 
 prepare 不提交生成，先保存冻结母版、配方、提示词、API 图与真实节点规格，上传唯一文件名。可打开生成的 `workflow.json` 检查节点。正式 CLI run 与手动点击 ComfyUI Queue 二选一，同一目录不要混用；手动运行会绕过 CLI 的提交回执，必须保存其 prompt ID 和 history。
@@ -26,13 +26,13 @@ prepare 不提交生成，先保存冻结母版、配方、提示词、API 图�
 
 ## 抠图与统一色板
 
-GPU 作业完成后，原始帧在 `.runtime/output/h3-character/RUN_ID`。输出节点核对 56 帧并释放生成模型。以下抽取命令必须使用 GPU 环境中的同一项目 wheel。
+GPU 作业完成后，原始帧在 `.runtime/output/rift-frame/RUN_ID`。输出节点核对 56 帧并释放生成模型。以下抽取命令必须使用 GPU 环境中的同一项目 wheel。
 
 ```sh
-h3-character palette examples/jade-traveler/masters/right.png --output runs/palette.json --colors 96
-.runtime/venv/bin/h3-character extract .runtime/output/h3-character/RUN_ID \
+rift-frame palette examples/jade-traveler/masters/right.png --output runs/palette.json --colors 96
+.runtime/venv/bin/rift-frame extract .runtime/output/rift-frame/RUN_ID \
   --runtime .runtime --palette runs/palette.json --output runs/right-001-extracted
-h3-character review runs/right-001-extracted/pixel-256 --output runs/right-001-review
+rift-frame review runs/right-001-extracted/pixel-256 --output runs/right-001-review
 ```
 
 四方向统一使用 `runs/palette.json`，不逐帧取新色板。ToonOut 使用固定模型、1024 输入、float32、batch=1、软蒙版保留 16 位；pymatting 恢复前景 RGB，0.5 阈值生成硬 Alpha，默认不腐蚀和不补插帧。从原始 768 帧按同一完整画幅最近邻采样到 256，再映射共享色板。默认脚底锚点 `[128,240]`，实际视觉复核后固定；禁止逐帧自动居中破坏步态。
@@ -47,7 +47,7 @@ h3-character review runs/right-001-extracted/pixel-256 --output runs/right-001-r
 
 ```sh
 # 例子：[28,55)，包括原帧28至54。索引以本次审查为准。
-h3-character select runs/right-001-extracted/pixel-256 --start 28 --stop 55 --output runs/right-001-selected
+rift-frame select runs/right-001-extracted/pixel-256 --start 28 --stop 55 --output runs/right-001-selected
 ```
 
 颜色输出含全部帧、图集、每帧毫秒时长、原始帧索引、透明边界及摘要。技术通过之后仍需确认视觉；待机从平衡、不悬空、衣饰稳定的帧中单独选择。

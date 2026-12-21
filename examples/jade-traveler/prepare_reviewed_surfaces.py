@@ -7,7 +7,7 @@ import argparse,copy,json
 from pathlib import Path
 import cv2,numpy as np
 from PIL import Image
-from h3_character_studio import core,geometry,normals,materials
+from rift_frame import core,geometry,normals,materials
 
 def skin_pixels(color):
     r,g,b=np.moveaxis(color[...,:3].astype(int),2,0)

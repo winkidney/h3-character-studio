@@ -171,7 +171,7 @@ function SetupEntry({state,phase,inspecting,onChoose,onOnline,onRetry,openAdvanc
       <ol className="setup-steps">
         <li>{t('setup.bundlePrepare',{platform,version:studioVersion})}</li>
         <li>{t('setup.bundleKeepTogether')}</li>
-        <li>{t('setup.bundlePickManifest')} <code>rift-frame-offline-*.json</code> / <code>h3-offline-*.json</code></li>
+        <li>{t('setup.bundlePickManifest')} <code>rift-frame-offline-*.json</code></li>
       </ol>
       <div className="setup-entry-actions inline wrap">
         <Button disabled={inspecting} onClick={onChoose}>{t('setup.bundleAction')}</Button>

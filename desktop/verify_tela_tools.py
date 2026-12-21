@@ -12,7 +12,7 @@ import tempfile
 
 from PIL import Image
 
-from h3_character_studio.studio import install, tela
+from rift_frame.studio import install, tela
 
 
 def main(archive):

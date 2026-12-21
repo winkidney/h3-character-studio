@@ -8,7 +8,7 @@ import argparse,json
 from pathlib import Path
 import cv2,numpy as np
 from PIL import Image
-from h3_character_studio import core,geometry,normals
+from rift_frame import core,geometry,normals
 
 
 def family(shape):
