@@ -1,69 +1,129 @@
-# H3 character studio
+<div align="center">
 
-桌面版在无限画布上编辑角色参考、八向行走、独立动作和像素加工，支持 H3 分层提示词、逐帧预览与图集导出。Windows 与 Linux 的使用方式见[桌面版手册](docs/desktop.md)，交互见[用户流程](docs/desktop-ux.md)。下方保留独立 CLI 与角色生产流程。
+<img src="desktop/branding/icons/128x128.png" width="72" height="72" alt="SG-01 Rift Frame Cartridge" />
 
-从四方向角色母版与提示词生成 H3 动画，保留原始帧，用 ToonOut 抠图并直接导出 256×256 像素序列，再绘制逐帧几何法线和金属材质蒙版。
+# SG-01 · Rift Frame
 
-这是从 AssetWorkbench 和 hd-2d-godot 角色制作流程抽取的独立 Python 项目。运行时不需要这两个源码仓库，不包含工作台网页、VGP 或游戏场景。来源文件与摘要见 [SOURCE.json](SOURCE.json)。
+**像素角色工坊 · Pixel Character Workshop**
+<sub>Formerly <b>H3 Character Studio</b> · Part of the <a href="https://slassgear.com">SlassGear</a> creator suite</sub>
 
-第一版使用 Linux x86_64、Python 3.12、NVIDIA CUDA 13.0 环境。CPU 工具、独立 wheel 安装和素材合同测试与真实 GPU 推理分别验收，当前状态见 [制作记录](docs/production-status.md)。H3 权重约 50.92 GB，加 ToonOut 约 0.89 GB；下载前另留软件、缓存和输出空间。设备最低要求以实际推理为准，不承诺任意 GPU 都可运行。
+<p>
+  <a href="https://slassgear.com"><img src="https://img.shields.io/badge/SlassGear-SG--01-F43F5E?style=flat-square&labelColor=14171D" alt="SlassGear SG-01" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-252A34?style=flat-square&labelColor=14171D" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-252A34?style=flat-square&labelColor=14171D" alt="Windows and Linux" />
+  <img src="https://img.shields.io/badge/Mode-Offline--First-252A34?style=flat-square&labelColor=14171D" alt="Offline-First" />
+  <img src="https://img.shields.io/badge/Stack-Electron%20%2B%20React%2019%20%2B%20Python%203.12-252A34?style=flat-square&labelColor=14171D" alt="Tech Stack" />
+</p>
 
-青绿少女四方向已实际生成，256动画、108帧法线和金属蒙版已在Godot GPU验证，制作实录见 [青绿少女案例](docs/jade-traveler-production.md)。模型推理具有随机性，提示词和来源摘要用于追踪，不承诺不同设备生成相同像素。游戏演示和视频不会改变正式主角。
+<img src="docs/assets/sg-01-3view.png" width="100%" alt="SG-01 Rift Frame Orthogonal Blueprint" />
 
-最新视频采用效果先行的三分钟结构、jibijibi-game 像素字体和分段进度 overlay。新增实际 GPU 交互调参和保存工具；当前四向片使用用户选定的点光 2.65、环境光 0，动画以 1× 正常行走，当前方向以四种颜色高亮，见 [剪辑 runbook](docs/runbooks/06-editing.md)。冷暖环绕已按用户确认的新参数替换，底部采用原配色分段框，短标题在框内、上方附说明。制作页注明实际模型／工作流来源与失败／纠正环节，素材图分别解释用途；片尾含像素文字“三连”动画。
+> *背负八向动捕罗盘与双引擎槽的非标作业机。*
+> *将角色参考校准为八向走跑、待机与游戏就绪像素序列帧。*
 
-## 桌面版快速上手
+</div>
 
-1. 下载对应平台的安装包并打开。首页有三张起步卡。
-2. **体验示例**不需要 GPU：从阿澄、DeepSeek 大肥鱼和月饰少女三个内置示例中任选一个，按画布上方的引导条走到导出。
-3. **准备 H3**。从顶部 H3 状态进入设置，按提示获取整包并选其中的 `h3-offline-….json`，也可以选「联网补齐缺项」。手动选择运行环境或模型文件夹在高级设置里。
-4. 生成后在加工卡选择抠图方式：内置 ToonOut，或打开抠图工坊手动取色（无需 GPU）。
-5. 在项目导出卡点「全部导出（各组最新）」，得到 PNG 序列、图集、透明 WebP、`character.json` 和逐段元数据。
+---
 
-开发环境：`make bootstrap`，然后 `make dev`；测试用 `make test` 和 `npm --prefix desktop test`。详见[桌面版手册](docs/desktop.md)。
+**Rift Frame**（原 H3 Character Studio）是一款面向独立游戏开发者的**开源、离线优先像素角色动画桌面工坊**，支持 Windows 与 Linux。在无限制作画布上完成角色参考管理、八向走跑与独立动作生成、抠图、真像素采样、色板后处理、逐帧预览与游戏图集导出；同时提供独立 Python CLI（主命令 `rift-frame`，保留 `h3-character` 兼容别名）支持批处理与法线／材质蒙版生产流程。
 
-## 安装与使用
+## 核心特性
 
-```sh
-make install
-.venv/bin/h3-character --help
-# 首次从上游下载固定版本与固定摘要的权重。
-# 默认模型目录 ~/Models/shared，可与 Asset Workbench 共用
-.venv/bin/h3-character download-models
-# 公共目录中已有的权重会通过摘要校验后直接复用。
-.venv/bin/h3-character prepare-runtime --runtime .runtime --install-gpu
-make wheel
-.runtime/venv/bin/python -m pip install --no-deps dist/h3_character_studio-0.1.0-py3-none-any.whl
-.runtime/venv/bin/h3-character serve --runtime .runtime
+- **无限制作画布**：从角色参考、八向母版、多动作节点、像素加工、色板后处理到项目导出全流程可视化连线，实时追踪每个分支的版本与任务状态。
+- **双本地推理引擎，一套权重**：支持标准 **ComfyUI** 与原生 CUDA **tela**（支持显存／内存上限配置，低至 6 GB 显存可运行），均复用同一套本地权重。
+- **内置 ToonOut + SG-02 宿主无缝抠图**：GPU 环境下可自动 ToonOut 去背并做暗边保护修复；也可一键以宿主模式唤起 [**SG-02 Null Matte**](https://slassgear.com/apps/matting/) 序列帧抠图工坊，手动取色后无缝回传为新版本（无需 GPU）。
+- **参考视频动作驱动**：支持从参考视频提取骨骼（SDPose / RT-DETR / FunControlNet）或使用参考视频直驱，并支持半速去拖影。
+- **真像素加工与色板后处理**：统一锚点与支点，支持 64×64 / 128×128 / 256×256 输出与原裁切尺寸导出；内置纯 NumPy 色板归并、吸管保留规则与实时前后对比。
+- **离线优先与零破坏无损升级**：内置五套可离线体验的角色预设与示例（无需 GPU 即可预览、加工与导出）；从旧版 **H3 Character Studio** 升级时，首次启动自动检测并无损继承原有偏好、约 50 GB 模型目录与已装运行包，离线包导入同时兼容新 `rift-frame-offline-*.json` 与旧 `h3-offline-*.json`。
+- **可选 SlassGear 暗色主题**：默认主题保持不变，设置内可选深炭底 `#14171D` + 板岩面板 `#252A34` + 绯红 `#F43F5E` 的 SlassGear 工业暗色主题。
+
+## 界面预览
+
+| SlassGear 暗色画布 & SG-02 宿主抠图入口 | About 机体铭牌卡（`[SG-01]` 点击呼出） |
+| :---: | :---: |
+| <img src="docs/assets/ui-canvas-slassgear.png" alt="Rift Frame SlassGear Dark Canvas" /> | <img src="docs/assets/ui-about-nameplate.png" alt="SG-01 Rift Frame About Nameplate" /> |
+
+## 快速上手（桌面版）
+
+1. **下载安装**：前往 [GitHub Releases](https://github.com/SlassGear/rift-frame/releases) 或 [slassgear.com 下载页](https://slassgear.com/downloads/#h3-character-studio) 获取对应平台安装包：
+   - Windows x64：`Rift-Frame-<version>-win-x64.exe`
+   - Linux x64：`Rift-Frame-<version>-linux-x64.AppImage`（或无 FUSE 环境使用 `.tar.gz`）
+2. **零 GPU 体验内置示例**：打开软件后可从首页项目库直接打开内置离线示例（阿澄、DeepSeek 大肥鱼、月饰少女、守门人等），沿画布顶部引导条体验加工与导出。
+3. **准备本地生成引擎（NVIDIA GPU）**：点击顶栏引擎状态灯（`ComfyUI / tela`）进入设置：
+   - **离线包导入（推荐）**：选择离线包内的 `rift-frame-offline-*.json`（同样兼容旧版 `h3-offline-*.json`），支持「复制到模型目录」或「原地使用」。
+   - **联网补齐**：在设置内一键续传下载缺失的运行包与模型权重（国内可在高级设置切换 ModelScope 镜像，所有文件均做固定 SHA-256 校验）。
+   - **老用户无损升级**：已安装过 H3 Character Studio 的机器启动 Rift Frame 时会自动继承旧配置与 50 GB 权重路径，无需重新下载。
+4. **导出游戏资源**：在项目导出卡一键导出透明 PNG 序列、图集 PNG、无损透明动态 WebP、`character.json`、逐段 `metadata.json` 与 `SHA256SUMS.txt`。
+
+详细操作手册见 [桌面版手册](docs/desktop.md) 与 [用户流程说明](docs/desktop-ux.md)。
+
+## 命令行（CLI）与开发构建
+
+环境要求：**Python 3.12** 与 **Node.js 24+**。
+
+### 开发环境
+
+```bash
+# 安装 Python 与 Electron 桌面端依赖
+make bootstrap
+
+# 构建前端并启动桌面端
+make dev
+
+# 运行 Python 单元测试
+make test PYTHON=.venv/bin/python
+
+# 运行前端构建与无头 Electron 端到端测试（Linux 自动使用 Xvfb）
+npm --prefix desktop run build
+npm --prefix desktop test
 ```
 
-完整操作按以下顺序执行：
+### 独立 CLI 使用
 
-1. [安装、模型与环境](docs/runbooks/01-install.md)。
-2. [互动设计与四方向母版](docs/runbooks/02-character-design.md)。
-3. [ComfyUI 生成、选帧与 256 导出](docs/runbooks/03-generation.md)。
-4. [法线自动绘制、材质蒙版与修订](docs/runbooks/04-normals.md)。
-5. [Godot 临时导入与视频录制](docs/runbooks/05-godot-video.md)。
-6. [剪辑与文案协作](docs/runbooks/06-editing.md)。
+主命令为 `rift-frame`，同时保留 `h3-character` 兼容既有脚本与 Runbook：
 
-新增逐帧脸部与银饰标注接口，详见 [外部块与像素归属](docs/topics/foreground-and-material-ownership.md)。用户已确认鼻部与脸颈外部块修复并要求采用；其余美术细节仍独立审查，最新代码和视频尚未推送。
+```bash
+make install
+.venv/bin/rift-frame --help
+# 兼容别名：.venv/bin/h3-character --help
 
-最新三分钟审阅片先展示效果，加入上下左右光照和分段进度 overlay；复用 jibijibi-game 当前像素字体，标题与正文分级。可编辑剪辑示例见 [视频制作入口](examples/video/README.md)。
+# 下载固定版本与固定 SHA-256 校验的模型权重（默认目录 ~/Models/shared）
+.venv/bin/rift-frame download-models
 
-讲解重点：[逐帧输出通过，衣物为什么仍像平面](docs/topics/clothing-normals.md)，记录银饰少女精度对照、重绘与实际受光检查。
+# 准备独立 CUDA 运行环境并复用已校验权重
+.venv/bin/rift-frame prepare-runtime --runtime .runtime --install-gpu
 
-## 输入与产物
+# 构建 wheel 并启动本地推理服务
+make wheel
+.runtime/venv/bin/python -m pip install --no-deps dist/h3_character_studio-*.whl
+.runtime/venv/bin/rift-frame serve --runtime .runtime
+```
 
-角色动作的逐方向验收方法见[角色动作验收](docs/animation-quality.md)。
+> 硬件边界说明：完整 H3 权重约 50.92 GB，ToonOut 约 0.89 GB；下载与运行时请额外预留软件、缓存与输出空间。模型推理具有随机性，实际可用性以本机 GPU 与驱动环境为准。
 
-`character.yaml` 接受角色 ID、四方向参考 PNG、各方向提示词或提示词文件、种子、H3 帧数与采样参数。母版可以是高分辨率 RGBA 图，ComfyUI 统一投影到 768×768。四方向独立生成，左右和背面都不镜像代替。示例格式见 [角色配置](examples/jade-traveler/character.template.yaml)。
+## 文档导航
 
-每个作业保留冻结母版、完整配方、提示词、真实节点规格、可在 ComfyUI 导入的工作流、API 图、prompt ID 和历史。每个方向只提交一次；`resume` 查询原作业。原始帧、抠图软蒙版、恢复 RGB、透明帧、统一色板、256 序列、图集、时长与来源索引分别保存。
+| 主题 | 文档 |
+| :--- | :--- |
+| 桌面端使用手册 | [docs/desktop.md](docs/desktop.md) |
+| 桌面端交互流程 | [docs/desktop-ux.md](docs/desktop-ux.md) |
+| 角色动作与像素验收标准 | [docs/animation-quality.md](docs/animation-quality.md) |
+| CLI 全流程 Runbook | [01 安装](docs/runbooks/01-install.md) · [02 角色设计](docs/runbooks/02-character-design.md) · [03 生成与抽帧](docs/runbooks/03-generation.md) · [04 法线与材质](docs/runbooks/04-normals.md) · [05 Godot 导出](docs/runbooks/05-godot-video.md) |
+| 项目当前状态与案例记录 | [docs/production-status.md](docs/production-status.md) · [青绿少女实录](docs/jade-traveler-production.md) |
+| 第三方许可与来源说明 | [THIRD_PARTY.md](THIRD_PARTY.md) · [SOURCE.json](SOURCE.json) |
 
-法线绘制需要新角色的关键姿态形体标注。工具双向传播标注、计算解析曲面的向量并生成材质蒙版；每帧保留可编辑几何、标签和向量层。未知区域、遮挡和循环接缝需要审查。颜色亮度不作为高度或法线来源。
+## SlassGear 工具系列
 
-四方向采用同一色板和脚底锚点，输出 Godot 可读的 `character.json` 和颜色／法线／材质图集。静态待机帧由制作人明确选择。技术校验不会自动批准角色美术或修改游戏。
+| 编号 | 名称 | 功能定位 | 信号色 | 入口 |
+| :--- | :--- | :--- | :---: | :--- |
+| **`SG-00`** | **Magi Dock** | 代理指挥台（多 AI 编程代理协同工作台） | `#F59E0B` | [slassgear.com](https://slassgear.com) |
+| **`SG-01`** | **Rift Frame** *(当前)* | 像素角色工坊（八向像素角色动画与图集工坊） | `#F43F5E` | [SlassGear/rift-frame](https://github.com/SlassGear/rift-frame) |
+| **`SG-02`** | **Null Matte** | 序列帧抠图工坊（纯浏览器色键与透明序列帧处理） | `#22D3EE` | [slassgear.com/apps/matting/](https://slassgear.com/apps/matting/) |
+| **`SG-03`** | **Tape Deck** | 本地作曲工坊（本地离线 AI 音乐创作工作台） | `#4ADE80` | [slassgear.com](https://slassgear.com) |
 
-## 开源内容
+## 开源许可
 
-本项目代码与文档采用 MIT，保留抽取代码的许可与来源。ComfyUI、BiRefNet 及模型使用各自许可，见 [第三方说明](THIRD_PARTY.md)。权重通过固定来源下载，不进入源码包。示例包含用户选定的双马尾青绿少女、四方向母版、实际提示词和可编辑形体标注。银饰少女原 PNG、私有游戏世界素材和运行日志不进入公开项目。
+本项目代码与文档采用 [**MIT License**](LICENSE)。ComfyUI、BiRefNet、tela、FFmpeg 及模型权重各自遵循其原始许可协议，详见 [THIRD_PARTY.md](THIRD_PARTY.md)。模型权重不随源码仓库分发。
+
+<div align="center">
+  <sub>Made by <b>winkidney</b> · <b>SlassGear</b></sub>
+</div>
