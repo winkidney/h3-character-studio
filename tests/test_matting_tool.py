@@ -2,10 +2,13 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import threading
+import time
 import unittest
+from unittest import mock
 import zipfile
 
 from rift_frame.studio import matting_tool
@@ -186,6 +189,59 @@ class MattingToolTests(unittest.TestCase):
         (stray / "index.html").write_text("x")
         self.assertIsNone(tool.current())
         self.assertFalse(any(p.name.startswith(".staging-") for p in (self.temp / "home/tools/matting").iterdir()))
+
+    def test_concurrent_installs_of_one_version_leave_no_staging_folder(self):
+        tool = self.tool(FakeWeb({}))
+        manifest, data = package("0.2.0")
+        real_rmtree, real_unpack, both_started = matting_tool.shutil.rmtree, matting_tool.unpack, threading.Barrier(2)
+
+        def held_open(path, *args, **kwargs):
+            # Windows still holds freshly unpacked files: a delete that ignores errors silently leaves the folder.
+            if kwargs.get("ignore_errors") and Path(path).name.startswith(".staging-"):
+                return None
+            return real_rmtree(path, *args, **kwargs)
+
+        def slow_unpack(data, target):
+            time.sleep(0.2)
+            real_unpack(data, target)
+
+        def install():
+            both_started.wait(timeout=5)
+            return tool.install(manifest, data, origin="bundled")
+
+        with mock.patch.object(matting_tool.shutil, "rmtree", held_open), \
+                mock.patch.object(matting_tool, "unpack", slow_unpack), ThreadPoolExecutor(2) as pool:
+            targets = [f.result(timeout=10) for f in [pool.submit(install), pool.submit(install)]]
+        self.assertEqual(targets[0], targets[1])
+        self.assertEqual(sorted(p.name for p in tool.root.iterdir()), ["0.2.0"])
+
+    def test_removing_a_folder_retries_while_its_files_are_held_open(self):
+        folder = self.temp / ".staging-held"
+        (folder / "assets").mkdir(parents=True)
+        (folder / "assets/app.js").write_text("x")
+        real_rmtree, calls = matting_tool.shutil.rmtree, []
+
+        def held_twice(path, *args, **kwargs):
+            calls.append(path)
+            if len(calls) <= 2:
+                raise PermissionError("file in use")
+            return real_rmtree(path, *args, **kwargs)
+
+        with mock.patch.object(matting_tool.shutil, "rmtree", held_twice), mock.patch.object(matting_tool.time, "sleep"):
+            self.assertTrue(matting_tool.remove_tree(folder))
+        self.assertEqual(len(calls), 3)
+        self.assertFalse(folder.exists())
+
+    def test_old_staging_leftovers_are_cleared_and_recent_ones_kept(self):
+        tool = self.tool(FakeWeb({}))
+        old, recent = tool.root / ".staging-old", tool.root / ".staging-recent"
+        for folder in (old, recent):
+            (folder / "assets").mkdir(parents=True)
+            (folder / "assets/app.js").write_text("x")
+        stale = time.time() - matting_tool.STALE_STAGING - 60
+        os.utime(old, (stale, stale))
+        tool.install(*package("0.2.0"), origin="bundled")
+        self.assertEqual(sorted(p.name for p in tool.root.iterdir()), [".staging-recent", "0.2.0"])
 
     def test_version_order_is_numeric(self):
         self.assertGreater(matting_tool.version_key("0.10.0"), matting_tool.version_key("0.9.9"))
