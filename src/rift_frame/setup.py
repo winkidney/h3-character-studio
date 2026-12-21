@@ -91,12 +91,30 @@ def write_nodes(runtime):
         "from rift_frame.comfy_nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS\n")
 
 
+def refresh_nodes(runtime, ignored=()):
+    """Sources, dependencies and model paths stay as prepared; only the Studio node folder follows this release."""
+    if ignored:
+        raise ValueError(f"{runtime} is already prepared and {', '.join(ignored)} would be ignored. "
+                         "Run prepare-runtime with only --runtime to update its Studio nodes, or prepare a new directory.")
+    record = json.loads((runtime / "runtime.json").read_text())
+    python = record.get("python", "")
+    try:
+        importable = subprocess.run([python, "-I", "-c", "import rift_frame"], capture_output=True).returncode == 0
+    except OSError:
+        importable = False
+    if not importable:
+        raise ValueError(f"{python or 'The runtime Python'} cannot import rift_frame. Install this release's wheel "
+                         f"first: {python or '<runtime python>'} -m pip install --no-deps dist/rift_frame-*.whl")
+    write_nodes(runtime)
+    return dict(record, updated=[NODES])
+
+
 def prepare(runtime, models_root, overrides=None, *, install_gpu=False, source_caches=None, wheelhouse=None):
     runtime = Path(runtime).absolute()
     if (runtime / "runtime.json").exists():
-        # Sources, dependencies and model paths stay as prepared; only the Studio node folder follows this release.
-        write_nodes(runtime)
-        return dict(json.loads((runtime / "runtime.json").read_text()), updated=[NODES])
+        return refresh_nodes(runtime, ignored=[name for name, given in (
+            ("--models-dir", Path(models_root).expanduser() != model_root()), ("--model-files", overrides),
+            ("--install-gpu", install_gpu), ("--source-caches", source_caches), ("--wheelhouse", wheelhouse)) if given])
     references = verify_models(models_root, overrides)
     runtime.mkdir(parents=True, exist_ok=True)
     source_caches = source_caches or {}

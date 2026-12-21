@@ -7,7 +7,7 @@ const path = require('node:path');
 const readline = require('node:readline');
 const { pathToFileURL } = require('node:url');
 const { preferences, textFor } = require('./preferences.cjs');
-const { moveUserData } = require('./legacy-migration.cjs');
+const { PROBE_CHILD, moveUserData } = require('./legacy-migration.cjs');
 const { mattingTool } = require('./matting-window.cjs');
 const postprocess = require('./postprocess-host.cjs');
 
@@ -417,8 +417,11 @@ function startApp() {
 }
 
 // Before requestSingleInstanceLock: asking for the userData path creates the new folder.
-const userDataMove = moveUserData({appData: app.getPath('appData')});
-if (['busy', 'comfy', 'failed'].includes(userDataMove.status)) {
+// Without RunAsNode the move's ComfyUI probe would start the whole app again; that copy leaves at once.
+const probeChild = process.env[PROBE_CHILD] === '1';
+const userDataMove = probeChild ? {status: 'none'} : moveUserData({appData: app.getPath('appData')});
+if (probeChild) app.exit(0);
+else if (['busy', 'comfy', 'failed'].includes(userDataMove.status)) {
   // Leave both folders as they are so the next start tries again; Chromium gets a scratch folder meanwhile.
   app.setPath('userData', path.join(os.tmpdir(), `rift-frame-move-pending-${os.userInfo().username}`));
   app.whenReady().then(() => {

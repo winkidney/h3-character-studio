@@ -9,6 +9,8 @@ const path = require('node:path');
 const OLD_NAME = 'H3 Character Studio';
 const NEW_NAME = 'Rift Frame';
 const LOG = 'user-data-move.log';
+// Set on the probe child; main.cjs exits at once when it sees it, should the child start as the whole app.
+const PROBE_CHILD = 'RIFT_FRAME_USER_DATA_PROBE';
 // Config files that name folders inside the user data; their paths follow the move.
 const PATH_FILES = ['recent.json', 'local-runtime.json', 'comfy-active.json'].map(name => path.join('workshop', name));
 // Executable names of the old desktop app: the packaged build, or Electron when run from a checkout.
@@ -44,9 +46,24 @@ function alive(pid) {
   }
 }
 
+// This process and the ones that started it, e.g. the Electron of a development checkout running this app.
+function ancestry(self, procRoot) {
+  const seen = new Set();
+  for (let pid = self; pid > 1 && !seen.has(pid);) {
+    seen.add(pid);
+    try {
+      // Field 4 of stat, after the parenthesised command name that may itself contain spaces.
+      pid = Number(fs.readFileSync(path.join(procRoot, String(pid), 'stat'), 'utf8').split(') ').pop().split(' ')[1]);
+    } catch {
+      break;
+    }
+  }
+  return seen;
+}
+
 // On Linux the pid in a lock may since belong to another program; /proc says which program it is.
 // Returns undefined where /proc cannot tell.
-function linuxOldApp(pid, procRoot = '/proc') {
+function linuxOldApp(pid, procRoot) {
   const names = [];
   try {
     names.push(path.basename(fs.readlinkSync(path.join(procRoot, String(pid), 'exe')).replace(/ \(deleted\)$/, '')));
@@ -59,7 +76,8 @@ function linuxOldApp(pid, procRoot = '/proc') {
 
 // A running Chromium keeps a SingletonLock symlink "<host>-<pid>" in its user data (Linux and macOS).
 // Windows holds the folder open instead, so the rename itself fails there.
-function inUse(dir, {platform = process.platform, hostname = os.hostname(), isAlive = alive, procRoot} = {}) {
+function inUse(dir, {platform = process.platform, hostname = os.hostname(), isAlive = alive, procRoot = '/proc',
+  self = process.pid} = {}) {
   let target;
   try {
     target = fs.readlinkSync(path.join(dir, 'SingletonLock'));
@@ -70,6 +88,7 @@ function inUse(dir, {platform = process.platform, hostname = os.hostname(), isAl
   const pid = Number(target.slice(at + 1));
   if (at <= 0 || !Number.isInteger(pid) || pid <= 0 || !isAlive(pid)) return false;
   if (platform === 'linux') {
+    if (ancestry(self, procRoot).has(pid)) return false;
     // The process itself decides, so a renamed host still counts and a reused pid does not.
     const identified = linuxOldApp(pid, procRoot);
     if (identified !== undefined) return identified;
@@ -79,7 +98,7 @@ function inUse(dir, {platform = process.platform, hostname = os.hostname(), isAl
 
 function probeComfy(url, instance) {
   const result = spawnSync(process.execPath, ['-e', PROBE, url, instance],
-    {env: {...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: ''}, encoding: 'utf8', timeout: 5000, windowsHide: true});
+    {env: {...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: '', [PROBE_CHILD]: '1'}, encoding: 'utf8', timeout: 5000, windowsHide: true});
   return /^alive$/m.test(result.stdout ?? '');
 }
 
@@ -168,4 +187,4 @@ function moveUserData({appData, argv = process.argv, rename = fs.renameSync, att
   return {status: 'moved', from, to};
 }
 
-module.exports = {NEW_NAME, OLD_NAME, inUse, moveUserData};
+module.exports = {NEW_NAME, OLD_NAME, PROBE_CHILD, inUse, moveUserData};

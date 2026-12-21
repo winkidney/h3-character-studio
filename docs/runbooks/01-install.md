@@ -35,7 +35,7 @@ make wheel
 
 已有完整 wheelhouse 时，prepare-runtime 增加 `--wheelhouse /path/to/wheelhouse` 即可离线安装，仍核对同一哈希锁。若上游 wheel 不可下载，保留失败环境，按错误里列出的文件收集完整 wheelhouse。手工修复安装时使用 `--no-index --find-links /path/to/wheelhouse --require-hashes -r` 同一锁文件，不能随意升级版本。驱动、系统资源或网络无法自动配置时，记录实际失败与修复步骤，不把“依赖已安装”记为“模型已生成”。
 
-源码也可以离线准备。`--source-caches .local/source-caches.yaml` 接受 `comfyui` 和 `birefnet` 两项 Git 仓库路径。安装器复制独立 Git 对象并检出固定提交，不复制工作区修改、旧 venv 或硬链接模型。已生成 runtime 重用前通过 doctor 检查。对已准备的目录再运行 prepare-runtime 只补写 Studio 节点目录，换装新版 wheel 后运行一次即可；源码或依赖锁变了时使用新的 runtime 目录。
+源码也可以离线准备。`--source-caches .local/source-caches.yaml` 接受 `comfyui` 和 `birefnet` 两项 Git 仓库路径。安装器复制独立 Git 对象并检出固定提交，不复制工作区修改、旧 venv 或硬链接模型。已生成 runtime 重用前通过 doctor 检查。对已准备的目录再运行 prepare-runtime（只带 `--runtime`）只补写 Studio 节点目录：先把新版 wheel 装进它的 venv，再运行一次；venv 导入不了 `rift_frame`，或带了会被忽略的其他参数时，命令报错且不写任何东西。源码或依赖锁变了时使用新的 runtime 目录。
 
 ## 启动 ComfyUI
 

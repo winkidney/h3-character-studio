@@ -101,9 +101,32 @@ test('on Linux the lock counts only when its pid really is the old app, whatever
     await rm(path.join(lock, 'SingletonLock'));
     await symlink(`renamed-host-${electron.pid}`, path.join(lock, 'SingletonLock'));
     expect(inUse(lock)).toBe(true);
+    // Never this process or one that started it, such as the Electron of a development checkout.
+    expect(inUse(lock, {self: electron.pid})).toBe(false);
   } finally {
     other.kill();
     electron.kill();
+  }
+});
+
+test('on Linux an Electron that started this process is not taken for the old app', async () => {
+  test.skip(process.platform !== 'linux', 'reads /proc');
+  const root = await appData(box);
+  const lock = path.join(root, 'lock-dir');
+  await mkdir(lock);
+  const fake = path.join(root, 'electron');
+  await symlink(process.execPath, fake);
+  // "electron" starts a child and reports its pid, as a development Electron starts its helpers.
+  const parent = spawn(fake, ['-e', `const c = require('node:child_process').spawn(process.execPath,
+    ['-e', 'setTimeout(() => {}, 30000)']); c.on('spawn', () => process.stdout.write(String(c.pid)));
+    setTimeout(() => c.kill(), 30000);`]);
+  try {
+    const [child] = await once(parent.stdout, 'data');
+    await symlink(`${hostname()}-${parent.pid}`, path.join(lock, 'SingletonLock'));
+    expect(inUse(lock, {self: Number(String(child))})).toBe(false);
+    expect(inUse(lock)).toBe(true);
+  } finally {
+    parent.kill();
   }
 });
 
