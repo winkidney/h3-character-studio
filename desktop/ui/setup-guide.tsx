@@ -3,6 +3,7 @@ import {DownloadIcon, ExternalLinkIcon, PackageOpenIcon, Settings2Icon} from 'lu
 import {Button} from '@/components/ui/button';
 import {Label} from '@/components/ui/label';
 import {RadioGroup, RadioGroupItem} from '@/components/ui/radio-group';
+import {engineName} from './engine-settings';
 import {version as studioVersion} from '../package.json';
 import {CartridgeLoading} from './cartridge-loading';
 import {translate, useI18n, type Issue, type Translator} from './i18n';
@@ -147,7 +148,7 @@ function SetupEntry({state,phase,inspecting,onChoose,onOnline,onRetry,openAdvanc
     try {if(!await window.studio.openOfflineDownloads())setHelpError(true);}
     catch {setHelpError(true);}
   };
-  const engine=state.engine?.engine==='tela'?'tela':'ComfyUI';
+  const engine=engineName(state.engine);
   if(phase==='ready'||phase==='failed'||phase==='starting'||readyFiles)return <div className="setup-compact">
     {phase==='ready'&&<p>{t('setup.readyBody')}</p>}
     {phase==='starting'&&<CartridgeLoading compact state="loading" scale={2}

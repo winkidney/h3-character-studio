@@ -114,7 +114,7 @@ Studio 启动时向 `https://slassgear.com/downloads/h3-character-studio/latest.
 
 ### H3 引擎
 
-**设置 → H3 生成 → H3 引擎** 可选 ComfyUI（默认）或 tela（实验）。两者使用同一套权重、提示词、种子和采样日程；抠图、像素加工和导出不变，ToonOut 仍由 H3 运行包执行，所以 tela 也需要运行包。
+**设置 → H3 生成 → H3 引擎** 可选 ComfyUI（默认）、tela（实验）或外部 H3 API（见下节）。前两者使用同一套权重、提示词、种子和采样日程；抠图、像素加工和导出不变，ToonOut 仍由 H3 运行包执行，所以 tela 也需要运行包。
 
 - tela 是 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的原生 CUDA 引擎，版本和压缩包 SHA-256 固定在 `src/rift_frame/data/tela.lock.json`。选中后在同一页 **下载 tela**，或导入带 tela 的离线包；解压到 Studio 数据目录的 `engines/tela-<版本>/`。开发时可用环境变量 `RIFT_FRAME_TELA_ENGINE=<解压目录>` 指向已有构建。
 - tela 读首尾帧和姿势图时按名字调用 `ffprobe` 和 `ffmpeg`，它的发布包不带这两个程序。Studio 固定一份 LGPL 版 FFmpeg（同在 `tela.lock.json`），和 tela 一起下载或随离线包导入，解压到 `engines/ffmpeg-<版本>/`；渲染子进程启动前把它的 `bin/` 放到 PATH 最前，就绪检查时先运行一次 `ffprobe -version` 和 `ffmpeg -version`。0.4.0 装好的 tela 只缺这一项，设置页只补下载 FFmpeg。`RIFT_FRAME_TELA_ENGINE` 开发模式下没装固定版本时用 PATH 里的 FFmpeg。
@@ -123,6 +123,25 @@ Studio 启动时向 `https://slassgear.com/downloads/h3-character-studio/latest.
 - ToonOut 显存不够放下整个模型时，改为骨干网络和解码器轮流占用显存，遮罩逐像素相同，每帧约慢一倍；ToonOut 进程开启 PyTorch 的 expandable segments 以减少碎片。
 - 映射：首尾帧模式等同 `MiniMaxH3ImageToVideo` 的首尾帧；全局设计图模式把当前视图和设计图只送进提示词编码器（与不接 VAE 的 `MiniMaxH3ReferenceToVideo` 一致），再用首尾帧锚定；姿势引导是对应帧的关键帧。噪声生成器与 ComfyUI 不同，同一种子不会得到逐像素相同的结果。效果、时间和显存对照见[实验记录](experiments/2026-12-13-tela-engine.md)。
 - tela 只支持 simple 调度器、denoise 为 1 和部分采样器；其他设置在动作卡上标为不可生成。已开始的任务始终用接下它的引擎完成。任务目录保留 `tela-request.json`、`tela.log` 和等价的 `workflow.api.json`，**在 ComfyUI 中打开** 仍可用。
+
+### 外部 H3 API
+
+不用本地权重和显卡，用自己的 key 在云端生成。在 **设置 → H3 生成 → H3 引擎** 选 **外部 H3 API**，选服务商，填 key；首次使用还要下载 FFmpeg 组件（和 tela 用的是同一份），用来把返回的视频拆成 PNG 帧。
+
+| | MiniMax 官方（中国 / 国际） | 魔搭 ModelScope |
+| --- | --- | --- |
+| 接口 | `/v2/video_generation`，`MiniMax-H3` | `/v1/videos/generations`，`MiniMax/MiniMax-H3` |
+| 参考图 | 随请求发送，不公开 | 只能读公开的 modelscope.cn 地址 |
+| 固定的帧 | 首帧、末帧 | 只有首帧 |
+| 时长 | 4–15 秒 | 3、5、10 秒 |
+| 画面 | 768P | 卡片上的画布大小 |
+
+- **长度**：服务按整秒生成，Studio 取不短于卡片帧数的最短时长，保留返回的全部帧。返回的是有损压缩的 H.264 视频，画质不如本地引擎的无损帧。
+- **魔搭的参考图会短暂公开**：每次生成时用 key 所属账号新建一个公开模型仓库 `rift-frame-ref-…` 存首帧图，任务结束、失败或取消后删除。要先在设置里勾选同意。删除失败时原因记在任务目录 `job.json` 的 `cleanup_error`，需要自己到魔搭删除；Studio 中途退出时，重新检查该任务会再删。
+- **不支持**：全局人设图、姿势引导、参考动作，魔搭另外不支持末帧参考。动作卡会指出要改哪一项，不会悄悄忽略。
+- **抠图**：自动加工要用本地运行包里的 ToonOut。没有运行包时只生成原片，再用抠图工坊处理。
+- **不重复扣费**：每个任务只发送一次。没收到服务商确认的任务标为结果未知，不会自动重发；重启后只查询原任务。取消只是停止等待，服务商可能仍会完成并计费。
+- **key**：明文保存在 Studio 数据目录的 `api-keys.json`（Linux 上仅本人可读），不写进项目、任务记录和日志。
 
 制作离线包：在有完整权重和运行包的机器上执行 `python desktop/package.py offline-bundle --runtime-manifest <运行包清单> --models-root <模型目录> --output <空目录>`（分发时目录名用 `rift-frame-offline`），加 `--tela-archive <tela 压缩包> --ffmpeg-archive <FFmpeg 压缩包>` 可同时带上 tela 和它需要的 FFmpeg（两者都须与锁定的版本一致）。三项可任意组合。同一磁盘上用硬链接，不重复占用空间，并会生成 `SHA256SUMS.txt`。离线包超过 GitHub Release 的单文件上限，用网盘或移动硬盘分发。
 - 任务和失败记录保存在工程。暂停派发不终止当前任务。已知原生任务可查询，未确认的提交不会自动再跑。取消或失败的任务可点 **按原设置重试**，用提交时冻结的参数重跑，结果是新版本；要用新配方，请在卡片上重新生成或加工。已结束的任务可以逐条 **移除记录**，或用 **清除已结束** 一次清掉，生成的片段和版本不受影响，进行中的任务不会被清除。生成中途 ComfyUI 崩溃、Studio 被关闭或电脑睡眠后，H3 任务会显示 **结果未知**：先点 **查找原任务**；原 ComfyUI 已不在时（报 “Cannot find the original ComfyUI instance”）点 **作废** 不再等它，之后可按原设置重试，或直接 **移除记录**。作废不会停止仍在原 ComfyUI 里运行的任务。顶部的失败数只算还没重试、也没清除的失败。CUDA 内存不足时减少 H3 画布、帧数或步数，并在 GPU 空闲时重试。

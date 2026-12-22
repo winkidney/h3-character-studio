@@ -1,4 +1,5 @@
 """Private loopback ComfyUI lifecycle and lossless H3 submission recovery."""
+from contextlib import nullcontext
 import errno
 import hashlib
 import json
@@ -556,9 +557,10 @@ def motion_summary(spec):
     return None
 
 
-def ingest_raw(root, attempt, spec, raw_dir, state, *, workflow_file, extra=None):
+def ingest_raw(root, attempt, spec, raw_dir, state, *, workflow_file, extra=None, any_length=False):
     manifest = read_json(raw_dir / "raw.json")
-    if not manifest.get("generation_complete") or len(manifest["frames"]) != spec["settings"]["frames"]:
+    if not manifest.get("generation_complete") or (
+            not any_length and len(manifest["frames"]) != spec["settings"]["frames"]):
         raise ValueError("H3 lossless output has the wrong frame count")
     rows = manifest["frames"]
     if (spec.get("motion_control") or {}).get("slow") == 2:
@@ -584,6 +586,14 @@ def ingest_raw(root, attempt, spec, raw_dir, state, *, workflow_file, extra=None
                   **({"identity_reference_sha256": state["identity_reference_sha256"]}
                      if "identity_reference_sha256" in state else {}),
                   **({"motion_source": summary} if summary else {}), **(extra or {})))
+
+
+def equivalent_graph(attempt, spec, frozen):
+    """The same take as a ComfyUI graph keeps "Open in ComfyUI" working; it gets its images when opened."""
+    core.write_json(attempt / "workflow.api.json", workflow.graph(
+        "master.png", attempt.name, spec["settings"], frozen["prompt"], int(spec["seed"]),
+        poses={frame: local.name for frame, local in frozen["poses"].items()}, background=frozen["background"],
+        identity_reference="identity.png" if spec.get("identity_reference") else None))
 
 
 def tela_request(attempt, spec, frozen, pack, choice, models):
@@ -642,11 +652,7 @@ def h3_tela(pack, choice, models, root, attempt, spec, *, cancelled, progress, c
     frozen = freeze_inputs(root, attempt, spec)
     request = tela_request(attempt, spec, frozen, pack, choice, models)
     core.write_json(attempt / "tela-request.json", request)
-    # The equivalent ComfyUI graph keeps "Open in ComfyUI" working; it gets its images when opened.
-    core.write_json(attempt / "workflow.api.json", workflow.graph(
-        "master.png", attempt.name, spec["settings"], frozen["prompt"], int(spec["seed"]),
-        poses={frame: local.name for frame, local in frozen["poses"].items()}, background=frozen["background"],
-        identity_reference="identity.png" if spec.get("identity_reference") else None))
+    equivalent_graph(attempt, spec, frozen)
     state = dict(run_id=attempt.name, engine="tela", engine_version=pack.version, status="prepared",
                  submission_attempts=1, background=frozen["background"],
                  master_sha256=frozen["reference"]["sha256"], approved_master_sha256=spec["master"]["sha256"],
@@ -702,6 +708,124 @@ def h3_tela(pack, choice, models, root, attempt, spec, *, cancelled, progress, c
     core.write_json(job, state)
     return ingest_raw(root, attempt, spec, raw_dir, state, workflow_file=attempt / "tela-request.json",
                       extra=dict(engine="tela", engine_version=pack.version))
+
+
+def h3_api(pack, provider, keys, root, attempt, spec, *, cancelled, progress, closing=lambda: False, send_gate=nullcontext):
+    """Render with a hosted H3 service. The request is sent once; a restarted task only asks for its result."""
+    from . import h3_api as api
+    from ..comfy_nodes import prepare_reference
+    job, target, request_file = attempt / "job.json", attempt / "api", attempt / "api-request.json"
+    state = read_json(job) if job.exists() else None
+    provider = state["provider"] if state else provider
+    service, key = api.PROVIDERS[provider], keys.get(provider)
+
+    def save():
+        core.write_json(job, state)
+
+    def stopped():
+        if closing():
+            if state["submission_attempts"]:
+                raise PendingSubmission("Studio exited while the H3 service was working. Check the task before retrying.")
+            raise InterruptedError("Studio exited before the take was sent")
+        if cancelled():
+            # Neither service can take a running task back, so it may still be charged.
+            raise InterruptedError("Stopped waiting; the H3 service may still finish and charge this task")
+
+    def finished():
+        """The service is done with the picture; a failed removal is retried when the task is checked again."""
+        try:
+            service.clean(key, state)
+        except (*api.NETWORK, ValueError) as error:
+            state["cleanup_error"] = str(error)[:300]
+        save()
+
+    def result():
+        return ingest_raw(root, attempt, spec, target, state, workflow_file=request_file, any_length=True,
+                          extra=dict(engine="api", engine_version=service.model, api_provider=provider))
+
+    if (target / "raw.json").is_file():
+        return result()
+    if not key:
+        raise (PendingSubmission if state and state.get("submission_attempts") else ValueError)(
+            "The API key for this H3 service is missing; enter it in Settings")
+    if not (state and state.get("submission_attempts")):
+        blocked = api.unsupported(provider, spec)
+        if blocked:
+            raise Notice("h3.apiUnsupported", f"This H3 service cannot use {blocked}", {"setting": blocked})
+        api.tools(pack)  # before paying for a video that could not be read
+        if state:
+            finished()  # Studio stopped before sending; take back a picture it had already published
+        frozen = freeze_inputs(root, attempt, spec)
+        settings = spec["settings"]
+        seconds = api.seconds_for(provider, settings["frames"])
+        prompt = api.timed_prompt(frozen["prompt"], settings["frames"], seconds)
+        if service.prompt_limit and len(prompt) > service.prompt_limit:
+            raise Notice("api.promptTooLong", f"This H3 service takes at most {service.prompt_limit} characters",
+                         {"limit": service.prompt_limit, "count": len(prompt)})
+        prepared = prepare_reference(read_png(frozen["upload"]), frozen["background"], settings["width"],
+                                     settings["height"], allow_upscale=settings.get("allow_upscale", True))
+        prepared.save(attempt / "api-reference.png")
+        png = (attempt / "api-reference.png").read_bytes()
+        core.replace_bytes(attempt / "prompt.txt", prompt.encode("utf-8"))
+        equivalent_graph(attempt, spec, frozen)
+        state = dict(run_id=attempt.name, engine="api", provider=provider, model=service.model, status="prepared",
+                     submission_attempts=0, seconds=seconds, background=frozen["background"],
+                     master_sha256=frozen["reference"]["sha256"], approved_master_sha256=spec["master"]["sha256"],
+                     prompt_sha256=core.digest(attempt / "prompt.txt"))
+        if frozen["layout"]:
+            state["direction_input_sha256"] = core.digest(frozen["upload"])
+            state["reference_layout"] = frozen["layout"]
+        save()
+        progress(Progress("progress.apiSend", "Sending the take to the H3 service", {}))
+        try:
+            stopped()
+            body = service.body(settings, prompt, seconds, int(spec["seed"]), service.picture(key, png, state, save))
+            core.write_json(request_file, api.request_record(body, png))
+            state["graph_sha256"] = core.digest(request_file)
+            with send_gate():
+                stopped()
+                state.update(submission_attempts=1, status="submitted")
+                save()
+                state["task_id"] = service.submit(key, body)
+        except api.Refused as error:
+            if state["submission_attempts"] and isinstance(error.status, int) and error.status >= 500:
+                raise PendingSubmission(f"The H3 service failed while taking the task ({error}). "
+                                        "Check your account there before retrying.") from error
+            state.update(status="rejected", error=str(error))
+            finished()
+            raise Notice("api.rejected", f"The H3 service refused the task: {error}", {"reason": str(error)}) from error
+        except (InterruptedError, PendingSubmission):
+            finished()  # stopped before anything was sent
+            raise
+        except (*api.NETWORK, ValueError) as error:
+            if not state["submission_attempts"]:
+                finished()
+                raise Notice("api.unreachable", f"Could not reach the H3 service: {error}",
+                             {"reason": str(error)[:300]}) from error
+            raise PendingSubmission("The H3 service did not confirm the task. Check your account there before "
+                                    "retrying; it may have been charged.") from error
+        if not isinstance(state["task_id"], str) or not state["task_id"]:
+            state["task_id"] = None
+            save()
+            raise PendingSubmission("The H3 service took the task without naming it. Check your account there.")
+        save()
+    elif not state.get("task_id"):
+        raise PendingSubmission("The H3 service never confirmed this task. Check your account there before retrying.")
+    target.mkdir(exist_ok=True)
+    video = target / "video.mp4"
+    if not video.is_file():
+        try:
+            failure = api.follow(service, key, state, video, stopped=stopped, progress=progress, unknown=PendingSubmission)
+        except InterruptedError:
+            finished()
+            raise
+        state.update(status="failed" if failure else "generated", **({"error": failure} if failure else {}))
+        finished()
+        if failure:
+            raise Notice("api.failed", f"The H3 service could not render the take: {failure}", {"reason": failure})
+    progress(Progress("progress.apiDecode", "Reading the frames of the H3 video", {}))
+    api.decode(pack, video, target)
+    return result()
 
 
 class _LineReader:

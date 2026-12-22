@@ -22,7 +22,7 @@ const ops = new Set([
   'image.check', 'image.import', 'image.identity', 'image.master', 'h3.enqueueNodes', 'h3.recipe', 'h3.details', 'h3.previewPrompt', 'h3.check', 'source.import',
   'pixels.enqueue', 'pixels.edge_failure', 'sprites.export', 'queue.pause', 'queue.cancel', 'queue.retry', 'queue.history', 'queue.archive', 'project.hide',
   'native.open', 'native.resume', 'models.select', 'models.download', 'pack.install', 'runtime.select', 'runtime.auto',
-  'bundle.inspect', 'bundle.install', 'h3.prepare', 'engine.select', 'tela.install', 'setup.cancel', 'setup.sources', 'source.matte_export', 'source.matte_import',
+  'bundle.inspect', 'bundle.install', 'h3.prepare', 'engine.select', 'tela.install', 'api.key', 'api.tools', 'setup.cancel', 'setup.sources', 'source.matte_export', 'source.matte_import',
   'matting.update', 'update.check',
   'library.refresh', 'library.open', 'library.export', 'library.cancel',
   'motionRef.import', 'motionRef.update', 'motionRef.extract', 'motionRef.approve', 'motionRef.remove', 'motionRef.retryPreview',

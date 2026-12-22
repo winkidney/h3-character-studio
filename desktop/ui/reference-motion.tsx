@@ -368,7 +368,8 @@ export function motionSourceIssue(action:ActionNode, project:Project, state:Stat
   const row=project.reference_motions.find(r=>r.id===source.ref);
   if(!row)return {key:'motionRef.missing'};
   if(!row.probe&&row.clip)return {key:'motionRef.preparing'};
-  if(state.engine?.engine==='tela')return {key:'h3.telaUnsupported',values:{setting:'reference_motion'}};
+  if(state.engine&&state.engine.engine!=='comfyui')
+    return {key:`h3.${state.engine.engine}Unsupported`,values:{setting:'reference_motion'}};
   if(source.kind==='skeleton'){
     if(!row.motion)return {key:'motionRef.notExtracted'};
     const usable=project.motions.find(m=>m.id===row.motion)?.scopes;
