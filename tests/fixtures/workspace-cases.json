@@ -1,0 +1,1671 @@
+{
+ "project": {
+  "masters": {
+   "S": "m1",
+   "N": "m2"
+  },
+  "sources": [
+   {
+    "id": "w-s1",
+    "label": "w-s1",
+    "direction": "S",
+    "mode": "rgba",
+    "version": {
+     "number": 1,
+     "created": 10
+    },
+    "provenance": {
+     "provider": "h3",
+     "action_id": "walk"
+    }
+   },
+   {
+    "id": "w-s2",
+    "label": "w-s2",
+    "direction": "S",
+    "mode": "rgba",
+    "version": {
+     "number": 1,
+     "created": 20
+    },
+    "provenance": {
+     "provider": "h3",
+     "action_id": "walk"
+    }
+   },
+   {
+    "id": "w-n1",
+    "label": "w-n1",
+    "direction": "N",
+    "mode": "rgba",
+    "version": {
+     "number": 1,
+     "created": 12
+    },
+    "provenance": {
+     "provider": "h3",
+     "action_id": "walk"
+    }
+   },
+   {
+    "id": "i-1",
+    "label": "i-1",
+    "direction": "S",
+    "mode": "rgba",
+    "version": {
+     "number": 1,
+     "created": 30
+    },
+    "provenance": {
+     "provider": "h3",
+     "action_id": "idle"
+    }
+   },
+   {
+    "id": "i-2",
+    "label": "i-2",
+    "direction": "S",
+    "mode": "rgba",
+    "version": {
+     "number": 1,
+     "created": 40
+    },
+    "provenance": {
+     "provider": "h3",
+     "action_id": "idle",
+     "loop": false
+    }
+   },
+   {
+    "id": "loose",
+    "label": "loose",
+    "direction": "E",
+    "mode": "rgba",
+    "version": {
+     "number": 1,
+     "created": 5
+    },
+    "provenance": {
+     "provider": "h3"
+    }
+   },
+   {
+    "id": "matte",
+    "label": "matte",
+    "direction": "E",
+    "mode": "rgba",
+    "version": {
+     "number": 1,
+     "created": 50
+    },
+    "provenance": {
+     "provider": "h3",
+     "branch": "loose"
+    }
+   },
+   {
+    "id": "gone",
+    "label": "gone",
+    "direction": "W",
+    "mode": "rgba",
+    "version": {
+     "number": 1,
+     "created": 6
+    },
+    "provenance": {
+     "provider": "h3",
+     "action_id": "removed"
+    }
+   }
+  ],
+  "renders": [
+   {
+    "id": "r1",
+    "label": "r1",
+    "direction": "S",
+    "source": "w-s1",
+    "version": {
+     "number": 1,
+     "created": 11
+    },
+    "variants": [
+     {
+      "size": 128
+     },
+     {
+      "size": 256
+     }
+    ]
+   },
+   {
+    "id": "r2",
+    "label": "r2",
+    "direction": "S",
+    "source": "w-s2",
+    "version": {
+     "number": 1,
+     "created": 21
+    },
+    "variants": [
+     {
+      "size": 64
+     },
+     {
+      "size": 128
+     },
+     {
+      "size": 256
+     }
+    ]
+   },
+   {
+    "id": "r3",
+    "label": "r3",
+    "direction": "S",
+    "source": "w-n1",
+    "version": {
+     "number": 1,
+     "created": 13
+    },
+    "variants": [
+     {
+      "size": 128
+     },
+     {
+      "size": 256
+     }
+    ]
+   },
+   {
+    "id": "r4",
+    "label": "r4",
+    "direction": "S",
+    "source": "i-1",
+    "version": {
+     "number": 1,
+     "created": 31
+    },
+    "variants": [
+     {
+      "size": 128
+     }
+    ]
+   },
+   {
+    "id": "r5",
+    "label": "r5",
+    "direction": "S",
+    "source": "loose",
+    "version": {
+     "number": 1,
+     "created": 7
+    },
+    "variants": [
+     {
+      "size": 128
+     },
+     {
+      "size": 256
+     }
+    ]
+   },
+   {
+    "id": "r6",
+    "label": "r6",
+    "direction": "S",
+    "source": "missing",
+    "version": {
+     "number": 1,
+     "created": 8
+    },
+    "variants": [
+     {
+      "size": 128
+     }
+    ]
+   }
+  ],
+  "jobs": [
+   {
+    "id": "j1",
+    "kind": "pixels",
+    "source": "w-s2",
+    "state": "running",
+    "created": 22
+   },
+   {
+    "id": "j2",
+    "kind": "pixels",
+    "source": "w-n1",
+    "state": "failed",
+    "created": 14
+   },
+   {
+    "id": "j3",
+    "kind": "pixels",
+    "source": "loose",
+    "state": "cancelled",
+    "created": 9
+   }
+  ],
+  "reference_motions": []
+ },
+ "draft": {
+  "name": "Hero",
+  "action_nodes": [
+   {
+    "id": "walk",
+    "name": "Walk",
+    "directions": [
+     "S",
+     "N"
+    ],
+    "common": {
+     "action": "walk",
+     "seed": "",
+     "background": "auto",
+     "identity_id": "",
+     "auto_pixels": true,
+     "anchor_end": true,
+     "frames": 56,
+     "steps": 40
+    },
+    "loop": true,
+    "use_identity": true,
+    "overrides": {},
+    "view_id": "",
+    "prompt_layer": {}
+   },
+   {
+    "id": "idle",
+    "name": "Idle",
+    "directions": [
+     "S"
+    ],
+    "common": {
+     "action": "idle-breathe",
+     "seed": "",
+     "background": "auto",
+     "identity_id": "",
+     "auto_pixels": true,
+     "anchor_end": true,
+     "frames": 56,
+     "steps": 40
+    },
+    "loop": true,
+    "use_identity": true,
+    "overrides": {},
+    "view_id": "",
+    "prompt_layer": {}
+   }
+  ],
+  "global_prompt": {},
+  "pixel_draft": {
+   "i-1": {
+    "start": "2"
+   }
+  },
+  "canvas_draft": {
+   "recipes": {
+    "idle": {
+     "edge": "0.05"
+    },
+    "walk": {
+     "finish": true
+    }
+   },
+   "inputs": {
+    "idle": "i-1",
+    "loose": "loose"
+   },
+   "export_ids": [
+    "r1"
+   ],
+   "export_skip": [
+    "loose"
+   ]
+  }
+ },
+ "cases": [
+  {
+   "name": "saved default sizes are not a choice",
+   "fn": "canvasDraft",
+   "args": [
+    {
+     "export_sizes": [
+      128,
+      256
+     ]
+    }
+   ],
+   "expect": {
+    "recipes": {},
+    "inputs": {},
+    "export_ids": [],
+    "export_skip": []
+   }
+  },
+  {
+   "name": "chosen sizes stay",
+   "fn": "canvasDraft",
+   "args": [
+    {
+     "export_sizes": [
+      64
+     ],
+     "export_options": {
+      "formats": [
+       "atlas"
+      ],
+      "zip": true,
+      "metadata": false
+     }
+    }
+   ],
+   "expect": {
+    "recipes": {},
+    "inputs": {},
+    "export_ids": [],
+    "export_skip": [],
+    "export_sizes": [
+     64
+    ],
+    "export_options": {
+     "formats": [
+      "atlas"
+     ],
+     "zip": true,
+     "metadata": false
+    }
+   }
+  },
+  {
+   "name": "one pick per take group, pinned or newest",
+   "fn": "exportPicks",
+   "args": [
+    {
+     "$ref": "project"
+    },
+    {
+     "$ref": "draft"
+    }
+   ],
+   "expect": [
+    {
+     "group": "idle",
+     "pinned": false,
+     "skipped": false,
+     "count": 1,
+     "render": "r4"
+    },
+    {
+     "group": "walk/S",
+     "pinned": true,
+     "skipped": false,
+     "count": 2,
+     "render": "r1"
+    },
+    {
+     "group": "walk/N",
+     "pinned": false,
+     "skipped": false,
+     "count": 1,
+     "render": "r3"
+    },
+    {
+     "group": "missing",
+     "pinned": false,
+     "skipped": false,
+     "count": 1,
+     "render": "r6"
+    },
+    {
+     "group": "loose",
+     "pinned": false,
+     "skipped": true,
+     "count": 1,
+     "render": "r5"
+    }
+   ]
+  },
+  {
+   "name": "each branch lists its raw clips newest first",
+   "fn": "branchSources",
+   "args": [
+    {
+     "$ref": "project"
+    },
+    {
+     "$ref": "draft"
+    }
+   ],
+   "expect": {
+    "walk": [
+     "w-s2",
+     "w-n1",
+     "w-s1"
+    ],
+    "idle": [
+     "i-2",
+     "i-1"
+    ],
+    "loose": [
+     "matte",
+     "loose"
+    ],
+    "gone": [
+     "gone"
+    ]
+   }
+  },
+  {
+   "name": "the pinned raw clip wins",
+   "fn": "rawChoice",
+   "args": [
+    {
+     "$ref": "project"
+    },
+    {
+     "$ref": "draft"
+    }
+   ],
+   "expect": {
+    "walk": [
+     "w-s2",
+     false
+    ],
+    "idle": [
+     "i-1",
+     true
+    ],
+    "loose": [
+     "loose",
+     true
+    ],
+    "gone": [
+     "gone",
+     false
+    ]
+   }
+  },
+  {
+   "name": "why a pick is older than the newest work",
+   "fn": "exportFreshness",
+   "args": [
+    {
+     "$ref": "project"
+    },
+    {
+     "$ref": "draft"
+    }
+   ],
+   "expect": {
+    "idle": null,
+    "walk/S": null,
+    "walk/N": "export.staleFailed",
+    "missing": null,
+    "loose": "export.staleCancelled"
+   }
+  },
+  {
+   "name": "without pins every group follows the newest",
+   "fn": "exportFreshness",
+   "args": [
+    {
+     "$ref": "project"
+    },
+    {
+     "name": "Hero",
+     "action_nodes": [
+      {
+       "id": "walk",
+       "name": "Walk",
+       "directions": [
+        "S",
+        "N"
+       ],
+       "common": {
+        "action": "walk",
+        "seed": "",
+        "background": "auto",
+        "identity_id": "",
+        "auto_pixels": true,
+        "anchor_end": true,
+        "frames": 56,
+        "steps": 40
+       },
+       "loop": true,
+       "use_identity": true,
+       "overrides": {},
+       "view_id": "",
+       "prompt_layer": {}
+      },
+      {
+       "id": "idle",
+       "name": "Idle",
+       "directions": [
+        "S"
+       ],
+       "common": {
+        "action": "idle-breathe",
+        "seed": "",
+        "background": "auto",
+        "identity_id": "",
+        "auto_pixels": true,
+        "anchor_end": true,
+        "frames": 56,
+        "steps": 40
+       },
+       "loop": true,
+       "use_identity": true,
+       "overrides": {},
+       "view_id": "",
+       "prompt_layer": {}
+      }
+     ],
+     "global_prompt": {},
+     "pixel_draft": {
+      "i-1": {
+       "start": "2"
+      }
+     },
+     "canvas_draft": {
+      "recipes": {
+       "idle": {
+        "edge": "0.05"
+       },
+       "walk": {
+        "finish": true
+       }
+      },
+      "inputs": {},
+      "export_ids": [],
+      "export_skip": [
+       "loose"
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "idle": "export.staleUnprocessed",
+    "walk/S": "export.staleRunning",
+    "walk/N": "export.staleFailed",
+    "missing": null,
+    "loose": "export.staleCancelled"
+   }
+  },
+  {
+   "name": "sizes all versions share",
+   "fn": "exportSizes",
+   "args": [
+    {
+     "$ref": "project"
+    },
+    {
+     "$ref": "draft"
+    },
+    [
+     "r1",
+     "r2",
+     "r3"
+    ]
+   ],
+   "expect": [
+    128,
+    256
+   ]
+  },
+  {
+   "name": "no size in common",
+   "fn": "exportSizes",
+   "args": [
+    {
+     "$ref": "project"
+    },
+    {
+     "$ref": "draft"
+    },
+    [
+     "r2",
+     "r4"
+    ]
+   ],
+   "expect": [
+    128
+   ]
+  },
+  {
+   "name": "nothing chosen",
+   "fn": "exportSizes",
+   "args": [
+    {
+     "$ref": "project"
+    },
+    {
+     "$ref": "draft"
+    },
+    []
+   ],
+   "expect": [
+    128,
+    256
+   ]
+  },
+  {
+   "name": "pinning replaces the group's pin",
+   "fn": "pinRender",
+   "args": [
+    {
+     "$ref": "project"
+    },
+    {
+     "$ref": "draft"
+    },
+    "walk/S",
+    "r2"
+   ],
+   "expect": {
+    "recipes": {
+     "idle": {
+      "edge": "0.05"
+     },
+     "walk": {
+      "finish": true
+     }
+    },
+    "inputs": {
+     "idle": "i-1",
+     "loose": "loose"
+    },
+    "export_ids": [
+     "r2"
+    ],
+    "export_skip": [
+     "loose"
+    ]
+   }
+  },
+  {
+   "name": "unpinning follows the newest",
+   "fn": "pinRender",
+   "args": [
+    {
+     "$ref": "project"
+    },
+    {
+     "$ref": "draft"
+    },
+    "walk/S",
+    null
+   ],
+   "expect": {
+    "recipes": {
+     "idle": {
+      "edge": "0.05"
+     },
+     "walk": {
+      "finish": true
+     }
+    },
+    "inputs": {
+     "idle": "i-1",
+     "loose": "loose"
+    },
+    "export_ids": [],
+    "export_skip": [
+     "loose"
+    ]
+   }
+  },
+  {
+   "name": "a new walk takes every ready direction",
+   "fn": "newAction",
+   "args": [
+    {
+     "id": "new",
+     "kind": "walk",
+     "name": "Name",
+     "ready": [
+      "N",
+      "S"
+     ],
+     "preferred": "S",
+     "defaults": {
+      "action": "walk",
+      "seed": "41",
+      "background": "auto",
+      "identity_id": "",
+      "auto_pixels": true,
+      "anchor_end": true,
+      "frames": 56,
+      "steps": 40,
+      "direction": "S",
+      "view_id": "",
+      "prompt": "",
+      "prompt_mode": "studio"
+     }
+    }
+   ],
+   "expect": {
+    "id": "new",
+    "name": "Name",
+    "directions": [
+     "N",
+     "S"
+    ],
+    "common": {
+     "action": "walk",
+     "seed": "41",
+     "background": "auto",
+     "identity_id": "",
+     "auto_pixels": true,
+     "anchor_end": true,
+     "frames": 56,
+     "steps": 40
+    },
+    "loop": true,
+    "use_identity": true,
+    "view_id": "",
+    "prompt_layer": {},
+    "overrides": {}
+   }
+  },
+  {
+   "name": "a template brings its own settings",
+   "fn": "newAction",
+   "args": [
+    {
+     "id": "new",
+     "kind": "custom",
+     "name": "Sword",
+     "ready": [
+      "N",
+      "S"
+     ],
+     "preferred": "N",
+     "defaults": {
+      "action": "walk",
+      "seed": "41",
+      "background": "auto",
+      "identity_id": "",
+      "auto_pixels": true,
+      "anchor_end": true,
+      "frames": 56,
+      "steps": 40,
+      "direction": "S",
+      "view_id": "",
+      "prompt": "",
+      "prompt_mode": "studio"
+     },
+     "template": {
+      "id": "t",
+      "name": {
+       "en": "Sword",
+       "zh-CN": "剑"
+      },
+      "direction": "N",
+      "settings": {
+       "frames": 90
+      },
+      "prompt_layer": {
+       "detailed_description": "Swing"
+      },
+      "loop": false
+     }
+    }
+   ],
+   "expect": {
+    "id": "new",
+    "name": "Sword",
+    "directions": [
+     "N"
+    ],
+    "common": {
+     "action": "custom",
+     "seed": "41",
+     "background": "auto",
+     "identity_id": "",
+     "auto_pixels": true,
+     "anchor_end": true,
+     "frames": 90,
+     "steps": 40
+    },
+    "loop": false,
+    "use_identity": true,
+    "view_id": "",
+    "prompt_layer": {
+     "detailed_description": "Swing"
+    },
+    "overrides": {}
+   }
+  },
+  {
+   "name": "a new idle faces a ready direction",
+   "fn": "newAction",
+   "args": [
+    {
+     "id": "new",
+     "kind": "custom",
+     "name": "Name",
+     "ready": [
+      "N",
+      "S"
+     ],
+     "preferred": "E",
+     "defaults": {
+      "action": "walk",
+      "seed": "41",
+      "background": "auto",
+      "identity_id": "",
+      "auto_pixels": true,
+      "anchor_end": true,
+      "frames": 56,
+      "steps": 40,
+      "direction": "S",
+      "view_id": "",
+      "prompt": "",
+      "prompt_mode": "studio"
+     }
+    }
+   ],
+   "expect": {
+    "id": "new",
+    "name": "Name",
+    "directions": [
+     "N"
+    ],
+    "common": {
+     "action": "custom",
+     "seed": "41",
+     "background": "auto",
+     "identity_id": "",
+     "auto_pixels": true,
+     "anchor_end": true,
+     "frames": 56,
+     "steps": 40
+    },
+    "loop": true,
+    "use_identity": true,
+    "view_id": "",
+    "prompt_layer": {},
+    "overrides": {}
+   }
+  },
+  {
+   "name": "a motion from a video",
+   "fn": "newAction",
+   "args": [
+    {
+     "id": "new",
+     "kind": "custom",
+     "name": "Name",
+     "ready": [
+      "N",
+      "S"
+     ],
+     "preferred": "S",
+     "defaults": {
+      "action": "walk",
+      "seed": "41",
+      "background": "auto",
+      "identity_id": "",
+      "auto_pixels": true,
+      "anchor_end": true,
+      "frames": 56,
+      "steps": 40,
+      "direction": "S",
+      "view_id": "",
+      "prompt": "",
+      "prompt_mode": "studio"
+     },
+     "source": {
+      "kind": "skeleton",
+      "ref": "ref1",
+      "strength": 1,
+      "clean": false
+     }
+    }
+   ],
+   "expect": {
+    "id": "new",
+    "name": "Name",
+    "directions": [
+     "S"
+    ],
+    "common": {
+     "action": "custom",
+     "seed": "41",
+     "background": "auto",
+     "identity_id": "",
+     "auto_pixels": true,
+     "anchor_end": false,
+     "frames": 56,
+     "steps": 40
+    },
+    "loop": true,
+    "use_identity": true,
+    "view_id": "",
+    "prompt_layer": {
+     "detailed_description": "The character performs the movement of the reference motion in full, keeping their own outfit, proportions and props."
+    },
+    "overrides": {},
+    "motion_source": {
+     "kind": "skeleton",
+     "ref": "ref1",
+     "strength": 1,
+     "clean": false
+    }
+   }
+  },
+  {
+   "name": "a run starts with a stricter edge",
+   "fn": "addAction",
+   "args": [
+    {
+     "$ref": "draft"
+    },
+    {
+     "id": "run",
+     "name": "Run",
+     "directions": [
+      "S"
+     ],
+     "common": {
+      "action": "run",
+      "seed": "",
+      "background": "auto",
+      "identity_id": "",
+      "auto_pixels": true,
+      "anchor_end": true,
+      "frames": 56,
+      "steps": 40
+     },
+     "loop": true,
+     "use_identity": true,
+     "overrides": {},
+     "view_id": "",
+     "prompt_layer": {}
+    },
+    null
+   ],
+   "expect": {
+    "name": "Hero",
+    "action_nodes": [
+     {
+      "id": "walk",
+      "name": "Walk",
+      "directions": [
+       "S",
+       "N"
+      ],
+      "common": {
+       "action": "walk",
+       "seed": "",
+       "background": "auto",
+       "identity_id": "",
+       "auto_pixels": true,
+       "anchor_end": true,
+       "frames": 56,
+       "steps": 40
+      },
+      "loop": true,
+      "use_identity": true,
+      "overrides": {},
+      "view_id": "",
+      "prompt_layer": {}
+     },
+     {
+      "id": "idle",
+      "name": "Idle",
+      "directions": [
+       "S"
+      ],
+      "common": {
+       "action": "idle-breathe",
+       "seed": "",
+       "background": "auto",
+       "identity_id": "",
+       "auto_pixels": true,
+       "anchor_end": true,
+       "frames": 56,
+       "steps": 40
+      },
+      "loop": true,
+      "use_identity": true,
+      "overrides": {},
+      "view_id": "",
+      "prompt_layer": {}
+     },
+     {
+      "id": "run",
+      "name": "Run",
+      "directions": [
+       "S"
+      ],
+      "common": {
+       "action": "run",
+       "seed": "",
+       "background": "auto",
+       "identity_id": "",
+       "auto_pixels": true,
+       "anchor_end": true,
+       "frames": 56,
+       "steps": 40
+      },
+      "loop": true,
+      "use_identity": true,
+      "overrides": {},
+      "view_id": "",
+      "prompt_layer": {}
+     }
+    ],
+    "global_prompt": {},
+    "pixel_draft": {
+     "i-1": {
+      "start": "2"
+     }
+    },
+    "canvas_draft": {
+     "recipes": {
+      "idle": {
+       "edge": "0.05"
+      },
+      "walk": {
+       "finish": true
+      },
+      "run": {
+       "edge": "0.08"
+      }
+     },
+     "inputs": {
+      "idle": "i-1",
+      "loose": "loose"
+     },
+     "export_ids": [
+      "r1"
+     ],
+     "export_skip": [
+      "loose"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a copy keeps the finishing recipe",
+   "fn": "addAction",
+   "args": [
+    {
+     "$ref": "draft"
+    },
+    {
+     "id": "idle2",
+     "name": "Idle2",
+     "directions": [
+      "S"
+     ],
+     "common": {
+      "action": "idle-breathe",
+      "seed": "",
+      "background": "auto",
+      "identity_id": "",
+      "auto_pixels": true,
+      "anchor_end": true,
+      "frames": 56,
+      "steps": 40
+     },
+     "loop": true,
+     "use_identity": true,
+     "overrides": {},
+     "view_id": "",
+     "prompt_layer": {}
+    },
+    "idle"
+   ],
+   "expect": {
+    "name": "Hero",
+    "action_nodes": [
+     {
+      "id": "walk",
+      "name": "Walk",
+      "directions": [
+       "S",
+       "N"
+      ],
+      "common": {
+       "action": "walk",
+       "seed": "",
+       "background": "auto",
+       "identity_id": "",
+       "auto_pixels": true,
+       "anchor_end": true,
+       "frames": 56,
+       "steps": 40
+      },
+      "loop": true,
+      "use_identity": true,
+      "overrides": {},
+      "view_id": "",
+      "prompt_layer": {}
+     },
+     {
+      "id": "idle",
+      "name": "Idle",
+      "directions": [
+       "S"
+      ],
+      "common": {
+       "action": "idle-breathe",
+       "seed": "",
+       "background": "auto",
+       "identity_id": "",
+       "auto_pixels": true,
+       "anchor_end": true,
+       "frames": 56,
+       "steps": 40
+      },
+      "loop": true,
+      "use_identity": true,
+      "overrides": {},
+      "view_id": "",
+      "prompt_layer": {}
+     },
+     {
+      "id": "idle2",
+      "name": "Idle2",
+      "directions": [
+       "S"
+      ],
+      "common": {
+       "action": "idle-breathe",
+       "seed": "",
+       "background": "auto",
+       "identity_id": "",
+       "auto_pixels": true,
+       "anchor_end": true,
+       "frames": 56,
+       "steps": 40
+      },
+      "loop": true,
+      "use_identity": true,
+      "overrides": {},
+      "view_id": "",
+      "prompt_layer": {}
+     }
+    ],
+    "global_prompt": {},
+    "pixel_draft": {
+     "i-1": {
+      "start": "2"
+     }
+    },
+    "canvas_draft": {
+     "recipes": {
+      "idle": {
+       "edge": "0.05"
+      },
+      "walk": {
+       "finish": true
+      },
+      "idle2": {
+       "edge": "0.05"
+      }
+     },
+     "inputs": {
+      "idle": "i-1",
+      "loose": "loose"
+     },
+     "export_ids": [
+      "r1"
+     ],
+     "export_skip": [
+      "loose"
+     ]
+    }
+   }
+  },
+  {
+   "name": "removing a motion leaves its clips configured",
+   "fn": "dropAction",
+   "args": [
+    {
+     "$ref": "draft"
+    },
+    {
+     "$ref": "project"
+    },
+    "idle"
+   ],
+   "expect": {
+    "name": "Hero",
+    "action_nodes": [
+     {
+      "id": "walk",
+      "name": "Walk",
+      "directions": [
+       "S",
+       "N"
+      ],
+      "common": {
+       "action": "walk",
+       "seed": "",
+       "background": "auto",
+       "identity_id": "",
+       "auto_pixels": true,
+       "anchor_end": true,
+       "frames": 56,
+       "steps": 40
+      },
+      "loop": true,
+      "use_identity": true,
+      "overrides": {},
+      "view_id": "",
+      "prompt_layer": {}
+     }
+    ],
+    "global_prompt": {},
+    "pixel_draft": {
+     "i-1": {
+      "start": "2"
+     }
+    },
+    "canvas_draft": {
+     "recipes": {
+      "walk": {
+       "finish": true
+      },
+      "i-2": {
+       "edge": "0.05"
+      },
+      "i-1": {
+       "edge": "0.05"
+      }
+     },
+     "inputs": {
+      "loose": "loose",
+      "i-1": "i-1"
+     },
+     "export_ids": [
+      "r1"
+     ],
+     "export_skip": [
+      "loose"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a walk take becomes a card with one direction",
+   "fn": "actionFromRecipe",
+   "args": [
+    {
+     "draft": {
+      "action": "walk",
+      "seed": "41",
+      "background": "auto",
+      "identity_id": "d1",
+      "auto_pixels": true,
+      "anchor_end": true,
+      "frames": 56,
+      "steps": 40,
+      "direction": "N",
+      "view_id": "v1",
+      "prompt": "",
+      "prompt_mode": "studio"
+     },
+     "name": "Old",
+     "loop": false,
+     "omitted_guides": 0,
+     "prompt_layer": {
+      "summary": "x"
+     },
+     "direction_detail": "arm",
+     "legacy_prompt": "",
+     "legacy_full_body": false
+    },
+    "new"
+   ],
+   "expect": {
+    "id": "new",
+    "name": "Old",
+    "directions": [
+     "N"
+    ],
+    "common": {
+     "action": "walk",
+     "seed": "41",
+     "background": "auto",
+     "identity_id": "d1",
+     "auto_pixels": true,
+     "anchor_end": true,
+     "frames": 56,
+     "steps": 40
+    },
+    "loop": false,
+    "use_identity": true,
+    "view_id": "",
+    "prompt_layer": {
+     "summary": "x"
+    },
+    "overrides": {
+     "N": {
+      "view_id": "v1",
+      "prompt_layer": {
+       "direction_detail": "arm"
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "an idle take keeps an archived prompt",
+   "fn": "actionFromRecipe",
+   "args": [
+    {
+     "draft": {
+      "action": "idle-look",
+      "seed": "41",
+      "background": "auto",
+      "identity_id": "d1",
+      "auto_pixels": true,
+      "anchor_end": true,
+      "frames": 56,
+      "steps": 40,
+      "direction": "N",
+      "view_id": "v1",
+      "prompt": "",
+      "prompt_mode": "studio"
+     },
+     "name": "Old",
+     "loop": false,
+     "omitted_guides": 0,
+     "prompt_layer": {
+      "summary": "x"
+     },
+     "direction_detail": "",
+     "legacy_prompt": "old",
+     "legacy_full_body": true
+    },
+    "new"
+   ],
+   "expect": {
+    "id": "new",
+    "name": "Old",
+    "directions": [
+     "N"
+    ],
+    "common": {
+     "action": "idle-look",
+     "seed": "41",
+     "background": "auto",
+     "identity_id": "d1",
+     "auto_pixels": true,
+     "anchor_end": true,
+     "frames": 56,
+     "steps": 40
+    },
+    "loop": false,
+    "use_identity": true,
+    "view_id": "v1",
+    "prompt_layer": {
+     "summary": "x"
+    },
+    "overrides": {},
+    "legacy_prompt": "old",
+    "legacy_full_body": true
+   }
+  },
+  {
+   "name": "a skeleton releases the end pose",
+   "fn": "withMotionSource",
+   "args": [
+    {
+     "id": "idle",
+     "name": "Idle",
+     "directions": [
+      "S"
+     ],
+     "common": {
+      "action": "idle-breathe",
+      "seed": "",
+      "background": "auto",
+      "identity_id": "",
+      "auto_pixels": true,
+      "anchor_end": true,
+      "frames": 56,
+      "steps": 40
+     },
+     "loop": true,
+     "use_identity": true,
+     "overrides": {},
+     "view_id": "",
+     "prompt_layer": {}
+    },
+    {
+     "kind": "skeleton",
+     "ref": "ref1",
+     "strength": 1,
+     "clean": false
+    },
+    124
+   ],
+   "expect": {
+    "id": "idle",
+    "name": "Idle",
+    "directions": [
+     "S"
+    ],
+    "common": {
+     "action": "idle-breathe",
+     "seed": "",
+     "background": "auto",
+     "identity_id": "",
+     "auto_pixels": true,
+     "anchor_end": false,
+     "frames": 124,
+     "steps": 40
+    },
+    "loop": true,
+    "use_identity": true,
+    "overrides": {},
+    "view_id": "",
+    "prompt_layer": {},
+    "motion_source": {
+     "kind": "skeleton",
+     "ref": "ref1",
+     "strength": 1,
+     "clean": false
+    }
+   }
+  },
+  {
+   "name": "a new reference uses all it covers",
+   "fn": "withMotionSource",
+   "args": [
+    {
+     "id": "idle",
+     "name": "Idle",
+     "directions": [
+      "S"
+     ],
+     "common": {
+      "action": "idle-breathe",
+      "seed": "",
+      "background": "auto",
+      "identity_id": "",
+      "auto_pixels": true,
+      "anchor_end": true,
+      "frames": 56,
+      "steps": 40
+     },
+     "loop": true,
+     "use_identity": true,
+     "overrides": {},
+     "view_id": "",
+     "prompt_layer": {},
+     "motion_source": {
+      "kind": "skeleton",
+      "ref": "ref1",
+      "strength": 1,
+      "clean": false
+     }
+    },
+    {
+     "kind": "video",
+     "ref": "ref2"
+    },
+    39
+   ],
+   "expect": {
+    "id": "idle",
+    "name": "Idle",
+    "directions": [
+     "S"
+    ],
+    "common": {
+     "action": "idle-breathe",
+     "seed": "",
+     "background": "auto",
+     "identity_id": "",
+     "auto_pixels": true,
+     "anchor_end": true,
+     "frames": 39,
+     "steps": 40
+    },
+    "loop": true,
+    "use_identity": true,
+    "overrides": {},
+    "view_id": "",
+    "prompt_layer": {},
+    "motion_source": {
+     "kind": "video",
+     "ref": "ref2"
+    }
+   }
+  },
+  {
+   "name": "the same reference keeps a shorter length",
+   "fn": "withMotionSource",
+   "args": [
+    {
+     "id": "idle",
+     "name": "Idle",
+     "directions": [
+      "S"
+     ],
+     "common": {
+      "action": "idle-breathe",
+      "seed": "",
+      "background": "auto",
+      "identity_id": "",
+      "auto_pixels": true,
+      "anchor_end": true,
+      "frames": 56,
+      "steps": 40
+     },
+     "loop": true,
+     "use_identity": true,
+     "overrides": {},
+     "view_id": "",
+     "prompt_layer": {},
+     "motion_source": {
+      "kind": "video",
+      "ref": "ref1"
+     }
+    },
+    {
+     "kind": "skeleton",
+     "ref": "ref1",
+     "strength": 1,
+     "clean": false
+    },
+    124
+   ],
+   "expect": {
+    "id": "idle",
+    "name": "Idle",
+    "directions": [
+     "S"
+    ],
+    "common": {
+     "action": "idle-breathe",
+     "seed": "",
+     "background": "auto",
+     "identity_id": "",
+     "auto_pixels": true,
+     "anchor_end": false,
+     "frames": 56,
+     "steps": 40
+    },
+    "loop": true,
+    "use_identity": true,
+    "overrides": {},
+    "view_id": "",
+    "prompt_layer": {},
+    "motion_source": {
+     "kind": "skeleton",
+     "ref": "ref1",
+     "strength": 1,
+     "clean": false
+    }
+   }
+  },
+  {
+   "name": "text again",
+   "fn": "withMotionSource",
+   "args": [
+    {
+     "id": "idle",
+     "name": "Idle",
+     "directions": [
+      "S"
+     ],
+     "common": {
+      "action": "idle-breathe",
+      "seed": "",
+      "background": "auto",
+      "identity_id": "",
+      "auto_pixels": true,
+      "anchor_end": true,
+      "frames": 56,
+      "steps": 40
+     },
+     "loop": true,
+     "use_identity": true,
+     "overrides": {},
+     "view_id": "",
+     "prompt_layer": {},
+     "motion_source": {
+      "kind": "skeleton",
+      "ref": "ref1",
+      "strength": 1,
+      "clean": false
+     }
+    },
+    null,
+    null
+   ],
+   "expect": {
+    "id": "idle",
+    "name": "Idle",
+    "directions": [
+     "S"
+    ],
+    "common": {
+     "action": "idle-breathe",
+     "seed": "",
+     "background": "auto",
+     "identity_id": "",
+     "auto_pixels": true,
+     "anchor_end": true,
+     "frames": 56,
+     "steps": 40
+    },
+    "loop": true,
+    "use_identity": true,
+    "overrides": {},
+    "view_id": "",
+    "prompt_layer": {}
+   }
+  }
+ ]
+}

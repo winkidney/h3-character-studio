@@ -6,3 +6,5 @@
 - `make dev` 构建并启动桌面端。
 - `make test` 跑 Python 测试。已有虚拟环境时可用 `make test PYTHON=.venv/bin/python`。
 - `npm --prefix desktop test` 跑 Electron 测试，Linux 需 Xvfb。
+
+桌面版和 `rift-frame` 命令的功能必须对齐，改动能力前先读 [CONTRIBUTING.md](CONTRIBUTING.md)。

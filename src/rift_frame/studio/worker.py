@@ -17,7 +17,7 @@ import traceback
 import urllib.error
 
 from .. import core, generation, workflow
-from . import bundle, canvas, tela, edge_worker, h3_api, home_lock, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, reference_motion, runtime, samples, shares, updates
+from . import bundle, canvas, cli_parity, tela, edge_worker, h3_api, home_lock, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, reference_motion, runtime, samples, shares, updates
 from ..motion_ref import graphs as motion_graphs
 from . import postprocess
 from .aw import chroma, dark_edges
@@ -33,7 +33,7 @@ class Studio:
     def __init__(self, home, sample, manifest_sha256=None, preset_folder=None,
                  *, prepare_h3=False, checkout=None, dev_runtime=None, matting=None,
                  matting_url=matting_tool.MANIFEST_URL, library_opener=None, online_library=True,
-                 update_url=updates.UPDATE_URL):
+                 update_url=updates.UPDATE_URL, open_root=None, queue="all", strict_params=False):
         self.home, self.sample = Path(home).resolve(), Path(sample).resolve()
         self.home.mkdir(parents=True, exist_ok=True)
         self.models = install.Models(self.home)
@@ -68,15 +68,20 @@ class Studio:
         self.opened = {}
         self.active = None
         self.recent_file = self.home / "recent.json"
+        self.strict_params = strict_params
+        self.own_jobs = set() if queue == "own" else None
         # Only re-open the last project. Queued work in other projects waits until opened.
         self.recent = install.read_json(self.recent_file) if self.recent_file.exists() else []
-        if self.recent:
+        if open_root is not None:
+            self.open(open_root)  # a project asked for by name must open, or say why it cannot
+        elif self.recent:
             try:
                 self.open(self.recent[0])
             except (OSError, ValueError):
                 pass
         self.scheduler = threading.Thread(target=self.schedule, name="studio-queue", daemon=True)
-        self.scheduler.start()
+        if queue != "none":
+            self.scheduler.start()
         self.h3_preparer = None
         if prepare_h3:
             self.h3_preparer = threading.Thread(target=self.prepare_h3, name="studio-h3-setup", daemon=True)
@@ -221,6 +226,10 @@ class Studio:
         return self.running_job or native_active or (self.h3_status or {}).get("phase") in ("checking", "starting")
 
     def can_run(self, p, task):
+        if self.own_jobs is not None and task["id"] not in self.own_jobs:
+            if task["retry_of"] not in self.own_jobs:
+                return False  # left waiting by someone else; a command only runs what it asked for
+            self.own_jobs.add(task["id"])
         status = self.h3_status
         if status is None:
             return True
@@ -391,9 +400,9 @@ class Studio:
             raise ValueError("Generate at most 32 clips at once")
         self.require_reference_models(takes)
         self.require_h3(takes)
-        p.enqueue([("h3", row, None) for row in takes], workspace=workspace)
+        ids = p.enqueue([("h3", row, None) for row in takes], workspace=workspace)
         self.wake.set()
-        return self.current()
+        return dict(self.current(), enqueued=ids)
 
     def sample_target(self, key=None):
         try:
@@ -687,6 +696,15 @@ class Studio:
             self.gpu.release()
 
     def dispatch(self, method, args):
+        if self.strict_params:
+            cli_parity.check_request(method, args)
+        result = self.handle(method, args)
+        if self.own_jobs is not None and isinstance(result, dict):
+            self.own_jobs.update(result.get("enqueued") or ())
+            self.wake.set()
+        return result
+
+    def handle(self, method, args):
         if method == "state":
             return self.current()
         if method == "update.check":
@@ -865,6 +883,7 @@ class Studio:
             return self.current()
         if not p or p.get("id") != args.get("project"):
             raise Notice("error.projectRequired", "Open a Studio project first, or refresh the active project")
+        enqueued = None
         if method == "project.save":
             p.save_workspace(self.workspace(p, args))
         elif method in postprocess.PROJECT_OPS:
@@ -875,8 +894,8 @@ class Studio:
             return self.queue_nodes(p, args)
         elif method == "motionRef.import":
             row = reference_motion.import_clip(p, args["path"])
-            self.start_job(p, "motion-preview", reference_motion.preview_job(row))
-            return dict(self.current(), reference_motion=row["id"])
+            job = self.start_job(p, "motion-preview", reference_motion.preview_job(row))
+            return dict(self.current(), reference_motion=row["id"], enqueued=[job])
         elif method == "motionRef.update":
             reference_motion.update(p, args.get("id"), args.get("fields"))
         elif method == "motionRef.extract":
@@ -886,14 +905,14 @@ class Studio:
                              {"group": "reference-motion"})
             if not self.runtime.available():
                 raise Notice("h3Setup.notReady", "Prepare H3 before reading poses")
-            self.start_job(p, "motion-extract", spec)
+            enqueued = [self.start_job(p, "motion-extract", spec)]
         elif method == "motionRef.approve":
             reference_motion.approve(p, args.get("id"), args.get("approved"))
         elif method == "motionRef.remove":
             reference_motion.remove(p, args.get("id"), p.get("action_nodes"))
         elif method == "motionRef.retryPreview":
             row = reference_motion.entry(p, args.get("id"))
-            self.start_job(p, "motion-preview", reference_motion.preview_job(row))
+            enqueued = [self.start_job(p, "motion-preview", reference_motion.preview_job(row))]
         elif method == "h3.previewPrompt":
             return motion.preview_node(p, args["action"], args["direction"],
                                        motion.prompt_layer(args.get("global_prompt", p.get("global_prompt"))))
@@ -1082,7 +1101,7 @@ class Studio:
             options = (pixels.options_from_draft(source["mode"], args["recipe"], loop=source.get("provenance", {}).get("loop", True))
                        if "recipe" in args else pixels.freeze_options(source, args.get("options", {}), new_job=True))
             pixels.validate_options(source, options)
-            self.start_job(p, "pixels", dict(label=source["label"], source=source, options=options))
+            enqueued = [self.start_job(p, "pixels", dict(label=source["label"], source=source, options=options))]
         elif method == "pixels.edge_failure":
             job = p.job(args["id"])
             if job["kind"] != "pixels" or job["state"] != "failed":
@@ -1117,8 +1136,9 @@ class Studio:
                 raise ValueError("Image generation is no longer available")
             if job["state"] == "unknown" and job["kind"] == "h3":
                 p.update(job["id"], "reconcile")
+                enqueued = [job["id"]]
             elif job["state"] in ("failed", "interrupted", "cancelled"):
-                p.enqueue([(job["kind"], job["spec"], job["id"])])
+                enqueued = p.enqueue([(job["kind"], job["spec"], job["id"])])
             else:
                 raise ValueError("This task cannot be retried now")
         elif method == "native.open":
@@ -1127,7 +1147,8 @@ class Studio:
         else:
             raise ValueError("Unsupported Studio operation")
         self.wake.set()
-        return self.current()
+        # The command line waits for exactly the tasks its request created.
+        return dict(self.current(), enqueued=enqueued) if enqueued else self.current()
 
     def update_setup(self, message):
         self.setup_progress = message
@@ -1467,7 +1488,8 @@ class Studio:
             self.admission.notify_all()
         self.wake.set()
         self.h3_wake.set()
-        self.scheduler.join(timeout=1)
+        if self.scheduler.ident:
+            self.scheduler.join(timeout=1)
         if self.h3_preparer:
             self.h3_preparer.join(timeout=2)
         try:
@@ -1475,7 +1497,8 @@ class Studio:
                 print("A legacy ComfyUI instance did not accept shutdown", file=sys.stderr)
         except Exception:
             traceback.print_exc(file=sys.stderr)
-        self.scheduler.join(timeout=1)
+        if self.scheduler.ident:
+            self.scheduler.join(timeout=1)
         # In the desktop worker, dispatch threads can still be reading a
         # project after stop was set. Drain them before releasing SQLite.
         if drain_requests is not None:
@@ -1512,6 +1535,11 @@ def main():
     parser.add_argument("--matting-url", default=matting_tool.MANIFEST_URL)
     parser.add_argument("--no-online-library", action="store_true")
     parser.add_argument("--update-url", default=updates.UPDATE_URL)
+    parser.add_argument("--open", type=Path, help="Project to open instead of the most recent one")
+    parser.add_argument("--queue", choices=("all", "own", "none"), default="all",
+                        help="Which waiting tasks to run: all, only those requested from this worker, or none")
+    parser.add_argument("--no-prepare-h3", action="store_true", help="Do not check or start the local H3 service")
+    parser.add_argument("--strict-params", action="store_true", help="Refuse request fields cli_parity.py does not list")
     parser.add_argument("--cli-command", help="The command that started this worker; without it the desktop app did")
     args = parser.parse_args()
     tree = OwnedTree() if args.owned_process_tree else None
@@ -1526,8 +1554,9 @@ def main():
         # Before Studio opens a project: opening marks running work as interrupted.
         lock.acquire()
         app = Studio(args.home, args.sample, manifest_sha256=pin, preset_folder=args.presets,
-                     prepare_h3=True, checkout=checkout, dev_runtime=args.dev_runtime, matting=args.matting_tool,
-                     matting_url=args.matting_url, online_library=not args.no_online_library, update_url=args.update_url)
+                     prepare_h3=not args.no_prepare_h3, checkout=checkout, dev_runtime=args.dev_runtime, matting=args.matting_tool,
+                     matting_url=args.matting_url, online_library=not args.no_online_library, update_url=args.update_url,
+                     open_root=args.open, queue=args.queue, strict_params=args.strict_params)
     except Exception as error:
         startup_failed(error)
         lock.release()

@@ -18,6 +18,7 @@ import {PromptDialog} from './prompt-editor';
 import {useImageImport} from './image-check';
 import {h3StatusMessage} from './settings';
 import {MotionSourceSection, sourceFrames} from './reference-motion';
+import {withMotionSource} from './action-model';
 import {asset, directions, type ActionNode, type Direction, type DirectionOverride, type Invoke, type MotionCommon,
   type MotionSubmission, type Project, type PromptLayer, type State} from './types';
 
@@ -187,16 +188,8 @@ function MotionSettings({node,focused,chosen,selectDirection,onChange,onDuplicat
       </div>
     </section>
     {!directional&&<MotionSourceSection node={node} project={project} state={state} direction={focused}
-      onChange={motion_source=>onChange(row=>{
-        const next={...row,motion_source};
-        const limit=sourceFrames(next,project,state.h3_options.frames);
-        const common={...row.common};
-        // A skeleton ends wherever the clip ends; pinning the last frame to the start pose would fight it.
-        if(motion_source?.kind==='skeleton'&&row.motion_source?.kind!=='skeleton')common.anchor_end=false;
-        // A new reference starts at the longest length it covers; the user can shorten it when VRAM is tight.
-        if(limit&&(motion_source?.ref!==row.motion_source?.ref||common.frames>limit))common.frames=limit;
-        return {...next,common};
-      })}
+      onChange={source=>onChange(row=>withMotionSource(row,source,
+        sourceFrames({...row,motion_source:source},project,state.h3_options.frames)))}
       onOpenRef={onMotionRef} onSettings={onH3Settings}
       onDirection={d=>onChange(row=>({...row,directions:[d],view_id:''}))}/>}
     <section className="editor-section">

@@ -3,6 +3,7 @@ import {useEffect, useRef, useState} from 'react';
 import {ArrowDownRightIcon, CopyIcon, FilmIcon, ImagesIcon, ListChecksIcon, PlusIcon, Trash2Icon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogClose, DialogTrigger} from '@/components/ui/dialog';
+import {actionFromRecipe, addAction as withAction, dropAction, newAction} from './action-model';
 import {Canvas, StatusPill, type CardFocus, type CardLink, type CardSpec} from './canvas';
 import {branchFor, branchSources, designId, exportId, exportPicks, firstActionId, pinRender, pixelId, pixelIssue, postId, rawChoice,
   renderGroup, renderOrder, exportSizes, takeGroup, taskActive} from './canvas-model';
@@ -26,8 +27,6 @@ import {asset, directions, type ActionNode, type ActionTemplate, type CanvasDraf
 
 const uid=()=> 'r-'+crypto.randomUUID().replaceAll('-','');
 const sharedPixel:PixelSettings={};
-const fromVideoPrompt='The character performs the movement of the reference motion in full, keeping their own outfit, '+
-  'proportions and props.';
 const independentMotions=['idle-breathe','idle-look','idle-tail','dance','custom'] as const;
 
 // Stays clickable when blocked: the dialog then says why no motion can be added.
@@ -99,21 +98,10 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
   const sourceById=new Map(project.sources.map(source=>[source.id,source]));
   const addAction=(kind:Motion,template?:ActionTemplate,copy?:ActionNode,source?:MotionSource)=>{
     if(!canAdd)return;
-    const {direction:_,view_id:__,prompt:___,prompt_mode:____,...defaults}=state.h3_options.defaults;
-    const preferred=template?.direction??direction;
-    const node:ActionNode=copy?{...copy,id:uid(),name:t('action.copyName',{name:copy.name}).slice(0,80)}:
-      {id:uid(),name:template?.name[locale]??t(`motion.${kind}`),
-        directions:isDirectionalMotion(kind)?readyDirections:[readyDirections.includes(preferred)?preferred:readyDirections[0]],
-        common:{...defaults,...template?.settings,action:kind,...source?.kind==='skeleton'?{anchor_end:false}:{}},
-        loop:template?.loop??true,use_identity:true,view_id:'',prompt_layer:template?.prompt_layer??{},overrides:{},
-        // The reference carries the movement; this starting prompt only has to say so, and the user refines it.
-        ...source?{motion_source:source,name:t('motionRef.cardName'),prompt_layer:{detailed_description:fromVideoPrompt}}:{}};
-    update(current=>{
-      const canvas=current.canvas_draft;
-      const recipe=copy?canvas.recipes[copy.id]:kind==='run'?{edge:'0.08'}:undefined;
-      return {...current,action_nodes:[...current.action_nodes,node],
-        canvas_draft:recipe?{...canvas,recipes:{...canvas.recipes,[node.id]:recipe}}:canvas};
-    });
+    const node=copy?{...copy,id:uid(),name:t('action.copyName',{name:copy.name}).slice(0,80)}:
+      newAction({id:uid(),kind,name:source?t('motionRef.cardName'):template?.name[locale]??t(`motion.${kind}`),
+        ready:readyDirections,preferred:template?.direction??direction,defaults:state.h3_options.defaults,template,source});
+    update(current=>withAction(current,node,copy?.id));
     jump(node.id);
   };
   // Removing is not undoable, so it asks first; raw clips the motion already made stay, each on its own finishing card.
@@ -123,17 +111,8 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
     const tasks=project.jobs.filter(job=>job.kind==='h3'&&job.action_id===id&&taskActive(job)).length;
     const notes=[clips&&t('action.removeKeeps',{count:clips}),tasks&&t('action.removeTasks',{count:tasks})].filter(Boolean);
     if(!window.confirm([t('action.removeConfirm',{name}),...notes].join('\n\n')))return;
-    dropAction(id);
+    update(current=>dropAction(current,project,id));
   };
-  const dropAction=(id:string)=>update(current=>{
-    const {inputs,recipes}=current.canvas_draft;
-    const nextInputs={...inputs}, nextRecipes={...recipes};
-    delete nextInputs[id];delete nextRecipes[id];
-    if(inputs[id])nextInputs[inputs[id]]=inputs[id];
-    if(recipes[id])for(const source of branches.get(id)??[])nextRecipes[source.id]=recipes[id];
-    return {...current,action_nodes:current.action_nodes.filter(a=>a.id!==id),
-      canvas_draft:{...current.canvas_draft,inputs:nextInputs,recipes:nextRecipes}};
-  });
   // No id imports a new clip first; the dialog then walks it from interval to approval.
   const openMotionRef=async(id?:string)=>{
     const ref=id??await importClip(run);
@@ -150,13 +129,7 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
     if(!canAdd)return;
     const recipe=await run('h3.recipe',input) as EditableRecipe|undefined;
     if(!recipe)return;
-    const {direction,view_id,prompt:_,prompt_mode:__,...common}=recipe.draft;
-    const directional=isDirectionalMotion(common.action);
-    const delta={view_id:view_id||undefined,prompt_layer:recipe.direction_detail?{direction_detail:recipe.direction_detail}:undefined};
-    const node:ActionNode={id:uid(),name:recipe.name,directions:[direction],common,loop:recipe.loop,
-      use_identity:!!common.identity_id,view_id:directional?'':view_id,
-      prompt_layer:recipe.prompt_layer,legacy_prompt:recipe.legacy_prompt||undefined,legacy_full_body:recipe.legacy_full_body||undefined,
-      overrides:directional?{[direction]:delta}:{}};
+    const node=actionFromRecipe(recipe,uid());
     update(current=>({...current,action_nodes:[...current.action_nodes,node]}));
     if(recipe.omitted_guides)onGuides(recipe.omitted_guides);
     jump(node.id);

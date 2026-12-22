@@ -1,4 +1,5 @@
 """`rift-frame postprocess`: the palette pass on any PNG frames, without a Studio project. Uses only the engine."""
+import argparse
 import json
 from pathlib import Path
 
@@ -68,7 +69,9 @@ def run(frames, output, profile=None, samples=None, originals=None, crop=None):
 
 
 def add_parser(sub):
-    q = sub.add_parser("postprocess", help="Map PNG frames to one character palette")
+    q = sub.add_parser("postprocess", help="Map PNG frames to one character palette",
+                       formatter_class=argparse.RawDescriptionHelpFormatter,
+                       epilog="Example:\n  rift-frame postprocess a.png b.png --output ./mapped")
     q.add_argument("frames", nargs="+", type=Path)
     q.add_argument("--output", required=True, type=Path)
     q.add_argument("--profile", type=Path, help="Profile JSON exported from Studio, or an export's postprocess-profile.json (default: auto)")

@@ -97,6 +97,8 @@ function launchWorker() {
   if (app.isPackaged) args.push('--runtime-pin', path.join(bundle, 'runtime-pin.txt'));
   else {
     args.push('--dev-root', repo);
+    // A request field the command line does not know fails here, and so in the desktop tests.
+    args.push('--strict-params');
     if (process.env.RIFT_FRAME_DEV_RUNTIME) args.push('--dev-runtime', process.env.RIFT_FRAME_DEV_RUNTIME);
   }
   const env = {...process.env, PYTHONPATH: app.isPackaged ? path.join(bundle, 'source') : path.join(repo, 'src'),
