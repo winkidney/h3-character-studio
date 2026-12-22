@@ -283,6 +283,17 @@ class Following(unittest.TestCase):
             self.assertEqual(caught.exception.key, key)
 
 
+class Encoding(CliCase):
+    def test_text_crosses_pipes_as_utf_8_whatever_the_system_uses(self):
+        legacy = {"PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+        self.run_cli("project", "new", self.root / "hero", "--name", "阿澄", **legacy)
+        self.run_cli("project", "character", "--prompt", "subject_definitions=-", input="银色短发", **legacy)
+        shown = json.dumps(self.run_cli("project", "show", **legacy), ensure_ascii=False)
+        self.assertIn("阿澄", shown)
+        self.assertIn("银色短发", shown)
+        self.assertIn("没有", self.run_cli("project", "open", self.root / "没有", code=2, **legacy)["error"])
+
+
 class Installations(unittest.TestCase):
     def test_every_layout_is_found(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -300,7 +311,7 @@ class Installations(unittest.TestCase):
             self.assertNotIn("--strict-params", args)
             with self.assertRaises(Notice):
                 resources.locate(root / "lib", root / "nothing")
-        self.assertEqual(resources.locate().kind, "checkout")
+        self.assertEqual(resources.locate(REPO / "src").kind, "checkout")
 
 
 if __name__ == "__main__":

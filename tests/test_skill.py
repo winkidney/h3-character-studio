@@ -117,7 +117,7 @@ class Wheel(unittest.TestCase):
         # setuptools does not look into subfolders here, so a new folder has to be listed.
         listed = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]["data-files"]
         packed = {file for patterns in listed.values() for pattern in patterns for file in REPO.glob(pattern) if file.is_file()}
-        found = resources.locate()
+        found = resources.locate(REPO / "src")
         for folder in (found.sample, found.presets, found.skills):
             wanted = {file for file in folder.rglob("*") if file.is_file()}
             self.assertEqual(sorted(map(str, wanted - packed)), [])

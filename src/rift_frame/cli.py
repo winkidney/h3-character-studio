@@ -95,14 +95,14 @@ def execute(args):
         return dict(id=spec["id"], settings=settings, references={k: v["master_sha256"] for k, v in references.items()})
     if c == "download-models": return setup.download_models(args.models_dir)
     if c == "prepare-runtime":
-        overrides = yaml.safe_load(args.model_files.read_text()) if args.model_files else None
-        caches = yaml.safe_load(args.source_caches.read_text()) if args.source_caches else None
+        overrides = yaml.safe_load(args.model_files.read_text(encoding="utf-8")) if args.model_files else None
+        caches = yaml.safe_load(args.source_caches.read_text(encoding="utf-8")) if args.source_caches else None
         return setup.prepare(args.runtime, args.models_dir, overrides, install_gpu=args.install_gpu, source_caches=caches, wheelhouse=args.wheelhouse)
     if c == "serve":
         if not 1024 <= args.port <= 65535: raise ValueError("Use an unprivileged port")
         return dict(exit_code=setup.launch(args.runtime, args.port, args.python))
     if c == "doctor":
-        runtime = json.loads((args.runtime / "runtime.json").read_text())
+        runtime = json.loads((args.runtime / "runtime.json").read_text(encoding="utf-8"))
         info = generation.request(args.url, "/object_info")
         required = {"RiftFrameRawFrames", "RiftFrameReference", "MiniMaxH3ImageToVideo", "MiniMaxH3AddGuide"}
         missing = sorted(required - set(info))
@@ -138,6 +138,10 @@ def execute(args):
 
 
 def main():
+    # A pipe on Windows otherwise uses the system code page, which cannot hold every name and prompt.
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     args = parser().parse_args()
     try:
         result = execute(args)
