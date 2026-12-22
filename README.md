@@ -108,7 +108,7 @@ npm --prefix desktop test
 桌面版在 **设置 → 常规 → 命令行工具** 里一键安装 `rift-frame` 命令。没有桌面版时用 [uv](https://docs.astral.sh/uv/) 安装（约 180 MB，含内置示例）：
 
 ```bash
-uv tool install --python 3.12 git+https://github.com/SlassGear/rift-frame@v0.11.0
+uv tool install --python 3.12 git+https://github.com/SlassGear/rift-frame
 rift-frame --help
 ```
 
