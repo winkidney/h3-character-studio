@@ -118,6 +118,7 @@ Studio 启动时向 `https://slassgear.com/downloads/h3-character-studio/latest.
 
 - tela 是 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的原生 CUDA 引擎，版本和压缩包 SHA-256 固定在 `src/rift_frame/data/tela.lock.json`。选中后在同一页 **下载 tela**，或导入带 tela 的离线包；解压到 Studio 数据目录的 `engines/tela-<版本>/`。开发时可用环境变量 `RIFT_FRAME_TELA_ENGINE=<解压目录>` 指向已有构建。
 - tela 读首尾帧和姿势图时按名字调用 `ffprobe` 和 `ffmpeg`，它的发布包不带这两个程序。Studio 固定一份 LGPL 版 FFmpeg（同在 `tela.lock.json`），和 tela 一起下载或随离线包导入，解压到 `engines/ffmpeg-<版本>/`；渲染子进程启动前把它的 `bin/` 放到 PATH 最前，就绪检查时先运行一次 `ffprobe -version` 和 `ffmpeg -version`。0.4.0 装好的 tela 只缺这一项，设置页只补下载 FFmpeg。`RIFT_FRAME_TELA_ENGINE` 开发模式下没装固定版本时用 PATH 里的 FFmpeg。
+- Windows 上数据目录、项目目录和模型目录可以含中文：Studio 加载 `tela.dll` 前把进程的 C 运行库切到 UTF-8。tela 拼 ffprobe 命令行时默认用系统代码页（简体中文 Windows 是 GBK），读回时却按 UTF-8，不切换的话中文路径会变成乱码，报 `ffprobe failed (status 1)`。
 - tela 每次在独立子进程里渲染，结束即释放显存，再交给 ToonOut。**显存上限** 和 **内存上限** 收在 **内存与显存上限** 里，默认都是自动、速度优先：显存自动时，空闲显存不足约 4.3 GB 时按空闲量减 640 MB 定上限（tela 自己的自动档要求至少 4 GB 空闲才启动），否则由 tela 按空闲显存选择最快的方案，6 GB 显卡也能生成；内存自动时 tela 按本机内存尽量多放常驻权重，大内存机器上约占 18 GB。手动可选显存 3–24 GB、内存 16 GB 或 8 GB（约占 13 GB / 5.5 GB）。上限只决定多少 DiT 块常驻显存或内存、其余流式读取，不改变生成结果。**加速采样** 打开 tela 的稀疏注意力，默认关闭：开启后效果接近，但和不开启时不再逐帧相同。
 - ToonOut 显存不够放下整个模型时，改为骨干网络和解码器轮流占用显存，遮罩逐像素相同，每帧约慢一倍；ToonOut 进程开启 PyTorch 的 expandable segments 以减少碎片。
 - 映射：首尾帧模式等同 `MiniMaxH3ImageToVideo` 的首尾帧；全局设计图模式把当前视图和设计图只送进提示词编码器（与不接 VAE 的 `MiniMaxH3ReferenceToVideo` 一致），再用首尾帧锚定；姿势引导是对应帧的关键帧。噪声生成器与 ComfyUI 不同，同一种子不会得到逐像素相同的结果。效果、时间和显存对照见[实验记录](experiments/2026-12-13-tela-engine.md)。
