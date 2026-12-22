@@ -17,7 +17,7 @@ import traceback
 import urllib.error
 
 from .. import core, generation, workflow
-from . import bundle, canvas, tela, edge_worker, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, reference_motion, runtime, samples, shares, updates
+from . import bundle, canvas, tela, edge_worker, h3_api, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, reference_motion, runtime, samples, shares, updates
 from ..motion_ref import graphs as motion_graphs
 from . import postprocess
 from .aw import chroma, dark_edges
@@ -40,6 +40,7 @@ class Studio:
         self.pack = install.RuntimePack(self.home, manifest_sha256)
         self.tela = install.TelaPack(self.home)
         self.engine = install.EngineChoice(self.home)
+        self.api_keys = h3_api.ApiKeys(self.home)
         self.runtime = runtime.Runtime(self.home, Path(__file__).resolve().parents[2], self.models, self.pack,
                                        checkout=checkout, override=dev_runtime)
         self.presets = presets.Catalog(preset_folder or self.sample.parent / "presets")
@@ -122,6 +123,12 @@ class Studio:
     def check_and_start_h3(self):
         install.check_stop(self.stop.is_set)
         self.h3_status = {"phase": "checking"}
+        if self.engine.get()["engine"] == "api":
+            issue = self.api_issue()
+            if self.runtime.running() and not self.runtime.native_active():
+                self.runtime.close()
+            self.h3_status = {"phase": "blocked", "issue": issue} if issue else {"phase": "ready"}
+            return
         location = self.runtime.locations.locate()
         models = self.models.inspect()
         issue = self.runtime_issue(location) if not location or not location.layout else self.model_issue(models)
@@ -145,6 +152,29 @@ class Studio:
         self.runtime.ensure(cancelled=self.stop.is_set)
         self.h3_status = {"phase": "ready"}
 
+    def api_issue(self):
+        """What a hosted H3 service still needs; local weights and the GPU runtime are not part of it."""
+        choice = self.engine.get()
+        if not self.api_keys.get(choice["api_provider"]):
+            return {"key": "h3Setup.apiKeyMissing"}
+        if h3_api.PROVIDERS[choice["api_provider"]].publishes_pictures and not choice["api_publish"]:
+            return {"key": "h3Setup.apiPublish"}
+        try:
+            h3_api.tools(self.tela)
+        except Notice as error:
+            return {"key": error.key}
+        return None
+
+    def api_status(self):
+        try:
+            tools = bool(h3_api.tools(self.tela))
+        except Notice:
+            tools = False
+        return dict(tools_ready=tools, tools_size=self.tela.tools_asset["size"],
+                    providers=[dict(id=name, has_key=bool(self.api_keys.get(name)), anchor_end=service.anchor_end,
+                                    publishes_pictures=service.publishes_pictures, durations=service.durations)
+                               for name, service in h3_api.PROVIDERS.items()])
+
     def probe_tela(self):
         """Load libtela and run its FFmpeg tools in a child process: a missing CUDA library, driver or tool shows
         up here, not mid-task."""
@@ -161,6 +191,9 @@ class Studio:
 
     def current_h3(self, location, models):
         status = self.h3_status
+        if status and status["phase"] != "checking" and self.engine.get()["engine"] == "api":
+            issue = self.api_issue()
+            return {"phase": "blocked", "issue": issue} if issue else status
         if status and status["phase"] != "checking":
             if not location or not location.layout:
                 return {"phase": "blocked", "issue": self.runtime_issue(location)}
@@ -179,6 +212,8 @@ class Studio:
         status = self.h3_status
         if status is None:
             return True
+        if self.engine.get()["engine"] == "api":
+            return status["phase"] == "ready" and self.api_issue() is None
         service = self.tela.ready() if self.engine.get()["engine"] == "tela" else self.runtime.running()
         return status["phase"] == "ready" and service and self.runtime.available() and self.models.inspect()["ready"]
 
@@ -225,8 +260,9 @@ class Studio:
                  for spec in takes if spec.get("motion_control") or spec.get("reference_video")}
         if not needs:
             return
-        if self.engine.get()["engine"] == "tela":
-            raise Notice("h3.telaUnsupported", "tela cannot run reference motions; switch the engine to ComfyUI",
+        engine = self.engine.get()["engine"]
+        if engine in ("tela", "api"):
+            raise Notice(f"h3.{engine}Unsupported", "This engine cannot run reference motions; switch to ComfyUI",
                          {"setting": "reference_motion"})
         groups = self.models.groups()
         for group in sorted(needs):
@@ -234,9 +270,18 @@ class Studio:
                 raise Notice("motionRef.modelsMissing", f"Download or choose the {group} models in Settings first",
                              {"group": group})
 
-    def require_h3(self):
-        self.runtime.layout()
-        self.models.paths()
+    def require_h3(self, takes=()):
+        choice = self.engine.get()
+        if choice["engine"] == "api":
+            for spec in takes:
+                if blocked := h3_api.unsupported(choice["api_provider"], spec):
+                    raise Notice("h3.apiUnsupported", f"This H3 service cannot use {blocked}", {"setting": blocked})
+            if any(spec.get("auto_pixels") for spec in takes) and not (
+                    self.runtime.available() and self.models.inspect()["ready"]):
+                raise Notice("api.mattingMissing", "Processing needs the local H3 runtime; generate the raw clip only")
+        else:
+            self.runtime.layout()
+            self.models.paths()
         if not self.h3_running():
             raise Notice("h3Setup.notReady", "Wait for H3 to be ready before starting generation")
 
@@ -345,7 +390,7 @@ class Studio:
         if len(takes) > 32:
             raise ValueError("Generate at most 32 clips at once")
         self.require_reference_models(takes)
-        self.require_h3()
+        self.require_h3(takes)
         p.enqueue([("h3", row, None) for row in takes], workspace=workspace)
         self.wake.set()
         return self.current()
@@ -555,7 +600,7 @@ class Studio:
                     models=models, model_groups=self.models.groups(), h3=self.current_h3(location, models),
                     setup_progress=self.setup_progress,
                     sources=self.sources.get(), export_progress=self.export_progress, matting=self.matting.status(),
-                    native_active=native_active, engine=dict(self.engine.get(), tela=self.tela.status(),
+                    native_active=native_active, engine=dict(self.engine.get(), tela=self.tela.status(), api=self.api_status(),
                                                              vram_budgets=install.VRAM_BUDGETS, ram_budgets=list(install.RAM_BUDGETS),
                                                              tela_samplers=tela.SAMPLERS, tela_schedulers=tela.SCHEDULERS),
                     legacy_shutdown_failed=self.runtime.legacy_shutdown_failed())
@@ -736,13 +781,18 @@ class Studio:
                 if self.h3_configuration_busy(self.runtime.native_active()):
                     raise Notice("h3Setup.configurationBusy",
                                  "Wait for H3 to start or the current task to finish, or return from ComfyUI")
-                self.engine.set(args.get("engine"), args.get("vram_budget"), args.get("spark"), args.get("ram_budget"))
+                self.engine.set(args.get("engine"), args.get("vram_budget"), args.get("spark"), args.get("ram_budget"),
+                                args.get("api_provider"), args.get("api_publish"))
+            self.request_h3_preparation()
+            return self.current()
+        if method == "api.key":
+            self.api_keys.set(args.get("provider"), args.get("key"))
             self.request_h3_preparation()
             return self.current()
         if method == "models.groups":
             return self.models.groups()
         if method in ("models.select", "models.download", "pack.install", "runtime.select", "runtime.auto",
-                      "bundle.install", "h3.prepare", "tela.install", "models.optionalDownload", "models.optionalChoose"):
+                      "bundle.install", "h3.prepare", "tela.install", "api.tools", "models.optionalDownload", "models.optionalChoose"):
             if not self.setup_lock.acquire(blocking=False):
                 raise Notice("error.setupBusy", "A setup operation is already running")
             self.setup_cancel.clear()
@@ -786,6 +836,10 @@ class Studio:
                     result = self.prepare_online(cancelled)
                 elif method == "tela.install":
                     result = self.tela.install(None, self.update_setup, cancelled=cancelled)
+                elif method == "api.tools":
+                    if not self.tela.tools_ready():
+                        self.tela.install_tools(None, self.update_setup, cancelled, 1, 1)
+                    result = self.api_status()
                 else:
                     result = self.pack.install(args.get("path"), self.update_setup, cancelled=cancelled,
                                                base=self.sources.runtime())
@@ -1248,7 +1302,11 @@ class Studio:
                 # A started task finishes on the engine that took it; a new one uses the current choice.
                 engine = started.get("engine") or ("comfyui" if started.get("submission_attempts")
                                                    else self.engine.get()["engine"])
-                if engine == "tela":
+                if engine == "api":
+                    source = runtime.h3_api(self.tela, self.engine.get()["api_provider"], self.api_keys, p.root, attempt,
+                                            spec, cancelled=cancelled, progress=progress, closing=self.stop.is_set,
+                                            send_gate=send_gate)
+                elif engine == "tela":
                     source = runtime.h3_tela(self.tela, self.engine.get(), self.models.paths(), p.root, attempt, spec,
                                              cancelled=cancelled, progress=progress, closing=self.stop.is_set)
                 else:

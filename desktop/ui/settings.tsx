@@ -9,7 +9,7 @@ import {RadioGroup, RadioGroupItem} from '@/components/ui/radio-group';
 import {translate, useI18n, type Issue, type Locale, type Message, type Preferences, type Theme} from './i18n';
 import type {H3Readiness, Invoke, SetupNotice, State} from './types';
 import {h3DisplayPhase, SetupGuide} from './setup-guide';
-import {EngineSection} from './engine-settings';
+import {EngineSection, engineName} from './engine-settings';
 import {PreviewBackgroundSwitch} from './preview-background';
 import {UpdateSection, type useUpdateCheck} from './update-notice';
 
@@ -24,7 +24,7 @@ export function H3Status({state,setupPending,onOpen}:{state?:State;setupPending:
   const {t}=useI18n();
   const status=state?.h3;
   const phase=h3DisplayPhase(state,setupPending);
-  const engine=state?.engine?.engine==='tela'?'tela':'ComfyUI';
+  const engine=engineName(state?.engine);
   const detail=phase==='preparing'?t('h3Setup.preparing'):
     status&&'issue' in status?translate(t,status.issue):t('h3Setup.openSettings');
   const label=t('h3Setup.status',{engine,status:t(`h3Setup.${phase}`)});
@@ -84,8 +84,11 @@ export function Settings({trigger,preferences,setPreferences,state,run,backgroun
         <Tabs.Content className="settings-body" value="h3">
           {state&&<EngineSection state={state} run={run} background={background}
             busy={h3DisplayPhase(state,setupPending)==='preparing'}/>}
-          {state?<SetupGuide state={state} run={run} background={background} notice={setupNotice} pending={setupPending}/>:
-            <p role="status">{t('h3Setup.checking')}</p>}
+          {!state?<p role="status">{t('h3Setup.checking')}</p>:state.engine?.engine==='api'?
+            // Local weights are optional with a hosted H3; they only add the built-in matting.
+            <details className="setup-disclosure"><summary>{t('engine.apiLocal')}</summary>
+              <SetupGuide state={state} run={run} background={background} notice={setupNotice} pending={setupPending}/></details>:
+            <SetupGuide state={state} run={run} background={background} notice={setupNotice} pending={setupPending}/>}
         </Tabs.Content>
       </Tabs.Root>
     </DialogContent>

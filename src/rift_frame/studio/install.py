@@ -503,7 +503,8 @@ class RuntimePack:
         return {"ready": self.ready()}
 
 
-ENGINES = ("comfyui", "tela")
+ENGINES = ("comfyui", "tela", "api")
+API_PROVIDERS = ("minimax", "minimax-global", "modelscope")
 VRAM_BUDGETS = ("auto", "3gb", "4gb", "6gb", "8gb", "10gb", "12gb", "16gb", "24gb")
 # tela keeps DiT weights in host memory sized from physical RAM; a lower limit streams the rest from disk.
 RAM_BUDGETS = {"auto": None, "16gb": 16384, "8gb": 8192}
@@ -522,13 +523,16 @@ class EngineChoice:
         # Sparse attention is faster but no longer follows ComfyUI's dense attention, so it is opt-in.
         # Limits default to auto, the fastest choice; tela sizes itself from this machine's RAM and free VRAM.
         ram = stored.get("ram_budget") if stored.get("ram_budget") in RAM_BUDGETS else "auto"
-        return {"engine": engine, "vram_budget": budget, "ram_budget": ram, "spark": stored.get("spark") is True}
+        return {"engine": engine, "vram_budget": budget, "ram_budget": ram, "spark": stored.get("spark") is True,
+                "api_provider": stored.get("api_provider") if stored.get("api_provider") in API_PROVIDERS else "minimax",
+                # ModelScope only reads public pictures; nothing is published before the user agreed to that.
+                "api_publish": stored.get("api_publish") is True}
 
-    def set(self, engine=None, vram_budget=None, spark=None, ram_budget=None):
+    def set(self, engine=None, vram_budget=None, spark=None, ram_budget=None, api_provider=None, api_publish=None):
         value = self.get()
         if engine is not None:
             if engine not in ENGINES:
-                raise ValueError("Choose ComfyUI or tela")
+                raise ValueError("Choose a listed H3 engine")
             value["engine"] = engine
         if vram_budget is not None:
             if vram_budget not in VRAM_BUDGETS:
@@ -542,6 +546,14 @@ class EngineChoice:
             if type(spark) is not bool:
                 raise ValueError("Spark must be on or off")
             value["spark"] = spark
+        if api_provider is not None:
+            if api_provider not in API_PROVIDERS:
+                raise ValueError("Choose a listed H3 service")
+            value["api_provider"] = api_provider
+        if api_publish is not None:
+            if type(api_publish) is not bool:
+                raise ValueError("Publishing pictures must be on or off")
+            value["api_publish"] = api_publish
         core.write_json(self.path, value)
         return value
 

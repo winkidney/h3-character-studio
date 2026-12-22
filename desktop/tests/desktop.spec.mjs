@@ -1493,6 +1493,44 @@ test('H3 setup shows the selected model directory and links a configured Walk to
   }
 });
 
+test('Hosted H3 API needs only a key, asks before publishing pictures, and never shows the key again',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-api-'));
+  const profile=path.join(root,'studio');
+  let app;
+  try {
+    await preset(profile);
+    app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:'',RIFT_FRAME_TELA_ENGINE:''});
+    const page=await app.firstWindow();
+    await page.getByRole('button',{name:/^ComfyUI · /}).click();
+    const settings=page.getByRole('dialog',{name:'Settings'});
+    await settings.getByText('H3 engine',{exact:true}).click();
+    await settings.getByRole('radio',{name:/Hosted H3 API/}).click();
+    await expect.poll(async()=>(await state(page)).h3?.issue?.key).toBe('h3Setup.apiKeyMissing');
+    await expect(page.locator('.h3-status')).toContainText('H3 API ·');
+    await settings.getByLabel('Service',{exact:true}).selectOption('modelscope');
+    const key=settings.getByLabel('API key',{exact:true});
+    await expect(key).toHaveAttribute('type','password');
+    await key.fill('not-a-real-key');
+    await settings.getByRole('button',{name:'Save',exact:true}).click();
+    await expect(key).toHaveValue('');
+    await expect.poll(async()=>(await state(page)).h3?.issue?.key).toBe('h3Setup.apiPublish');
+    expect(JSON.stringify(await state(page))).not.toContain('not-a-real-key');
+    await settings.getByRole('checkbox',{name:/Allow publishing/}).click();
+    await expect.poll(async()=>(await state(page)).engine.api_publish).toBe(true);
+    await settings.screenshot({path:testInfo.outputPath('h3-engine-api.png'),animations:'disabled'});
+    // The consent and the key belong to ModelScope; MiniMax starts without either.
+    await settings.getByLabel('Service',{exact:true}).selectOption('minimax');
+    await expect(settings.getByRole('checkbox',{name:/Allow publishing/})).toHaveCount(0);
+    await expect.poll(async()=>(await state(page)).h3?.issue?.key).toBe('h3Setup.apiKeyMissing');
+    await settings.getByLabel('Service',{exact:true}).selectOption('modelscope');
+    await settings.getByRole('button',{name:'Remove key'}).click();
+    await expect.poll(async()=>(await state(page)).h3?.issue?.key).toBe('h3Setup.apiKeyMissing');
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
 test('H3 engine choice offers tela with its own install and VRAM limit, and switches back',async({},testInfo)=>{
   const root=await mkdtemp(path.join(tmpdir(),'h3-engine-'));
   const profile=path.join(root,'studio');
