@@ -60,6 +60,14 @@ def command(sub, name, run, help, example, *, description=None, worker=True, pro
     return q
 
 
+def deletion(args, session, **wanted):
+    """Without --yes only what would go; deleting cannot be undone."""
+    if not args.yes:
+        return {"deleted": False, "would_delete": session.call("take.delete", preview=True, **wanted),
+                "next": "Add --yes to delete these records and files for good"}
+    return {"deleted": session.call("take.delete", **wanted)["deleted"]}
+
+
 def switch(q, name, help, *, dest=None, off=None):
     """--name / --no-name; None when neither is given, so an edit leaves the setting alone."""
     dest = dest or name.replace("-", "_")

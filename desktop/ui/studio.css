@@ -450,9 +450,12 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .dialog-max-toggle {position:absolute;top:8px;right:40px}
 .removed-dialog {width:min(640px,94vw);max-width:none;max-height:80vh;display:flex;flex-direction:column}
 .removed-list {list-style:none;margin:0;padding:0;overflow:auto;display:grid;gap:2px}
-.removed-list li {display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:10px;align-items:center;padding:4px 0;border-bottom:1px solid var(--border)}
+.removed-list li {display:grid;grid-template-columns:48px minmax(0,1fr) auto 32px;gap:10px;align-items:center;padding:4px 0;border-bottom:1px solid var(--border)}
 .removed-thumb {width:48px;height:48px;border-radius:4px;overflow:hidden;display:grid;place-items:center}
 .removed-thumb img {max-width:100%;max-height:100%;object-fit:contain;image-rendering:pixelated}
+.removal-dialog {max-width:min(520px,calc(100vw - 32px))}
+.removal-text {white-space:pre-line}
+.removal-summary {margin:0;padding-left:1.2em;list-style:disc}
 .removed-meta {display:flex;flex-direction:column;min-width:0}
 .removed-meta strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.85rem}
 .removed-meta small {color:var(--muted-ink)}

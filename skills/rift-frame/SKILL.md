@@ -26,11 +26,13 @@ work in the app afterwards, and you can continue theirs.
 
 1. **One user at a time.** The app and a command cannot share the data folder. On `startup.busyGui`, ask the user to close
    the app. On `startup.busyCli`, wait. Never kill the process or delete the lock file.
-2. **Ask first** before anything that costs money, publishes or downloads a lot:
+2. **Ask first** before anything that costs money, publishes, downloads a lot or deletes:
    - `generate`, `queue run` or `queue retry` while `engine show` says `api`: every clip may be billed;
    - `engine set --publish-pictures`: the service makes uploaded pictures publicly readable;
    - `setup online`, `setup models --download`: about 50 GB. Other downloads (`setup pack`, `setup optional-models`,
      `engine install-tela`) are large too.
+   - `queue delete`, `project delete`: records and files are gone for good. Show the user what the command prints without
+     `--yes` first, above all for clips that finished; `project hide` keeps the files.
    `--yes` states that the user agreed; do not add it on your own.
 3. **Never handle API keys.** Have the user run `rift-frame engine api-key PROVIDER` in their own terminal. Do not ask for
    the key in the conversation.

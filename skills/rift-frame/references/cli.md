@@ -14,6 +14,7 @@ Every command beside what it does in the desktop app. Options: `rift-frame <comm
 | `project rename` | Project name | |
 | `project character` | Character description | Text all motions share |
 | `project hide`, `project restore` | Remove from project | Files stay on disk |
+| `project delete` | Delete permanently | A raw clip takes its finished versions along. Prints what would go until `--yes` |
 | `image check` | Check in the import window | |
 | `image import` | Import PNG | `--fix` applies the offered fixes to a copy; `--accept` ignores advice |
 | `image set-identity` | Use as character design | |
@@ -80,6 +81,7 @@ Every command beside what it does in the desktop app. Options: `rift-frame <comm
 | `queue run` | The app runs waiting tasks by itself | Runs everything waiting, also older generation tasks |
 | `queue pause`, `queue resume` | Pause | |
 | `queue cancel`, `queue retry`, `queue archive` | Same | |
+| `queue delete` | Delete, Delete all failed | Records and files, for good. Prints what would go until `--yes` |
 
 ## Library
 

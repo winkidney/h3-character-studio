@@ -17,7 +17,7 @@ from .. import core, reference, workflow
 from .install import read_json
 from .messages import Notice
 from .aw.chroma import DEFAULT_MAX_EDGE_FIT_ERROR
-from . import pixels
+from . import pixels, takes
 from .pixels import DEFAULT_SIZES, SIZES, freeze_options, read_png, relative, validate_sizes
 
 EXPORT_FORMATS = ("frames", "atlas", "webp")
@@ -128,6 +128,12 @@ class Project:
             raise ValueError("Managed project paths cannot be symlinked")
         return path
 
+    def owned_trash(self):
+        path = self.root / "trash" / uid()
+        if path.resolve() != path:
+            raise ValueError("Managed project paths cannot be symlinked")
+        return path
+
     @contextmanager
     def transaction(self):
         with self.lock, self.db:
@@ -163,6 +169,10 @@ class Project:
         if row is None or (kind and row["kind"] != kind):
             raise ValueError("This artifact is not in the current project")
         return json.loads(row["data"])
+
+    def has(self, id):
+        with self.lock:
+            return self.db.execute("SELECT 1 FROM artifact WHERE id=?", (id,)).fetchone() is not None
 
     def put(self, kind, record, id=None):
         id = id or uid()
@@ -297,6 +307,7 @@ class Project:
         return self.decode_job(row)
 
     def recover(self):
+        takes.resume(self)
         with self.transaction() as db:
             db.execute("UPDATE job SET state='cancelled', detail='Image generation retired; existing results are retained' "
                        "WHERE kind='image' AND state IN ('queued','running','cancelling','reconcile','unknown','interrupted')")
@@ -506,6 +517,7 @@ class Project:
             # Failures not yet retried or cleared: what still needs the user's attention.
             failed_open = self.db.execute("SELECT COUNT(*) FROM job WHERE archived=0 AND "
                                           + self.UNRESOLVED_FAILURE).fetchone()[0]
+            failed_total = self.db.execute("SELECT COUNT(*) FROM job WHERE state='failed'").fetchone()[0]
             hidden = self.hidden()
             sources = [dict(item, version=versions.get(item["id"])) for item in self.items("source")]
             renders = [dict(item, version=versions.get(item["id"])) for item in self.items("render")]
@@ -517,7 +529,7 @@ class Project:
                 "motions": self.items("motion"), "sources": [s for s in sources if s["id"] not in gone],
                 "renders": [r for r in renders if r["id"] not in hidden["render"] and r.get("source") not in gone],
                 "removed": removed, "images_in_use": in_use, "jobs": jobs, "job_counts": counts,
-                "failed_open": failed_open}
+                "failed_open": failed_open, "failed_total": failed_total}
 
     def asset_path(self, name):
         if not isinstance(name, str) or len(name) > 500 or "\\" in name or ":" in name:

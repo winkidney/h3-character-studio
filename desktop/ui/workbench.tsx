@@ -21,7 +21,7 @@ import {NextStep} from './onboarding';
 import {PostprocessCard} from './postprocess';
 import {currentStep, exportBlocker, exportStep, motionStep, pixelStep, postStep, referenceStep} from './steps';
 import {Rail} from './rail';
-import {RemovedButton, useRemove} from './removal';
+import {RemovalDialog, RemovedButton, useRemove} from './removal';
 import {asset, directions, type ActionNode, type ActionTemplate, type CanvasDraft, type Direction, type EditableRecipe, type Invoke, type Job,
   type JobDetails, type Motion, type MotionSource, type MotionSubmission, type PixelSettings, type Project, type Source, type State, type Workspace} from './types';
 
@@ -288,6 +288,7 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
           }}/>
       </Rail>
     </main>
+    <RemovalDialog project={project} run={run} busy={busy}/>
     <SourceImport open={importing} onOpen={setImporting} onImported={id=>jump(pixelId(id))} run={run} busy={busy}/>
     <ReferenceMotionDialog project={project} state={state} id={motionRef} onClose={()=>setMotionRef(undefined)} run={run} busy={busy}/>
     <FrozenDetails project={project} value={frozen} onClose={()=>setFrozen(undefined)} run={run}

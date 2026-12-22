@@ -142,6 +142,14 @@ class ProjectFlow(CliCase):
         shown = run("project", "show")
         self.assertEqual((sorted(shown["directions"]), len(shown["finished"])), (["E", "S"], 1))
 
+        would = run("project", "delete", clip["id"])
+        self.assertEqual((would["deleted"], would["would_delete"]["sources"], would["would_delete"]["renders"]), (False, 1, 1))
+        self.assertEqual(len(run("project", "show")["finished"]), 1)
+        self.assertEqual(run("queue", "delete", "--failed", "--yes")["deleted"]["tasks"], 0)
+        self.assertEqual(run("project", "delete", clip["id"], "--yes")["deleted"]["renders"], 1)
+        self.assertEqual(run("project", "show")["finished"], [])
+        self.assertEqual(list((self.root / "hero" / "runs").iterdir()) if (self.root / "hero" / "runs").is_dir() else [], [])
+
 
 class QueueAndStarting(CliCase):
     @unittest.skipIf(os.name == "nt", "Windows cannot send Ctrl+C to one child process")

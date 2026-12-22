@@ -5,7 +5,7 @@ from ... import prompts
 from .. import status
 from ..messages import Notice
 from . import view
-from .base import DIRECTIONS, command, group, own_text, pair, path, switch
+from .base import DIRECTIONS, command, deletion, group, own_text, pair, path, switch
 
 ROLES = ("direction", "design", "reference", "motion-reference")
 WORKER_ROLES = {"direction": "master", "design": "identity"}
@@ -111,6 +111,14 @@ def restore(args, session):
     return hide(args, session, hidden=False)
 
 
+def delete(args, session):
+    rows = [{**row, "kind": kind} for kind, key in (("source", "sources"), ("render", "renders")) for row in session.project[key]]
+    rows += [row for row in session.project["removed"] if row["kind"] != "image"]
+    found = [session.find(rows, text, "clip or finished version") for text in args.ids]
+    return deletion(args, session, **{kind + "s": [row["id"] for row in found if row["kind"] == kind]
+                                      for kind in dict.fromkeys(row["kind"] for row in found)})
+
+
 # ---------------------------------------------------------------- images
 
 def check_image(args, session):
@@ -191,6 +199,11 @@ def add_commands(sub):
     q = command(g, "hide", hide, "Remove clips, finished versions or images from view; files are kept",
                 "project hide r-0f3a --yes", confirm="this removes the items from view and from the export")
     q.add_argument("ids", nargs="+", help="Ids from `project show`")
+    q = command(g, "delete", delete, "Delete raw clips or finished versions for good: records and files", "project delete r-0f3a --yes",
+                description="Delete raw clips (with all their finished versions) or finished versions for good: records and files. "
+                "Without --yes only prints what would go; `project hide` keeps the files")
+    q.add_argument("ids", nargs="+", help="Ids or names, also of removed ones")
+    q.add_argument("--yes", action="store_true", help="Delete; this cannot be undone")
     q = command(g, "restore", restore, "Bring removed items back", "project restore r-0f3a")
     q.add_argument("ids", nargs="+", help="Ids from the `removed` list of `project show`")
 

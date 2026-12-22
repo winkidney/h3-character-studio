@@ -26,6 +26,11 @@ def export_options(value):
             "original": value.get("original", False)}
 
 
+def present(project, id, kind):
+    """The artifact, or None once it was deleted: a draft in the window can still name it."""
+    return project.artifact(id, kind) if project.has(assert_id(id)) else None
+
+
 def workspace(project, data, actions):
     if not isinstance(data, dict) or len(json.dumps(data, allow_nan=False)) > 256 * 1024:
         raise ValueError("Invalid canvas workspace draft")
@@ -62,9 +67,9 @@ def workspace(project, data, actions):
     bindings = {}
     hidden = project.hidden()
     for branch, source_id in inputs.items():
-        source = project.artifact(assert_id(source_id), "source")
-        if source_id in hidden["source"]:
-            # A pin on a removed version is dropped: the branch follows the newest version still shown.
+        source = present(project, source_id, "source")
+        if source is None or source_id in hidden["source"]:
+            # A pin on a removed or deleted version is dropped: the branch follows the newest version still shown.
             continue
         action_id = source.get("provenance", {}).get("action_id")
         if branch == action_id and branch not in allowed:
@@ -79,8 +84,8 @@ def workspace(project, data, actions):
         raise ValueError("Invalid export selection")
     shown = []
     for id in ids:
-        render = project.artifact(assert_id(id), "render")
-        if id not in hidden["render"] and render.get("source") not in hidden["source"]:
+        render = present(project, id, "render")
+        if render and id not in hidden["render"] and render.get("source") not in hidden["source"]:
             shown.append(id)
     ids = shown
     if (not isinstance(skip, list) or len(skip) > 2048

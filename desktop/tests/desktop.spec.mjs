@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron } from '@playwright/test';
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
@@ -938,12 +938,16 @@ test('removed versions, clips, images and task records leave the lists and can c
     await test.step('Removed versions and clips leave the cards and export, and come back',async()=>{
       await jump(page,'pixel-'+first);
       await panel.getByRole('button',{name:'Remove this finished version'}).click();
-      expect(await asked()).toMatch(/^Remove “.*Finish v1”\?\n\nThe files stay in the project/);
+      const removal=page.getByTestId('removal-dialog');
+      await expect(removal).toContainText(/Remove “.*Finish v1”\?\s*The files stay in the project/);
+      await page.screenshot({path:testInfo.outputPath('removal-dialog.png'),animations:'disabled'});
+      await removal.getByRole('button',{name:'Remove',exact:true}).click();
       await expect(panel.getByLabel('Finished version',{exact:true})).toHaveCount(0);
       await expect(output.locator('.export-row')).toHaveCount(1);
       await jump(page,'export');
       await output.locator(`.export-row[data-group="${second}"]`).getByRole('button',{name:/^Remove from the project/}).click();
-      expect(await asked()).toMatch(/^Remove all 1 raw versions of “.*” and their finished versions\? The card goes away\./);
+      await expect(removal).toContainText(/Remove all 1 raw versions of “.*” and their finished versions\? The card goes away\./);
+      await removal.getByRole('button',{name:'Remove',exact:true}).click();
       await expect(card(page,'pixel-'+second)).toHaveCount(0);
       await expect(output.locator('.export-row')).toHaveCount(0);
       const removed=page.getByTestId('removed-open');
@@ -963,6 +967,7 @@ test('removed versions, clips, images and task records leave the lists and can c
       await jump(page,'pixel-'+second);
       await card(page,'pixel-'+second).getByRole('button',{name:/^More actions for/}).click();
       await page.getByRole('menuitem',{name:'Remove these clips'}).click();
+      await removal.getByRole('button',{name:'Remove',exact:true}).click();
       await expect(card(page,'pixel-'+second)).toHaveCount(0);
       expect((await state(page)).project.removed.map(row=>row.id)).toEqual([second]);
     });
@@ -1037,6 +1042,53 @@ test('removed versions, clips, images and task records leave the lists and can c
       expect(box.y+box.height).toBeLessThanOrEqual(size.height);
       await page.screenshot({path:testInfo.outputPath('removed-small.png'),animations:'disabled'});
       await page.keyboard.press('Escape');
+    });
+
+    await test.step('Failed tasks, removed clips and a chosen version can be deleted with their files',async()=>{
+      const removal=page.getByTestId('removal-dialog');
+      const folder=async(id,group='runs')=>stat(path.join(target,group,id)).then(()=>true,()=>false);
+      await page.getByRole('button',{name:/^Task queue ·/}).click();
+      const tasks=page.getByRole('complementary',{name:'Task queue',exact:true});
+      await expect(tasks.getByRole('button',{name:'Delete all failed · 0'})).toBeDisabled();
+      await tasks.getByRole('button',{name:'Pause dispatch'}).click();
+      await jump(page,'pixel-'+first);
+      await panel.getByRole('button',{name:'Render pixel version'}).click();
+      await expect.poll(async()=>(await state(page)).project.jobs.filter(j=>j.state==='queued').length).toBe(1);
+      const failed=(await state(page)).project.jobs.find(j=>j.state==='queued').id;
+      await mkdir(path.join(target,'runs',failed),{recursive:true});
+      await writeFile(path.join(target,'runs',failed,'log.txt'),'x'.repeat(5000));
+      setJobState(target,failed,'failed','Broken');
+      await expect(tasks.locator(`[data-job="${failed}"]`)).toContainText('Failed');
+      await tasks.getByRole('button',{name:'Delete all failed · 1'}).click();
+      await expect(removal).toContainText('Task records: 1');
+      await expect(removal).toContainText('Frees about 5 KB');
+      await page.screenshot({path:testInfo.outputPath('delete-failed.png'),animations:'disabled'});
+      await removal.getByRole('button',{name:'Cancel'}).click();
+      expect(await folder(failed)).toBe(true);
+      await tasks.locator(`[data-job="${failed}"]`).getByRole('button',{name:'Delete…'}).click();
+      await removal.getByRole('button',{name:'Delete permanently'}).click();
+      await expect(tasks.locator(`[data-job="${failed}"]`)).toHaveCount(0);
+      expect(await folder(failed)).toBe(false);
+      await page.getByRole('button',{name:/^Task queue ·/}).click();
+
+      await page.getByTestId('removed-open').click();
+      await page.getByRole('button',{name:'Delete clips and versions permanently · 1…'}).click();
+      await expect(removal).toContainText('Raw clips: 1');
+      await expect(removal).toContainText('Finished versions: 1');
+      await removal.getByRole('button',{name:'Delete permanently'}).click();
+      await expect(removal).toHaveCount(0);
+      await expect.poll(()=>folder(second,'assets')).toBe(false);
+      await page.keyboard.press('Escape');
+
+      await jump(page,'pixel-'+first);
+      const versions=(await state(page)).project.renders.length;
+      await panel.getByRole('button',{name:'Remove this finished version'}).click();
+      await removal.getByRole('button',{name:'Delete permanently…'}).click();
+      await removal.getByRole('button',{name:'Delete permanently',exact:true}).click();
+      await expect.poll(async()=>(await state(page)).project.renders.length).toBe(versions-1);
+      const {project}=await state(page);
+      expect(project.sources.map(row=>row.id)).toEqual([first]);
+      expect(project.removed.map(row=>row.kind)).toEqual(['image']);
     });
     expect(errors).toEqual([]);
   } finally {

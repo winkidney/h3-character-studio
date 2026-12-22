@@ -109,6 +109,8 @@ export type Project = {id: string; root: string; name: string; sample?: string|n
   job_counts:Partial<Record<JobState,number>>; postprocess?: PostSettings|null;
   /** Failures not yet retried or cleared from the task list. */
   failed_open: number;
+  /** Every failure whose record and files still exist, cleared from the list or not. */
+  failed_total: number;
   /** Clips, finished versions and images the user removed from view; their files stay. */
   removed: Removed[]; images_in_use: string[];
   reference_motions: ReferenceMotion[]; motions: MotionRecord[];

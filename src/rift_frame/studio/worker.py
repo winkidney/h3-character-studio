@@ -17,7 +17,7 @@ import traceback
 import urllib.error
 
 from .. import core, generation, workflow
-from . import bundle, canvas, cli_parity, tela, edge_worker, h3_api, home_lock, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, reference_motion, runtime, samples, shares, updates
+from . import bundle, canvas, cli_parity, tela, edge_worker, h3_api, home_lock, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, reference_motion, runtime, samples, shares, takes, updates
 from ..motion_ref import graphs as motion_graphs
 from . import postprocess
 from .aw import chroma, dark_edges
@@ -1126,6 +1126,17 @@ class Studio:
             return p.task_page(args["before"], failed=args.get("failed") is True)
         elif method == "queue.archive":
             p.archive_tasks(None if args.get("finished") is True else args["ids"])
+        elif method == "take.delete":
+            wanted = dict(failed=args.get("failed") is True,
+                          **{key: self.selected_ids(args[key]) for key in ("tasks", "sources", "renders") if args.get(key)})
+            if not any(wanted.values()) or wanted["failed"] and len(wanted) > 1:
+                raise ValueError("Choose tasks, raw clips, finished versions or all failed tasks")
+            if args.get("preview") is True:
+                going = takes.plan(p, **wanted)
+                report = going.summary(p.root)
+                report["bytes"] += sum(takes.size(path) for path in takes.service_files(self.home, going.tasks))
+                return report
+            return dict(self.current(), deleted=self.delete_takes(p, wanted))
         elif method == "project.hide":
             p.hide(args["kind"], args["ids"], args.get("hidden", True))
         elif method == "queue.cancel":
@@ -1149,6 +1160,43 @@ class Studio:
         self.wake.set()
         # The command line waits for exactly the tasks its request created.
         return dict(self.current(), enqueued=enqueued) if enqueued else self.current()
+
+    @staticmethod
+    def selected_ids(ids):
+        if not isinstance(ids, list) or len(ids) > 2048:
+            raise ValueError("Select up to 2048 items")
+        return [project.assert_id(id) for id in ids]
+
+    def delete_takes(self, p, wanted):
+        going, left = takes.plan(p, **wanted), []
+        for id in sorted(going.tasks):
+            try:
+                self.withdraw_picture(p, id)
+            except Notice:
+                if not wanted.get("failed"):
+                    raise
+                left.append(id)
+        if left:  # clearing all failures goes on without the ones that have to wait
+            wanted = {"tasks": [id for id in going.tasks if id not in left]}
+            going = takes.plan(p, **wanted)
+        copies = sum(takes.size(path) for path in takes.service_files(self.home, going.tasks))
+        going, report = takes.delete(p, **wanted)
+        takes.remove_service_files(self.home, going.tasks)
+        report.update(bytes=report["bytes"] + copies, left=len(left))
+        return report
+
+    def withdraw_picture(self, p, id):
+        """Only the task folder names a picture still published for an H3 service, so it is taken back first."""
+        receipt = p.owned("runs", id) / "job.json"
+        state = install.read_json(receipt) if receipt.is_file() else {}
+        if not state.get("repository"):
+            return
+        try:
+            h3_api.PROVIDERS[state["provider"]].clean(self.api_keys.get(state["provider"]), state)
+        except (*h3_api.NETWORK, ValueError, TypeError) as error:
+            raise Notice("take.pictureLeft", "The reference picture published for this task could not be removed, so its task "
+                         f"stays: {str(error)[:200]}", {"repository": state["repository"]}) from error
+        core.write_json(receipt, state)
 
     def update_setup(self, message):
         self.setup_progress = message

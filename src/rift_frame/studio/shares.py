@@ -266,7 +266,12 @@ def sample_result(store, snapshot, recipe_for):
         included[ident] = {**pick(row, ("id", "size", "label", "direction", "mode", "frames", "version", "schema_version")),
                            "provenance": origin}
         if source := origin.get("derived_from"):
-            include(source)
+            try:
+                include(source)
+            except ValueError:
+                if store.has(source):
+                    raise
+                del origin["derived_from"]  # the original was deleted; the clip has its own frames
         if recipe := recipe_for(store, row):
             origin["shared_recipe"] = recipe
 

@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {AlertTriangleIcon, BanIcon, BrushCleaningIcon, Clock3Icon, LocateFixedIcon, PlayIcon, SearchIcon, XIcon} from 'lucide-react';
+import {AlertTriangleIcon, BanIcon, BrushCleaningIcon, Clock3Icon, LocateFixedIcon, PlayIcon, SearchIcon, Trash2Icon, XIcon} from 'lucide-react';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {NativeSelect} from '@/components/ui/native-select';
@@ -7,6 +7,7 @@ import {taskActive} from './canvas-model';
 import {cropNumber, takeNumber, versionDate} from './history';
 import {clipTitle, jobTitle, translate, useI18n} from './i18n';
 import {IssueText} from './issue';
+import {askDelete} from './removal';
 import type {Invoke, Job, JobState, Project, State} from './types';
 
 // Only these are cleared by "Clear finished"; a single unknown task can also be removed, which abandons it first.
@@ -97,6 +98,8 @@ export function TaskCenter({project,state,run,locate,details,recipe,busy,actionI
         <option value="all">{t('board.taskAll')}</option><option value="active">{t('board.taskActive')}</option><option value="failed">{t('job.failed')}</option>
       </NativeSelect>
       <div className="inline">
+        <Button size="sm" variant="ghost" disabled={busy||!project.failed_total} title={t('queue.deleteFailedHelp')}
+          onClick={()=>askDelete({failed:true},()=>setPages({}))}><Trash2Icon/>{t('queue.deleteFailed',{count:project.failed_total})}</Button>
         <Button size="sm" variant="ghost" disabled={busy||!finished} onClick={clearFinished}><BrushCleaningIcon/>{t('queue.clearFinished')}</Button>
         <Button size="sm" variant="outline" disabled={busy} onClick={()=>void run('queue.pause',{paused:!project.paused})}>{t(project.paused?'queue.resume':'queue.pause')}</Button>
       </div>
@@ -129,6 +132,9 @@ export function TaskCenter({project,state,run,locate,details,recipe,busy,actionI
           {(finishedStates.includes(job.state)||job.state==='unknown')&&<Button variant="ghost" size="sm" disabled={busy}
             title={t(job.state==='unknown'?'queue.removeUnknownHelp':'queue.removeHelp')}
             onClick={()=>void archive({ids:[job.id]})}><XIcon/>{t('queue.remove')}</Button>}
+          {finishedStates.includes(job.state)&&<Button variant="ghost" size="sm" disabled={busy}
+            title={t(job.state==='done'?'queue.deleteDoneHelp':'queue.deleteHelp')}
+            onClick={()=>askDelete({tasks:[job.id]},()=>setPages({}))}><Trash2Icon/>{t('queue.delete')}</Button>}
         </div>
       </article>;
     }):<p className="muted">{t('queue.empty')}</p>}

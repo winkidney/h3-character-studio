@@ -13,6 +13,7 @@ import {Language, translate, useI18n, type Issue, type Preferences} from './i18n
 import {IssueText} from './issue';
 import {TaskCounter} from './queue';
 import {H3Status, Settings} from './settings';
+import {formatBytes} from './setup-guide';
 import {Workbench} from './workbench';
 import {StartCards} from './onboarding';
 import {LibraryGallery, ShareDialog} from './project-library';
@@ -144,6 +145,10 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       if(method==='source.matte_export'&&value&&typeof value==='object'){
         const {zip}=value as {zip:string};
         setNotice({error:false,issue:{key:'matte.exported',values:{path:zip}},reveal:zip});
+      }
+      if(method==='take.delete'&&value&&typeof value==='object'&&'deleted' in value){
+        const {bytes,left}=value.deleted as {bytes:number;left:number};
+        setNotice({error:left>0,issue:left?{key:'delete.left',values:{count:left}}:{key:'delete.done',values:{size:formatBytes(bytes)}}});
       }
       if(method==='source.matte_import')setNotice({error:false,issue:{key:'matte.imported'}});
       if(method==='post.save'&&value&&typeof value==='object'&&'project' in value){

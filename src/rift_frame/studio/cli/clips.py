@@ -1,12 +1,13 @@
 """generate, source, pixels, clip, export and queue commands: from a planned motion to delivered sprites."""
 from pathlib import Path
+import re
 
 from .. import contact_sheet, pixels, status, workspace_ops as ops
 from ..aw import chroma, dark_edges
 from ..messages import Notice
 from ..project import EXPORT_FORMATS
 from . import view
-from .base import DIRECTIONS, command, directions, group, listed, own_text, pair, path, switch
+from .base import DIRECTIONS, command, deletion, directions, group, listed, own_text, pair, path, switch
 from .projects import waiting
 
 RECIPE = ("loop", "finish", "edge", "repair", "pivot", "regions", "sizes")
@@ -397,6 +398,17 @@ def archive(args, session):
     return {"counts": session.project["job_counts"]}
 
 
+def delete(args, session):
+    if bool(args.tasks) == args.failed:
+        raise ValueError("Name the tasks to delete, or pass --failed")
+    return deletion(args, session, **({"failed": True} if args.failed else {"tasks": [any_job(session, text) for text in args.tasks]}))
+
+
+def any_job(session, text):
+    """Records cleared from the list can still be deleted, by their full id."""
+    return text if re.fullmatch(r"r-[0-9a-f]{32}", text) else session.job(text)["id"]
+
+
 def no_wait(q):
     q.add_argument("--no-wait", dest="wait", action="store_false",
                    help="Only put the work in the queue; `queue run` or the desktop app does it later")
@@ -500,3 +512,9 @@ def add_commands(sub):
                 confirm="cleared tasks no longer show in the task list")
     q.add_argument("tasks", nargs="*", help="Task ids")
     q.add_argument("--finished", action="store_true", help="Every finished task")
+    q = command(g, "delete", delete, "Delete tasks for good: their records, files and whatever they made",
+                "queue delete --failed --yes", description="Delete tasks for good: their records, files and whatever they made. "
+                "Without --yes only prints what would go")
+    q.add_argument("tasks", nargs="*", help="Task ids")
+    q.add_argument("--failed", action="store_true", help="Every failed task, also those cleared from the list")
+    q.add_argument("--yes", action="store_true", help="Delete; this cannot be undone")

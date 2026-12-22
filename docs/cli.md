@@ -48,6 +48,8 @@ rift-frame export run ./out --zip
 
 ## 任务与等待
 
+`queue delete` 和 `project delete` 永久删除记录和文件；不带 `--yes` 时只列出将删除的数量和空间。
+
 `generate`、`pixels run`、`queue retry` 默认等到任务结束，并且只运行自己排入的任务，不会顺带运行以前留在队列里的任务。`--no-wait` 只排队，之后用 `rift-frame queue run` 运行项目里全部等待中的任务，或打开桌面版运行。
 
 `generate` 先等 H3 就绪。缺运行包、权重或 API key 时直接报出缺什么，不留下任务。
