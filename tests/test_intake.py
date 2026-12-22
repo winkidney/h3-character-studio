@@ -56,7 +56,7 @@ class AssessTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr[-2000:])
 
     def test_a_clean_cutout_only_gets_advice(self):
-        self.assertEqual(codes(intake.assess(dog(box=(80, 60, 460, 360)), "master")), {"wide": "info"})
+        self.assertEqual(codes(intake.assess(dog(box=(80, 60, 460, 360)), "master")), {"canvasFit": "choice", "wide": "info"})
 
     def test_a_solid_background_can_be_removed(self):
         image = dog(background=(180, 230, 235, 255))
@@ -92,7 +92,8 @@ class AssessTests(unittest.TestCase):
     def test_cut_off_and_tiny_figures_are_warnings(self):
         report = intake.assess(dog(size=(300, 200), box=(0, 60, 200, 160)), "master")
         self.assertEqual(codes(report)["touchesEdge"], "warn")
-        self.assertEqual(codes(report)["small"], "warn")
+        self.assertEqual(codes(report)["canvasFit"], "choice")
+        self.assertEqual(codes(intake.assess(dog(size=(300, 200), box=(20, 60, 200, 160)), "identity"))["small"], "warn")
         self.assertEqual(report["issues"][0]["values"], {"sides": ["left"]})
 
     def test_unknown_fixes_are_rejected(self):

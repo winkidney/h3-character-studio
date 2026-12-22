@@ -9,7 +9,8 @@ import {ImportedImages} from './removal';
 import {useImageImport} from './image-check';
 import {PreviewBackgroundSwitch} from './preview-background';
 import {imageTitle, useI18n} from './i18n';
-import {changeReference, directionImage} from './reference-use';
+import {directionImage, isSmall} from './action-model';
+import {changeReference} from './reference-use';
 import {asset, type Direction, type Invoke, type Project} from './types';
 
 /** A cell of the reference card: one of the eight direction views, or the design sheet in the middle. */
@@ -76,6 +77,11 @@ export function ReferenceViewer({project,cell,onCell,onClose,run,busy,drafts}:{p
     if(cell&&window.confirm(t(design?'reference.clearDesignConfirm':'reference.clearConfirm',{direction:cell})))
       change(()=>design?run('image.identity',{id:''}):run('image.clearMaster',{direction:cell}));
   };
+  const shown=cell&&cell!=='design'?directionImage(project,cell):undefined;
+  const square=Math.max(...project.action_nodes?.map(node=>Math.min(node.common.width,node.common.height)).filter(n=>n>=1)??[],0)||768;
+  const measured=shown&&project.figure_sizes[shown.id];
+  const standard=measured?Math.min(Math.floor(600*square/768),Math.floor(Math.floor(7*square/8)*measured[1]/measured[0])):0;
+  const figure=measured&&(shown.fit||isSmall(measured[1],standard))?measured:undefined;
   const importLabel=design?t(image?'reference.replaceDesign':'inputs.importDesign')
     :t(image?'reference.replace':'masters.import',{direction:cell??''});
   const startDrag=(event:ReactPointerEvent<HTMLDivElement>)=>{
@@ -150,6 +156,14 @@ export function ReferenceViewer({project,cell,onCell,onClose,run,busy,drafts}:{p
           {image&&<Button disabled={busy} variant="outline" size="sm" onClick={upload}><ImagePlusIcon/>{importLabel}</Button>}
           {image&&<Button disabled={busy} variant="ghost" size="sm" onClick={clear}><Trash2Icon/>
             {t(design?'reference.clearDesign':'reference.clear',{direction:cell})}</Button>}
+          {!design&&figure&&<div className="reference-fit" data-testid="reference-fit">
+            <small>{t('reference.size',{height:figure[1],standard})}{!shown?.fit&&<> {t('reference.sizeAsk')}</>}</small>
+            <div className="inline wrap" role="group" aria-label={t('intake.fitChoice')}>
+              {(['canvas','original'] as const).map(fit=><Button key={fit} size="sm" variant="outline" disabled={busy} aria-pressed={shown?.fit===fit}
+                onClick={()=>{if(shown&&shown.fit!==fit)void changeReference([],()=>run('image.fit',{ids:[shown.id],fit}));}}>
+                {t(fit==='canvas'?'reference.fitCanvas':'reference.fitOriginal')}</Button>)}
+            </div>
+          </div>}
           {design?<Field label={t('reference.chooseDesign')} need="optional"><NativeSelect disabled={busy} value={project.identity??''}
               onChange={e=>{const id=e.target.value;change(()=>run('image.identity',{id}));}}>
               <option value="">{t('inputs.noDesign')}</option>

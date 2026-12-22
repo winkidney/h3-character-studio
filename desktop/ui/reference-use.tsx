@@ -4,16 +4,10 @@ import {Button} from '@/components/ui/button';
 import {Checkbox} from '@/components/ui/checkbox';
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {Label} from '@/components/ui/label';
-import {followProject, ownReferences} from './action-model';
+import {directionImage, firstFrame, followProject, ownReferences} from './action-model';
 import {jobTitle, useI18n} from './i18n';
 import {asset, isDirectionalMotion, type ActionNode, type Direction, type Image, type Invoke, type Project, type State,
   type Workspace} from './types';
-
-/** The project's own picture of a direction as it was imported; the master is only its normalized copy. */
-export const directionImage=(project:Project,direction:Direction)=>{
-  const master=project.images.find(image=>image.id===project.masters[direction]);
-  return project.images.find(image=>image.id===master?.provenance.source)??master;
-};
 
 /** What a new take of this motion sends to H3, and whether the motion brings its own pictures. */
 export function sentImages(node:ActionNode,project:Project,direction:Direction) {
@@ -27,12 +21,15 @@ export function SentReferences({node,project,direction,onChange}:{node:ActionNod
   onChange:(edit:(node:ActionNode)=>ActionNode)=>void}) {
   const {t}=useI18n();
   const {view,design,own}=sentImages(node,project,direction);
+  const frame=firstFrame(project,node);
   if(!view&&!design)return null;
   const thumb=(image:Image|undefined,label:string)=>image&&<img className="checker" src={asset(project.id,image.path)} alt={label} title={label}/>;
   return <div className="sent-references" data-own={own||undefined} data-testid="sent-references">
     {thumb(view,`${t('h3.view')} · ${direction}`)}{thumb(design,t('h3.identity'))}
     <small>{t(own?'reference.motionOwn':'reference.motionProject')}</small>
     {own&&<Button size="sm" variant="outline" onClick={()=>onChange(current=>followProject(current))}>{t('reference.follow')}</Button>}
+    {frame&&frame.small.length>0&&<small className="sent-size" data-testid="first-frame-size">
+      {t('reference.held',{height:frame.height,standard:frame.standard,directions:frame.small.join(' · ')})}</small>}
   </div>;
 }
 

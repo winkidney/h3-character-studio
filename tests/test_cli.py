@@ -79,14 +79,19 @@ class ProjectFlow(CliCase):
         self.assertEqual(run("project", "new", hero, "--name", "Hero", "--motions", "original")["name"], "Hero")
 
         front = figure(self.root / "front.png")
-        self.assertEqual(run("image", "import", front, "--role", "direction", "--direction", "S", "--accept")["directions"], ["S"])
+        undecided = run("image", "import", front, "--role", "direction", "--direction", "S", "--accept", code=2)
+        self.assertEqual((undecided["key"], undecided["values"]["height"]), ("cli.fitChoice", 400))
+        self.assertEqual(run("image", "import", front, "--role", "direction", "--direction", "S", "--accept",
+                             "--fit", "original")["directions"], ["S"])
         east = figure(self.root / "east.png", color=(60, 60, 200))
         solid = Image.new("RGBA", (512, 512), (0, 255, 0, 255))
         solid.alpha_composite(Image.open(east))
         solid.save(east)
         issues = run("image", "import", east, "--role", "direction", "--direction", "E", code=2)
         self.assertEqual((issues["key"], issues["values"]["issues"][0]["code"]), ("cli.imageIssues", "solidBackground"))
-        self.assertEqual(run("image", "import", east, "--role", "direction", "--direction", "E", "--fix")["directions"], ["E", "S"])
+        self.assertEqual(run("image", "import", east, "--role", "direction", "--direction", "E", "--fix",
+                             "--fit", "canvas")["directions"], ["E", "S"])
+        self.assertEqual([row["fit"] for row in run("image", "fit", "S", "--to", "canvas")["images"]], ["canvas", "canvas"])
 
         run("action", "remove", "Walk", "--yes")  # what an empty project starts with
         walk = run("action", "add", "walk", "--seed", "7", "--prompt", "detailed_description=Slow steps")

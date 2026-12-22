@@ -807,7 +807,7 @@
   "intake.specks": "{count} small specks lie apart from the character and would enlarge its frame. They can be removed.",
   "intake.touchesEdge": "The character touches the {sides} edge of the image, so part of it may be cut off. Use an image that shows the whole character.",
   "intake.margin": "Empty transparent margin takes {percent}% of the image. It can be cropped to the character with a small border.",
-  "intake.small": "The character is only {height} px tall and will look blurry when scaled up for H3. An image at least 512 px tall works better.",
+  "intake.small": "The character is only {height} px tall, so H3 gets little detail from it. An image at least 512 px tall works better.",
   "intake.wide": "The character is wide (width:height {ratio}). The direction master is scaled down to fit the canvas width.",
   "intake.softEdges": "{percent}% of the outline is semi-transparent. Studio keeps pixels that are at least half opaque.",
   "intake.notSolid": "The background is no longer one solid color; check the image again.",
@@ -1225,5 +1225,17 @@
   "userDataMove.busy": "H3 Character Studio is still open. Close it, then start Rift Frame again: your settings and downloads move over on the first start.",
   "userDataMove.comfy": "A ComfyUI started by H3 Character Studio is still running ({url}). Stop it first: end that python process (Task Manager on Windows), or restart the computer. Then start Rift Frame again: your settings and downloads move over on the first start.",
   "userDataMove.failed": "Rift Frame could not move the H3 Character Studio data to its new folder. Nothing was changed. Close H3 Character Studio and any ComfyUI or python process it left running, then start Rift Frame again.",
-  "userDataMove.detail": "Old folder: {from}\nNew folder: {to}\nIf it keeps failing, move the old folder to the new location yourself, or rename it to start Rift Frame without the old settings."
+  "userDataMove.detail": "Old folder: {from}\nNew folder: {to}\nIf it keeps failing, move the old folder to the new location yourself, or rename it to start Rift Frame without the old settings.",
+  "intake.canvasFit": "The character is {height} px tall. On this project's {canvas} px canvas a character is usually {standard} px tall, and H3 draws it at the size of the first frame. All directions of a motion share one height, so this picture would also make the others small.",
+  "intake.scaledDown": "The character is {height} px tall and is scaled down to {standard} px for the {canvas} px canvas.",
+  "intake.fitChoice": "Size in H3's first frame",
+  "intake.fitCanvas": "Fit to canvas · {height} px",
+  "intake.fitOriginal": "Keep the original size · {height} px",
+  "intake.fitHelp": "Enlarging keeps hard pixel edges and adds no detail; a larger picture gives better results. Your file is not changed, and you can switch later in the reference viewer.",
+  "intake.fitRequired": "Choose a size first.",
+  "reference.size": "The character is {height} px tall in this picture; the canvas usually shows it at {standard} px.",
+  "reference.sizeAsk": "Choose how H3 gets it; until then it stays at its own size.",
+  "reference.fitCanvas": "Fit to canvas",
+  "reference.fitOriginal": "Keep original size",
+  "reference.held": "Drawn at {height} px instead of {standard} px, because these pictures are small: {directions}"
 }

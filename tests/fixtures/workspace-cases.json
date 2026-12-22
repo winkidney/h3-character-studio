@@ -1905,6 +1905,522 @@
      }
     }
    }
+  },
+  {
+   "name": "one small picture holds every direction down",
+   "fn": "firstFrame",
+   "args": [
+    {
+     "masters": {
+      "S": "mS",
+      "N": "mN",
+      "E": "mE"
+     },
+     "images": [
+      {
+       "id": "s",
+       "provenance": {}
+      },
+      {
+       "id": "n",
+       "provenance": {},
+       "fit": "canvas"
+      },
+      {
+       "id": "e",
+       "provenance": {}
+      },
+      {
+       "id": "own",
+       "provenance": {}
+      },
+      {
+       "id": "mS",
+       "provenance": {
+        "source": "s"
+       }
+      },
+      {
+       "id": "mN",
+       "provenance": {
+        "source": "n"
+       }
+      },
+      {
+       "id": "mE",
+       "provenance": {
+        "source": "e"
+       }
+      }
+     ],
+     "figure_sizes": {
+      "s": [
+       300,
+       700
+      ],
+      "n": [
+       50,
+       120
+      ],
+      "e": [
+       100,
+       230
+      ],
+      "own": [
+       40,
+       64
+      ]
+     }
+    },
+    {
+     "directions": [
+      "S",
+      "N"
+     ],
+     "view_id": "",
+     "overrides": {},
+     "common": {
+      "action": "walk",
+      "width": 768,
+      "height": 768,
+      "allow_upscale": false
+     }
+    }
+   ],
+   "expect": {
+    "height": 230,
+    "standard": 600,
+    "small": [
+     "E"
+    ]
+   }
+  },
+  {
+   "name": "a fitted picture and enlarging do not hold it down",
+   "fn": "firstFrame",
+   "args": [
+    {
+     "masters": {
+      "S": "mS",
+      "N": "mN",
+      "E": "mE"
+     },
+     "images": [
+      {
+       "id": "s",
+       "provenance": {}
+      },
+      {
+       "id": "n",
+       "provenance": {},
+       "fit": "canvas"
+      },
+      {
+       "id": "e",
+       "provenance": {}
+      },
+      {
+       "id": "own",
+       "provenance": {}
+      },
+      {
+       "id": "mS",
+       "provenance": {
+        "source": "s"
+       }
+      },
+      {
+       "id": "mN",
+       "provenance": {
+        "source": "n"
+       }
+      },
+      {
+       "id": "mE",
+       "provenance": {
+        "source": "e"
+       }
+      }
+     ],
+     "figure_sizes": {
+      "s": [
+       300,
+       700
+      ],
+      "n": [
+       50,
+       120
+      ],
+      "e": [
+       100,
+       230
+      ],
+      "own": [
+       40,
+       64
+      ]
+     }
+    },
+    {
+     "directions": [
+      "S",
+      "N"
+     ],
+     "view_id": "",
+     "overrides": {},
+     "common": {
+      "action": "walk",
+      "width": 768,
+      "height": 768,
+      "allow_upscale": true
+     }
+    }
+   ],
+   "expect": {
+    "height": 600,
+    "standard": 600,
+    "small": []
+   }
+  },
+  {
+   "name": "the motion's own picture counts",
+   "fn": "firstFrame",
+   "args": [
+    {
+     "masters": {
+      "S": "mS",
+      "N": "mN",
+      "E": "mE"
+     },
+     "images": [
+      {
+       "id": "s",
+       "provenance": {}
+      },
+      {
+       "id": "n",
+       "provenance": {},
+       "fit": "canvas"
+      },
+      {
+       "id": "e",
+       "provenance": {}
+      },
+      {
+       "id": "own",
+       "provenance": {}
+      },
+      {
+       "id": "mS",
+       "provenance": {
+        "source": "s"
+       }
+      },
+      {
+       "id": "mN",
+       "provenance": {
+        "source": "n"
+       }
+      },
+      {
+       "id": "mE",
+       "provenance": {
+        "source": "e"
+       }
+      }
+     ],
+     "figure_sizes": {
+      "s": [
+       300,
+       700
+      ],
+      "n": [
+       50,
+       120
+      ],
+      "e": [
+       100,
+       230
+      ],
+      "own": [
+       40,
+       64
+      ]
+     }
+    },
+    {
+     "directions": [
+      "S",
+      "N"
+     ],
+     "view_id": "",
+     "overrides": {
+      "S": {
+       "view_id": "own"
+      }
+     },
+     "common": {
+      "action": "walk",
+      "width": 768,
+      "height": 768,
+      "allow_upscale": false
+     }
+    }
+   ],
+   "expect": {
+    "height": 64,
+    "standard": 600,
+    "small": [
+     "S",
+     "E"
+    ]
+   }
+  },
+  {
+   "name": "an independent motion uses its own picture in its direction",
+   "fn": "firstFrame",
+   "args": [
+    {
+     "masters": {
+      "S": "mS",
+      "N": "mN",
+      "E": "mE"
+     },
+     "images": [
+      {
+       "id": "s",
+       "provenance": {}
+      },
+      {
+       "id": "n",
+       "provenance": {},
+       "fit": "canvas"
+      },
+      {
+       "id": "e",
+       "provenance": {}
+      },
+      {
+       "id": "own",
+       "provenance": {}
+      },
+      {
+       "id": "mS",
+       "provenance": {
+        "source": "s"
+       }
+      },
+      {
+       "id": "mN",
+       "provenance": {
+        "source": "n"
+       }
+      },
+      {
+       "id": "mE",
+       "provenance": {
+        "source": "e"
+       }
+      }
+     ],
+     "figure_sizes": {
+      "s": [
+       300,
+       700
+      ],
+      "n": [
+       50,
+       120
+      ],
+      "e": [
+       100,
+       230
+      ],
+      "own": [
+       40,
+       64
+      ]
+     }
+    },
+    {
+     "directions": [
+      "S"
+     ],
+     "view_id": "own",
+     "overrides": {},
+     "common": {
+      "action": "idle-look",
+      "width": 768,
+      "height": 768,
+      "allow_upscale": false
+     }
+    }
+   ],
+   "expect": {
+    "height": 64,
+    "standard": 600,
+    "small": [
+     "S",
+     "E"
+    ]
+   }
+  },
+  {
+   "name": "a wide figure is limited by the canvas width",
+   "fn": "firstFrame",
+   "args": [
+    {
+     "masters": {
+      "S": "s"
+     },
+     "images": [
+      {
+       "id": "s",
+       "provenance": {}
+      }
+     ],
+     "figure_sizes": {
+      "s": [
+       400,
+       200
+      ]
+     }
+    },
+    {
+     "directions": [
+      "S",
+      "N"
+     ],
+     "view_id": "",
+     "overrides": {},
+     "common": {
+      "action": "walk",
+      "width": 768,
+      "height": 768,
+      "allow_upscale": false
+     }
+    }
+   ],
+   "expect": {
+    "height": 200,
+    "standard": 336,
+    "small": [
+     "S"
+    ]
+   }
+  },
+  {
+   "name": "a smaller canvas needs less",
+   "fn": "firstFrame",
+   "args": [
+    {
+     "masters": {
+      "S": "mS",
+      "N": "mN",
+      "E": "mE"
+     },
+     "images": [
+      {
+       "id": "s",
+       "provenance": {}
+      },
+      {
+       "id": "n",
+       "provenance": {},
+       "fit": "canvas"
+      },
+      {
+       "id": "e",
+       "provenance": {}
+      },
+      {
+       "id": "own",
+       "provenance": {}
+      },
+      {
+       "id": "mS",
+       "provenance": {
+        "source": "s"
+       }
+      },
+      {
+       "id": "mN",
+       "provenance": {
+        "source": "n"
+       }
+      },
+      {
+       "id": "mE",
+       "provenance": {
+        "source": "e"
+       }
+      }
+     ],
+     "figure_sizes": {
+      "s": [
+       300,
+       700
+      ],
+      "n": [
+       50,
+       120
+      ],
+      "e": [
+       100,
+       230
+      ],
+      "own": [
+       40,
+       64
+      ]
+     }
+    },
+    {
+     "directions": [
+      "S",
+      "N"
+     ],
+     "view_id": "",
+     "overrides": {},
+     "common": {
+      "action": "walk",
+      "width": 256,
+      "height": 256,
+      "allow_upscale": false
+     }
+    }
+   ],
+   "expect": {
+    "height": 200,
+    "standard": 200,
+    "small": []
+   }
+  },
+  {
+   "name": "nothing measurable",
+   "fn": "firstFrame",
+   "args": [
+    {
+     "masters": {},
+     "images": [],
+     "figure_sizes": {}
+    },
+    {
+     "directions": [
+      "S",
+      "N"
+     ],
+     "view_id": "",
+     "overrides": {},
+     "common": {
+      "action": "walk",
+      "width": 768,
+      "height": 768,
+      "allow_upscale": false
+     }
+    }
+   ],
+   "expect": null
   }
  ]
 }

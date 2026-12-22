@@ -12,7 +12,7 @@ from PIL import Image
 
 from .. import core
 from ..motion_ref import fit
-from . import canvas, install, motion, pixels, project, reference_motion, runtime
+from . import canvas, install, motion, pixels, project, reference_motion, references, runtime
 from . import postprocess
 from .messages import Notice
 
@@ -98,7 +98,9 @@ def media(root, name, expected=None):
 
 
 def shared_image(row):
-    return {**pick(row, ("id", "label", "path", "size", "sha256")),
+    if row.get("fit") not in (None, *references.FITS):
+        raise ValueError("Invalid image fit")
+    return {**pick(row, ("id", "label", "path", "size", "sha256", "fit")),
             "provenance": pick(row.get("provenance", {}), IMAGE_ORIGIN)}
 
 

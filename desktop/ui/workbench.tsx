@@ -3,7 +3,7 @@ import {useEffect, useRef, useState} from 'react';
 import {ArrowDownRightIcon, CopyIcon, FilmIcon, ImagesIcon, ListChecksIcon, PlusIcon, Trash2Icon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogClose, DialogTrigger} from '@/components/ui/dialog';
-import {actionFromRecipe, addAction as withAction, dropAction, newAction} from './action-model';
+import {actionFromRecipe, addAction as withAction, dropAction, newAction, directionImage} from './action-model';
 import {Canvas, StatusPill, type CardFocus, type CardLink, type CardSpec} from './canvas';
 import {branchFor, branchSources, designId, exportId, exportPicks, firstActionId, pinRender, pixelId, pixelIssue, postId, rawChoice,
   renderGroup, renderOrder, exportSizes, takeGroup, taskActive} from './canvas-model';
@@ -21,7 +21,7 @@ import {NextStep} from './onboarding';
 import {PostprocessCard} from './postprocess';
 import {currentStep, exportBlocker, exportStep, motionStep, pixelStep, postStep, referenceStep} from './steps';
 import {Rail} from './rail';
-import {directionImage, LeftoverDialog, type Restart} from './reference-use';
+import {LeftoverDialog, type Restart} from './reference-use';
 import {RemovalDialog, RemovedButton, useRemove} from './removal';
 import {asset, directions, type ActionNode, type ActionTemplate, type CanvasDraft, type Direction, type EditableRecipe, type Invoke, type Job,
   type JobDetails, type Motion, type MotionSource, type MotionSubmission, type PixelSettings, type Project, type Source, type State, type Workspace} from './types';

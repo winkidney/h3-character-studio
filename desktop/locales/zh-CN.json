@@ -807,7 +807,7 @@
   "intake.specks": "角色外面有 {count} 处零散杂点，会把角色的边界撑大，可以自动清除。",
   "intake.touchesEdge": "角色碰到了图片的{sides}边，可能有部分被截掉了。请换一张能看到完整角色的图。",
   "intake.margin": "透明空白占了图片的 {percent}%。可以裁到角色周围，只留一圈边距。",
-  "intake.small": "角色只有 {height} px 高，放大给 H3 用时会变模糊。最好换成 512 px 以上的图。",
+  "intake.small": "角色只有 {height} px 高，能提供给 H3 的细节很少。最好换成 512 px 以上的图。",
   "intake.wide": "角色较宽（宽高比 {ratio}），方向母版会整体缩小，以完整放进画布。",
   "intake.softEdges": "{percent}% 的轮廓像素是半透明的。Studio 只保留不透明度过半的像素。",
   "intake.notSolid": "背景不是单一纯色了，请重新检查这张图。",
@@ -1225,5 +1225,17 @@
   "userDataMove.busy": "H3 Character Studio 还开着。请先关闭它，再启动 Rift Frame：首次启动时会把设置和已下载的资源搬过来。",
   "userDataMove.comfy": "H3 Character Studio 启动的 ComfyUI 还在运行（{url}）。请先停掉它：结束那个 python 进程（Windows 用任务管理器），或者重启电脑。然后再启动 Rift Frame，首次启动时会把设置和已下载的资源搬过来。",
   "userDataMove.failed": "Rift Frame 没能把 H3 Character Studio 的数据搬到新文件夹，原有数据没有任何改动。请关闭 H3 Character Studio 以及它留下的 ComfyUI 或 python 进程，再启动 Rift Frame。",
-  "userDataMove.detail": "旧文件夹：{from}\n新文件夹：{to}\n如果一直失败，可以手动把旧文件夹移到新位置；或者把它改名，Rift Frame 就会不带旧设置启动。"
+  "userDataMove.detail": "旧文件夹：{from}\n新文件夹：{to}\n如果一直失败，可以手动把旧文件夹移到新位置；或者把它改名，Rift Frame 就会不带旧设置启动。",
+  "intake.canvasFit": "角色高 {height} px。本项目的 {canvas} px 画布上，角色通常高 {standard} px，H3 会按首帧里的大小来画。同一动作的所有方向共用一个高度，所以这张图还会让其他方向一起变小。",
+  "intake.scaledDown": "角色高 {height} px，用于 {canvas} px 画布时会缩小到 {standard} px。",
+  "intake.fitChoice": "在 H3 首帧中的大小",
+  "intake.fitCanvas": "适应画布 · {height} px",
+  "intake.fitOriginal": "保持原尺寸 · {height} px",
+  "intake.fitHelp": "放大时保持像素硬边，但不会增加细节；有更大的图时效果更好。你的文件不会改动，以后可以在参考图查看器里改选。",
+  "intake.fitRequired": "请先选择大小。",
+  "reference.size": "这张图里的角色高 {height} px；画布上通常高 {standard} px。",
+  "reference.sizeAsk": "请选择送给 H3 的大小；选择之前保持原尺寸。",
+  "reference.fitCanvas": "适应画布",
+  "reference.fitOriginal": "保持原尺寸",
+  "reference.held": "角色按 {height} px 生成，而不是 {standard} px，因为这些图偏小：{directions}"
 }

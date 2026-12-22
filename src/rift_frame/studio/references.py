@@ -3,7 +3,11 @@
 A motion can pin its own picture, a task keeps the pictures it was started with, and a template brings a whole character.
 Each outlives a change of the project's references, so the app and the command line name what is left.
 """
+from .. import reference
+
 DIRECTIONAL = ("walk", "run")
+FITS = ("canvas", "original")
+NEAR = .95  # a figure this close to the canvas's usual height is not worth a question
 
 
 def template_picture(image):
@@ -28,7 +32,7 @@ def in_use(images, project, node, direction):
         return None
     view = images.get(pinned(node, direction)) or original(images, project["masters"][direction])
     design = images.get(node["common"].get("identity_id") or project["identity"]) if node.get("use_identity", True) else None
-    return (view or {}).get("sha256"), (design or {}).get("sha256")
+    return (view or {}).get("sha256"), (design or {}).get("sha256"), (view or {}).get("fit") == "canvas"
 
 
 RESTARTABLE = ("queued", "failed", "cancelled", "interrupted")
@@ -42,6 +46,32 @@ def mark_outdated(snapshot, images):
         sent, node = job.pop("references", None), nodes.get(job.get("action_id"))
         if sent and node and job["state"] in RESTARTABLE and job["direction"] in node["directions"]:
             job["outdated"] = in_use(images, snapshot, node, job["direction"]) != tuple(sent)
+
+
+def small(height, standard):
+    return height < NEAR * standard
+
+
+def direction_views(images, project, node):
+    """The picture of every project direction as this motion would send it; all of them share one figure height."""
+    chosen = node["common"]["action"] in DIRECTIONAL
+    return {d: view for d, id in project["masters"].items()
+            if (view := images.get(pinned(node, d) if chosen or d in node["directions"] else "") or original(images, id))}
+
+
+def first_frame(images, project, node, sizes):
+    """The figure height in this motion's first frames, the canvas's usual one, and the directions that hold it down.
+    desktop/ui/action-model.ts works out the same for unsaved edits."""
+    common = node["common"]
+    width, height = common["width"], common["height"]
+    views = {d: view for d, view in direction_views(images, project, node).items() if sizes.get(view["id"])}
+    if not views or type(width) is not int or type(height) is not int or min(width, height) < 1:
+        return None
+    boxes = {d: (0, 0, *sizes[view["id"]]) for d, view in views.items()}
+    standard = reference.shared_motion_layout(boxes.values(), width, height, upscale=True)["figure_height"]
+    kept = {} if common["allow_upscale"] else {d: box for d, box in boxes.items() if views[d].get("fit") != "canvas"}
+    used = reference.shared_motion_layout(boxes.values(), width, height, keep_size=kept.values())["figure_height"]
+    return {"height": used, "standard": standard, "small": [d for d, box in kept.items() if small(box[3], standard)]}
 
 
 def template_left(snapshot, traits):

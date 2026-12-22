@@ -343,12 +343,14 @@ def compile_node(p, action, *, pixel_options=None, global_layer=None):
         global_layer = p.get("global_prompt")
     takes = [prepare_node_take(p, action, d, prompt_context(action, d, global_layer)) for d in action["directions"]]
     common = action["common"]
-    bounds = {}
+    bounds, keep_size, fitted = {}, [], set()
     for direction, id in p.get("masters").items():
         master = p.artifact(id, "image")
         override_id = (action["overrides"].get(direction, {}).get("view_id") if common["action"] in DIRECTIONAL_ACTIONS
                        else action["view_id"] if direction in action["directions"] else "")
         view = checked_reference(p, override_id or master["provenance"].get("source")) or master
+        if p.artifact(view["id"], "image").get("fit") == "canvas":
+            fitted.add(direction)
         path = core.contained(p.root, view["path"])
         if not path.is_file() or core.digest(path) != view["sha256"]:
             # Every direction feeds the shared layout, so one edited file blocks all of them.
@@ -358,12 +360,19 @@ def compile_node(p, action, *, pixel_options=None, global_layer=None):
         with pixels.read_png(path) as image:
             if box := reference.subject_bounds(image):
                 bounds[direction] = box
+                if direction not in fitted:
+                    keep_size.append(box)
     layout = reference.shared_motion_layout(bounds.values(), common["width"], common["height"],
-                                            upscale=common["allow_upscale"])
+                                            upscale=common["allow_upscale"], keep_size=keep_size)
     for spec in takes:
         direction = spec["direction"]
+        if direction in fitted:
+            spec["reference_fit"] = "canvas"
         if direction in bounds:
             spec["reference_layout"] = {**layout, "source_bounds": bounds[direction]}
+        elif direction in fitted:
+            # Without a cut-out figure there is no layout; the whole picture is enlarged instead.
+            spec["settings"]["allow_upscale"] = True
         if spec["auto_pixels"]:
             spec["pixel_options"] = pixel_options if pixel_options is not None else pixels.options_from_draft(
                 "toonout", {}, loop=action["loop"])

@@ -10,16 +10,17 @@ def subject_bounds(image):
     return alpha.getbbox() if alpha.getextrema() == (0, 255) else None
 
 
-def shared_motion_layout(bounds, width, height, *, upscale=False):
-    """One square-safe figure height and floor for all directions of a role."""
+def shared_motion_layout(bounds, width, height, *, upscale=False, keep_size=None):
+    """One square-safe figure height and floor for all directions of a role.
+
+    No figure in `keep_size` is enlarged, so the smallest of them sets the height; every figure unless given."""
+    bounds = list(bounds)
     square = min(width, height)
     limit = 7 * square // 8
     heights = [600 * square // 768]
-    for x0, y0, x1, y1 in bounds:
-        source_h = y1 - y0
-        heights.append(limit * source_h // (x1 - x0))
-        if not upscale:
-            heights.append(source_h)
+    heights += [limit * (y1 - y0) // (x1 - x0) for x0, y0, x1, y1 in bounds]
+    if not upscale:
+        heights += [y1 - y0 for _, y0, _, y1 in (bounds if keep_size is None else keep_size)]
     return {"width": width, "height": height, "figure_height": min(heights),
             "ground": (height - square) // 2 + 15 * square // 16}
 

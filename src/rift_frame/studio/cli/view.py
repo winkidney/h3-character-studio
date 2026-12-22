@@ -1,5 +1,5 @@
 """Compact descriptions of project content, with absolute paths."""
-from .. import workspace_ops as ops
+from .. import references, workspace_ops as ops
 
 
 def job(row):
@@ -12,7 +12,15 @@ def version(row):
 
 
 def image(session, row):
-    return {"id": row["id"], "label": row["label"], "size": row.get("size"), "path": session.path(row["path"])}
+    return {"id": row["id"], "label": row["label"], "size": row.get("size"),
+            **({"fit": row["fit"]} if row.get("fit") else {}), "path": session.path(row["path"])}
+
+
+def first_frame(session, node):
+    """How tall this motion's character is in H3's first frame; empty while no direction has a measurable picture."""
+    p = session.project
+    found = references.first_frame({row["id"]: row for row in p["images"]}, p, node, p["figure_sizes"])
+    return {"first_frame": {"figure_height": found["height"], "canvas_height": found["standard"], "small": found["small"]}} if found else {}
 
 
 def source(session, row):
@@ -36,6 +44,7 @@ def action(session, row, clips=None):
              "use_identity": row["use_identity"], "view": row["view_id"] or None, "own_references": ops.own_references(row), "prompt": row["prompt_layer"],
              "overrides": row["overrides"], "motion_source": row.get("motion_source"),
              "recipe": session.project["canvas_draft"].get("recipes", {}).get(row["id"], {})}
+    shown.update(first_frame(session, row))
     if row.get("legacy_prompt"):
         shown["archived_prompt"] = row["legacy_prompt"]
     if clips is not None:

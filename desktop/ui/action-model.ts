@@ -54,6 +54,34 @@ export function ownReferences(node:ActionNode):string[] {
     ...Object.values(node.overrides).map(row=>row?.view_id)].filter((id):id is string=>!!id))];
 }
 
+/** The project's own picture of a direction as it was imported; the master is only its normalized copy. */
+export function directionImage(project:Pick<Project,'images'|'masters'>,direction:Direction) {
+  const master=project.images.find(image=>image.id===project.masters[direction]);
+  return project.images.find(image=>image.id===master?.provenance.source)??master;
+}
+
+/** Same limit as references.NEAR: a figure this close to the canvas's usual height is not worth a question. */
+export const isSmall=(height:number,standard:number)=>height<.95*standard;
+
+/** The figure height in this motion's first frames, the canvas's usual one, and the directions that hold it down.
+ *  Every direction of the project shares the height, as in reference.shared_motion_layout. */
+export function firstFrame(project:Pick<Project,'images'|'masters'|'figure_sizes'>,node:ActionNode) {
+  const directional=isDirectionalMotion(node.common.action);
+  const square=Math.min(node.common.width,node.common.height);
+  const views=(Object.keys(project.masters) as Direction[]).flatMap(direction=>{
+    const pin=directional?node.overrides[direction]?.view_id:node.directions.includes(direction)?node.view_id:'';
+    const image=(pin&&project.images.find(row=>row.id===pin))||directionImage(project,direction);
+    const size=image&&project.figure_sizes[image.id];
+    return image&&size?[{direction,image,size}]:[];
+  });
+  if(!views.length||!(square>=1))return null;
+  const limit=Math.floor(7*square/8);
+  const standard=Math.min(Math.floor(600*square/768),...views.map(({size:[w,h]})=>Math.floor(limit*h/w)));
+  const kept=node.common.allow_upscale?[]:views.filter(({image})=>image.fit!=='canvas');
+  return {height:Math.min(standard,...kept.map(({size})=>size[1])),standard,
+    small:kept.filter(({size})=>isSmall(size[1],standard)).map(({direction})=>direction)};
+}
+
 /** Drop the motion's own pictures (only those in `images`, when given), so it uses the project's again. */
 export function followProject(node:ActionNode,images?:string[]):ActionNode {
   const drop=(id?:string)=>!!id&&(!images||images.includes(id));

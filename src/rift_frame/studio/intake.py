@@ -7,6 +7,7 @@ import numpy as np
 from PIL import Image
 
 from .. import reference
+from . import references
 from .messages import Notice
 
 FIXES = ("background", "specks", "crop")
@@ -14,7 +15,8 @@ SOLID_TOLERANCE = 24      # max channel difference that still counts as the bord
 SOLID_BORDER = .97        # share of border pixels that must match for a "solid" background
 MIN_FILL = .4             # figure box below 40% of the canvas: offer to crop the empty margin
 SPECK_SHARE = .005        # islands under 0.5% of the main figure are specks
-SMALL_FIGURE = 128        # px; smaller figures blur once scaled up for H3
+SMALL_FIGURE = 128        # px; smaller designs give H3 little to go by
+FITTED_ROLES = ("master", "motion-reference")  # these become H3's first frame, so their size is the character's size
 
 
 AREA = 4                  # column of the area in the stats ``connected`` returns
@@ -128,8 +130,15 @@ def bounds(visible):
     return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
 
 
-def assess(image, role):
-    """Issues are ordered by what the user has to decide: blocking, fixable, then advice."""
+def first_frames(image, square):
+    """The first frame H3 gets from this picture alone: fitted to the canvas, and at its own size."""
+    box = reference.subject_bounds(image)
+    return {name: reference.frame_motion_reference(image, box, reference.shared_motion_layout([box], square, square, upscale=up))
+            for name, up in (("canvas", True), ("natural", False))}
+
+
+def assess(image, role, square=768):
+    """Issues are ordered by what the user has to decide: blocking, fixable, the size on a `square` canvas, then advice."""
     rgba = np.asarray(image.convert("RGBA"))
     height, width = rgba.shape[:2]
     alpha = rgba[..., 3]
@@ -165,7 +174,16 @@ def assess(image, role):
     if fill < MIN_FILL:
         issues.append(dict(code="margin", severity="fixable", values={"percent": round(100 * (1 - fill))}))
         fixes.append("crop")
-    if y1 - y0 < SMALL_FIGURE:
+    figure = y1 - y0
+    if role in FITTED_ROLES:
+        standard = reference.shared_motion_layout([(x0, y0, x1, y1)], square, square, upscale=True)["figure_height"]
+        values = {"height": figure, "standard": standard, "canvas": square}
+        report["figure_height"] = {**values, "first_frame": min(figure, standard)}
+        if references.small(figure, standard):
+            issues.append(dict(code="canvasFit", severity="choice", values=values))
+        elif figure > standard:
+            issues.append(dict(code="scaledDown", severity="info", values=values))
+    elif figure < SMALL_FIGURE:
         issues.append(dict(code="small", severity="warn", values={"height": y1 - y0}))
     if role == "master" and reference.master_height(x1 - x0 + 4, y1 - y0 + 4) < reference.MASTER_HEIGHT:
         issues.append(dict(code="wide", severity="info", values={"ratio": f"{(x1 - x0) / (y1 - y0):.2f}"}))

@@ -6,7 +6,9 @@ export type Motion = 'walk' | 'run' | 'idle-breathe' | 'idle-look' | 'idle-tail'
 export const directions: Direction[] = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 export const fields = ['role', 'style', 'silhouette', 'outfit', 'colors', 'notes'] as const;
 export type Template = {id: string; title: string} & Record<typeof fields[number], string>;
-export type Image = {id: string; path: string; label: string; sha256: string; size?: [number, number];
+/** How a small picture goes into H3's first frame; unset until the user chooses, which keeps its own size. */
+export type Fit = 'canvas' | 'original';
+export type Image = {id: string; path: string; label: string; sha256: string; size?: [number, number]; fit?: Fit;
   provenance: {provider: string; direction?: Direction; design?: string; job?: string; source?:string}};
 export type Frame = {path: string; duration: string; pts: string; source_index?: number; source_pts?: string};
 export type Version = {number: number; created: number};
@@ -111,6 +113,8 @@ export type Project = {id: string; root: string; name: string; sample?: string|n
   masters: Partial<Record<Direction,string>>; references: string[]; images: Image[]; sources: Source[]; renders: Render[];
   canvas_positions: Partial<Record<string,{x:number;y:number}>>; saved_templates: Template[]; jobs: Job[];
   job_counts:Partial<Record<JobState,number>>; postprocess?: PostSettings|null;
+  /** Width and height of the character in each direction picture the motions may send. */
+  figure_sizes: Record<string, [number, number]>;
   /** What still shows the template's character: reference cells, and its description while nobody rewrote it. */
   template_left?: {cells:(Direction|'design')[]; traits:string}|null;
   /** Failures not yet retried or cleared from the task list. */

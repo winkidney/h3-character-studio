@@ -266,6 +266,16 @@ class Project:
             self.set("masters", masters)
         return record
 
+    def fit_images(self, ids, fit):
+        """Remember how small pictures go into H3's first frame; the imported files stay as they are."""
+        if fit not in references.FITS:
+            raise ValueError("Choose canvas or original")
+        with self.transaction() as db:
+            images = {row["id"]: row for row in self.items("image")}
+            for id in ids:
+                row = {**references.original(images, self.artifact(id, "image")["id"]), "fit": fit}
+                db.execute("UPDATE artifact SET data=? WHERE id=?", (json.dumps(row), row["id"]))
+
     def clear_master(self, direction):
         """Leave a direction without a picture. The imported picture stays in the project."""
         with self.transaction() as db:
@@ -389,7 +399,8 @@ class Project:
             if key in spec:
                 row[key] = spec[key]
         if row["kind"] == "h3" and "master" in spec:
-            row["references"] = [(spec.get(key) or {}).get("sha256") for key in ("generation_reference", "identity_reference")]
+            row["references"] = [*((spec.get(key) or {}).get("sha256") for key in ("generation_reference", "identity_reference")),
+                                 spec.get("reference_fit") == "canvas"]
         if row["kind"] == "pixels" and "source" in spec:
             row["source"] = spec["source"].get("id")
             options = spec.get("options", {})

@@ -1325,6 +1325,9 @@ test('reference import names image problems and fixes a solid background only af
     const fixed=check.getByRole('img',{name:'After automatic fixes'});
     await expect.poll(()=>fixed.evaluate(img=>img.naturalWidth)).toBeGreaterThan(0);
     await page.screenshot({path:testInfo.outputPath('image-check-fixable.png'),animations:'disabled'});
+    // The figure is only 260 px tall, so its size in the first frame has to be chosen as well.
+    await expect(check.getByRole('button',{name:'Fix and import'})).toBeDisabled();
+    await check.getByRole('radio',{name:/^Fit to canvas/}).check();
     await check.getByRole('button',{name:'Fix and import'}).click();
     await expect(check).toBeHidden();
     await expect.poll(async()=>Object.keys((await state(page)).project.masters??{})).toContain('S');
@@ -2214,6 +2217,80 @@ test('changing a reference shows what still uses the old picture, and a template
     expect((await state(page)).project.masters).toEqual({});
     await page.keyboard.press('Escape');
     await expect(sent).toHaveCount(0);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('a small direction picture asks for its size in the first frame and can be switched later',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-fit-reference-'));
+  const profile=path.join(root,'profile'), target=path.join(root,'project');
+  await Promise.all([preset(profile),mkdir(target)]);
+  const figure=async(name,w,h,color)=>{
+    const file=path.join(root,name);
+    await writeFile(file,png(w+20,h+20,(x,y)=>x>=10&&x<w+10&&y>=10&&y<h+10?color:[0,0,0,0],true));
+    return file;
+  };
+  const [big,small]=await Promise.all([figure('big.png',300,700,[40,60,190,255]),figure('small.png',90,230,[190,40,60,255])]);
+  let app;
+  try {
+    app=await launch(profile);
+    const page=await app.firstWindow();
+    await pickFolder(app,target);
+    await page.getByRole('button',{name:'New project (your own character)'}).click();
+    await expect(card(page,'design')).toBeVisible();
+    const walk=(await state(page)).project.action_nodes[0];
+    const motion=card(page,walk.id), held=motion.getByTestId('first-frame-size');
+    const check=page.getByTestId('image-check'), choice=page.getByTestId('image-check-fit');
+    const images=async()=>(await state(page)).project.images.filter(image=>image.provenance.provider==='imported-png');
+
+    // A large picture needs no question.
+    await picks(app,[big]);
+    await importDirection(page,'S','South');
+    await expect.poll(async()=>(await images()).length).toBe(1);
+    await expect(check).toBeHidden();
+    await expect(viewer(page).getByTestId('reference-fit')).toHaveCount(0);
+
+    // A small one is imported only after an explicit choice; cancelling imports nothing.
+    await picks(app,[small]);
+    await viewer(page).getByRole('button',{name:'East',exact:true}).click();
+    const upload=viewer(page).getByRole('button',{name:'Import E reference PNG'});
+    await upload.click();
+    await expect(choice).toBeVisible();
+    await expect(check).toContainText('The character is 230 px tall');
+    const confirm=check.getByRole('button',{name:'Import as it is',exact:true});
+    await expect(confirm).toBeDisabled();
+    for(const radio of await choice.getByRole('radio').all())await expect(radio).not.toBeChecked();
+    for(const img of await choice.locator('img').all())await expect.poll(()=>img.evaluate(el=>el.naturalWidth)).toBe(768);
+    await page.screenshot({path:testInfo.outputPath('fit-choice.png'),animations:'disabled'});
+    await check.getByRole('button',{name:'Choose another image'}).click();
+    expect(await images()).toHaveLength(1);
+
+    // Everything stays reachable in the smallest supported window.
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1024,768));
+    await upload.click();
+    await expect(choice).toBeVisible();
+    await page.screenshot({path:testInfo.outputPath('fit-choice-small.png'),animations:'disabled'});
+    await expect(check.getByRole('button',{name:'Choose another image'})).toBeInViewport({ratio:1});
+    await choice.getByRole('radio',{name:'Keep the original size · 230 px'}).check();
+    await confirm.click();
+    await expect.poll(async()=>(await images()).map(image=>image.fit??null).sort()).toEqual([null,'original'].sort());
+    const fit=viewer(page).getByTestId('reference-fit');
+    await expect(fit).toContainText('230 px tall');
+    await expect(fit.getByRole('button',{name:'Keep original size'})).toHaveAttribute('aria-pressed','true');
+    await page.screenshot({path:testInfo.outputPath('fit-viewer.png'),animations:'disabled'});
+    await page.keyboard.press('Escape');
+    await expect(held).toContainText('Drawn at 230 px instead of 600 px');
+    await expect(held).toContainText('E');
+    await page.screenshot({path:testInfo.outputPath('fit-held.png'),animations:'disabled'});
+
+    await card(page,'design').getByRole('button',{name:'East',exact:true}).click();
+    await fit.getByRole('button',{name:'Fit to canvas'}).click();
+    await expect(fit.getByRole('button',{name:'Fit to canvas'})).toHaveAttribute('aria-pressed','true');
+    await page.keyboard.press('Escape');
+    await expect(held).toHaveCount(0);
+    expect((await images()).find(image=>image.label==='small').fit).toBe('canvas');
   } finally {
     await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});

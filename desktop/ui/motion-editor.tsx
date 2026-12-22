@@ -11,14 +11,14 @@ import {NativeSelect} from '@/components/ui/native-select';
 import {EditorDialog} from './editor-dialog';
 import {Field, Need, openWhen} from './field';
 import {Blocked, blockTitle, type Block} from './blocked';
-import {directionImage, SentReferences} from './reference-use';
+import {SentReferences} from './reference-use';
 import {explain, imageTitle, translate, useI18n, type MessageKey, type Problem} from './i18n';
 import {actionIssues} from './canvas-model';
 import {PromptDialog} from './prompt-editor';
 import {useImageImport} from './image-check';
 import {h3StatusMessage} from './settings';
 import {MotionSourceSection, sourceFrames} from './reference-motion';
-import {withMotionSource} from './action-model';
+import {withMotionSource, directionImage} from './action-model';
 import {asset, directions, type ActionNode, type Direction, type DirectionOverride, type Invoke, type MotionCommon,
   type MotionSubmission, type Project, type PromptLayer, type State} from './types';
 

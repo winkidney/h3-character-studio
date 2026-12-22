@@ -24,6 +24,7 @@ const run={
   dropAction:action.dropAction,
   actionFromRecipe:action.actionFromRecipe,
   ownReferences:action.ownReferences,
+  firstFrame:action.firstFrame,
   followProject:(node,images)=>action.followProject(node,images??undefined),
   withMotionSource:(node,source,limit)=>action.withMotionSource(node,source??undefined,limit??undefined),
 };

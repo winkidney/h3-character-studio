@@ -16,7 +16,7 @@ import time
 import traceback
 import urllib.error
 
-from .. import core, generation, workflow
+from .. import core, generation, reference, workflow
 from . import bundle, canvas, cli_parity, tela, edge_worker, h3_api, home_lock, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, reference_motion, references, runtime, samples, shares, takes, updates
 from ..motion_ref import graphs as motion_graphs
 from . import postprocess
@@ -30,10 +30,13 @@ BACKGROUND_READS = {"state", "asset.path", "intake.asset", "preset.asset", "samp
 
 
 class Studio:
+    active = None
+
     def __init__(self, home, sample, manifest_sha256=None, preset_folder=None,
                  *, prepare_h3=False, checkout=None, dev_runtime=None, matting=None,
                  matting_url=matting_tool.MANIFEST_URL, library_opener=None, online_library=True,
                  update_url=updates.UPDATE_URL, open_root=None, queue="all", strict_params=False):
+        self.figures = {}  # character size by picture digest
         self.home, self.sample = Path(home).resolve(), Path(sample).resolve()
         self.home.mkdir(parents=True, exist_ok=True)
         self.models = install.Models(self.home)
@@ -623,6 +626,7 @@ class Studio:
         if snapshot:
             snapshot["sample"] = self.sample_of(snapshot["root"])
             snapshot["template_left"] = references.template_left(snapshot, self.template_traits(self.active))
+            snapshot["figure_sizes"] = self.figure_sizes(self.active, snapshot)
             snapshot["postprocess_issue"] = self.post.issue(snapshot["root"], [r["id"] for r in snapshot["renders"]])
         progress = self.job_progress
         if snapshot and progress:
@@ -662,7 +666,7 @@ class Studio:
         if role not in ("master", "identity", "reference", "motion-reference") or not isinstance(path, str):
             raise ValueError("Choose an image role")
         image = pixels.read_png(path)
-        report = intake.assess(image, role)
+        report = intake.assess(image, role, self.canvas_square())
         root = self.home / "intake"
         root.mkdir(parents=True, exist_ok=True)
         for old in sorted(root.iterdir(), key=lambda f: f.stat().st_mtime)[:-7]:
@@ -673,10 +677,48 @@ class Studio:
         image.convert("RGBA").save(folder / "original.png")
         if report["fixes"]:
             intake.apply(image, report["fixes"]).save(folder / "fixed.png")
+        if any(issue["code"] == "canvasFit" for issue in report["issues"]):
+            shown = intake.apply(image, report["fixes"]) if report["fixes"] else image
+            for name, frame in intake.first_frames(shown, report["figure_height"]["canvas"]).items():
+                frame.save(folder / f"{name}.png")
         return report
 
+    def canvas_square(self):
+        """The largest square any motion of the open project draws the character in."""
+        nodes = self.active.get("action_nodes") or [] if self.active else []
+        return max((min(row["common"]["width"], row["common"]["height"]) for row in nodes
+                    if type(row["common"]["width"]) is int and type(row["common"]["height"]) is int
+                    and min(row["common"]["width"], row["common"]["height"]) in runtime.CANVAS_SIZES), default=768)
+
+    def figure_sizes(self, p, snapshot):
+        """Width and height of the character in every direction picture the motions may send, read once per file."""
+        images = {row["id"]: row for row in snapshot["images"]}
+        views = {view["id"]: view for node in snapshot["action_nodes"] or [] for view in
+                 references.direction_views(images, snapshot, node).values()}
+        views.update({view["id"]: view for id in snapshot["masters"].values() if (view := references.original(images, id))})
+        sizes = {}
+        for id, view in views.items():
+            if view["sha256"] not in self.figures:
+                try:
+                    with pixels.read_png(core.contained(p.root, view["path"])) as image:
+                        box = reference.subject_bounds(image)
+                except (OSError, ValueError):
+                    continue  # generation names the missing or changed file
+                self.figures[view["sha256"]] = [box[2] - box[0], box[3] - box[1]] if box else None
+            if size := self.figures[view["sha256"]]:
+                sizes[id] = size
+        return sizes
+
     def import_checked(self, p, args, provenance):
-        """Import the chosen PNG, or a fixed copy of it when the user confirmed fixes."""
+        """Import the chosen PNG with the user's choices: fixes go into a copy, the canvas fit is only noted."""
+        if args.get("fit") not in (None, *references.FITS):
+            raise ValueError("Choose canvas or original")
+        image = self.import_copy(p, args, provenance)
+        if args.get("fit"):
+            p.fit_images([image["id"]], args["fit"])
+        return image
+
+    def import_copy(self, p, args, provenance):
         fixes = args.get("fixes") or []
         if not fixes:
             return p.import_png(args["path"], provenance=provenance)
@@ -797,7 +839,7 @@ class Studio:
             return self.check_image(args.get("path"), args.get("role"))
         if method == "intake.asset":
             folder = self.home / "intake" / project.assert_id(args.get("id"))
-            if args.get("kind") not in ("original", "fixed") or not (folder / f'{args["kind"]}.png').is_file():
+            if args.get("kind") not in ("original", "fixed", "canvas", "natural") or not (folder / f'{args["kind"]}.png').is_file():
                 raise ValueError("Unknown image check preview")
             return str(folder / f'{args["kind"]}.png')
         if method == "preset.asset":
@@ -1058,6 +1100,8 @@ class Studio:
             if args["direction"] not in runtime.DIRECTIONS:
                 raise ValueError("Choose a master direction")
             p.accept_master(args["id"], args["direction"])
+        elif method == "image.fit":
+            p.fit_images(self.selected_ids(args["ids"]), args["fit"])
         elif method == "image.clearMaster":
             if args["direction"] not in runtime.DIRECTIONS:
                 raise ValueError("Choose a master direction")

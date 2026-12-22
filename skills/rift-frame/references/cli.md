@@ -16,9 +16,10 @@ Every command beside what it does in the desktop app. Options: `rift-frame <comm
 | `project hide`, `project restore` | Remove from project | Files stay on disk |
 | `project delete` | Delete permanently | A raw clip takes its finished versions along. Prints what would go until `--yes` |
 | `image check` | Check in the import window | |
-| `image import` | Import PNG | `--fix` applies the offered fixes to a copy; `--accept` ignores advice |
+| `image import` | Import PNG | `--fix` applies the offered fixes to a copy; `--accept` ignores advice; `--fit canvas\|original` is required for a small character: ask the user |
 | `image set-identity` | Use as character design | |
-| `image set-master` | Use for this direction | |
+| `image set-master` | Use for this direction | `--fit` as above |
+| `image fit` | Fit to canvas / Keep original size | `--to canvas\|original`; takes directions or image ids |
 | `image clear-master` | Remove this reference | The direction cannot be generated until it has another picture |
 | `image use-own-character` | Use my own character | Clears what is left of a template's character |
 | `canvas move` | Drag a card | Only for the look of the canvas |

@@ -8,6 +8,8 @@ from . import view
 from .base import DIRECTIONS, command, deletion, group, own_text, pair, path, switch
 
 ROLES = ("direction", "design", "reference", "motion-reference")
+FITS = ("canvas", "original")
+FIT_HELP = "canvas: enlarge a small character to the canvas's usual height for H3; original: keep it at its own size"
 WORKER_ROLES = {"direction": "master", "design": "identity"}
 
 
@@ -123,8 +125,17 @@ def delete(args, session):
 
 def check_image(args, session):
     report = session.call("image.check", path=args.png, role=WORKER_ROLES.get(args.role, args.role))
-    kinds = ["original", *(["fixed"] if report["fixes"] else [])]
+    asks = any(row["severity"] == "choice" for row in report["issues"])
+    kinds = ["original", *(["fixed"] if report["fixes"] else []), *(["canvas", "natural"] if asks else [])]
     return {**report, "previews": {kind: session.call("intake.asset", id=report["id"], kind=kind) for kind in kinds}}
+
+
+def require_fit(report, chosen):
+    """How big a small character gets is the user's decision, so nothing is assumed."""
+    small = next((row["values"] for row in report["issues"] if row["severity"] == "choice"), None)
+    if small and not chosen:
+        raise Notice("cli.fitChoice", "The character is {height} px tall; a {canvas} px canvas usually shows it at {standard} px. "
+                     "Ask the user, then add --fit canvas or --fit original".format(**small), small)
 
 
 def import_image(args, session):
@@ -133,16 +144,17 @@ def import_image(args, session):
         raise ValueError("Say which direction this image shows: --direction N|NE|E|SE|S|SW|W|NW")
     report = session.call("image.check", path=args.png, role=role)
     fixes = report["fixes"] if args.fix else []
-    open_issues = [row for row in report["issues"] if row["severity"] != "info"
+    open_issues = [row for row in report["issues"] if row["severity"] not in ("info", "choice")
                    and not (args.fix and row["severity"] == "fixable")]
     blocked = any(row["severity"] == "blocking" for row in open_issues)
     if open_issues and (blocked or not args.accept):
         raise Notice("cli.imageIssues", "This image cannot be used as it is" if blocked else
                      "Look at these issues first; --fix applies the offered fixes, --accept imports despite the rest",
                      {"issues": open_issues, "fixes": report["fixes"]})
+    require_fit(report, args.fit)
     before = {row["id"] for row in session.project["images"]}
     session.call("image.import", path=args.png, role=role, **({"direction": args.direction} if args.direction else {}),
-                 **({"fixes": fixes} if fixes else {}))
+                 **({"fixes": fixes} if fixes else {}), **({"fit": args.fit} if args.fit else {}))
     added = [row for row in session.project["images"] if row["id"] not in before]
     return {"images": [view.image(session, row) for row in added], "fixes": fixes, "issues": report["issues"],
             "directions": sorted(session.project["masters"]), "design": session.project["identity"],
@@ -157,8 +169,22 @@ def set_identity(args, session):
 
 
 def set_master(args, session):
-    session.call("image.master", id=session.image(args.image)["id"], direction=args.direction)
+    row = session.image(args.image)
+    if not row.get("fit"):
+        require_fit(session.call("image.check", path=session.path(row["path"]), role="master"), args.fit)
+    session.call("image.master", id=row["id"], direction=args.direction)
+    if args.fit:
+        session.call("image.fit", ids=[row["id"]], fit=args.fit)
     return {"directions": {d: id for d, id in session.project["masters"].items()}, "old_references": view.old_references(session)}
+
+
+def fit(args, session):
+    ids = [session.project["masters"].get(text) or session.image(text)["id"] for text in args.images]
+    session.call("image.fit", ids=ids, fit=args.to)
+    return {"images": [view.image(session, row) for row in session.project["images"] if row.get("fit")],
+            "motions": [{"id": row["id"], "name": row["name"], **view.first_frame(session, row)}
+                        for row in session.project["action_nodes"]],
+            "old_references": view.old_references(session)}
 
 
 def clear_master(args, session):
@@ -234,6 +260,7 @@ def add_commands(sub):
     q.add_argument("--direction", choices=DIRECTIONS, help="Direction the character faces, for --role direction")
     q.add_argument("--fix", action="store_true", help="Apply every fix `image check` offers to the imported copy")
     q.add_argument("--accept", action="store_true", help="Import although the check gave advice")
+    q.add_argument("--fit", choices=FITS, help=FIT_HELP)
     q = command(g, "set-identity", set_identity, "Choose which imported image is the character design",
                 "image set-identity r-0f3a")
     q.add_argument("image", nargs="?", help="Image id or label")
@@ -242,6 +269,12 @@ def add_commands(sub):
                 "image set-master r-0f3a --direction S")
     q.add_argument("image", help="Image id or label")
     q.add_argument("--direction", choices=DIRECTIONS, required=True, help="Direction the character faces in it")
+    q.add_argument("--fit", choices=FITS, help=FIT_HELP)
+    q = command(g, "fit", fit, "Choose how small reference pictures go into H3's first frame", "image fit S --to canvas",
+                description="H3 draws the character as tall as it is in the first frame. All directions of a motion share one "
+                "height, so one small picture makes every direction small. The imported files never change")
+    q.add_argument("images", nargs="+", help="Direction (N, NE, ...), image id or label")
+    q.add_argument("--to", choices=FITS, required=True, help=FIT_HELP)
     q = command(g, "clear-master", clear_master, "Leave a direction without a reference; the picture stays in the project",
                 "image clear-master --direction S")
     q.add_argument("--direction", choices=DIRECTIONS, required=True, help="Direction to clear")

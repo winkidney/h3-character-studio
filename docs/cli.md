@@ -48,6 +48,8 @@ rift-frame export run ./out --zip
 
 ## 任务与等待
 
+角色明显矮于画布通常高度时，`image import` 和 `image set-master` 会停下，要求用 `--fit canvas`（适应画布）或 `--fit original`（保持原尺寸）说明用户的选择；`image check` 给出高度和两种首帧预览，`image fit S --to canvas` 可随时改选。
+
 更换或删除参考图后，输出里的 `old_references` 列出仍在使用旧图的动作、等待中的任务和模板角色，以及各自的处理命令。
 
 `queue delete` 和 `project delete` 永久删除记录和文件；不带 `--yes` 时只列出将删除的数量和空间。
