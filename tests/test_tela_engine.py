@@ -356,7 +356,8 @@ class TelaEngineTests(unittest.TestCase):
         self.addCleanup(crt.setlocale, 2, crt.setlocale(2, None))
         self.assertTrue(tela.use_utf8_paths())
         # std::filesystem::path::string() in tela.dll asks this function which code page to use.
-        self.assertEqual(crt.___lc_codepage_func(), 65001)
+        # By string: inside a class Python would rewrite the leading underscores.
+        self.assertEqual(getattr(crt, "___lc_codepage_func")(), 65001)
 
     def test_bundle_tela_entry_must_match_lock(self):
         path, tools = self.archive("tela-linux-x86_64.tar.gz"), self.tools_archive()
