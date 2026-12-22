@@ -43,7 +43,7 @@ def main(archive):
                               "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
         if len(raw) != 64 * 48 * 3 or raw[:3] != bytes((200, 10, 10)):
             raise SystemExit(f"ffmpeg decoded {len(raw)} bytes starting {raw[:3]!r}")
-        print("FFmpeg tools ready for tela:", folder)
+        print("FFmpeg tools ready for tela:", ascii(str(folder)))  # a runner console may not have the Chinese name
 
 
 if __name__ == "__main__":

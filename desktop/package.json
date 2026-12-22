@@ -1,6 +1,6 @@
 {
   "name": "rift-frame-desktop",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "description": "SG-01 Rift Frame: pixel character animation desktop workshop",
   "desktopName": "io.github.slassgear.rift-frame.desktop",
