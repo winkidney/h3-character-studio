@@ -53,6 +53,9 @@ function videoResponse(file, request) {
 // Only paths this session's exports returned can be shown in the file manager.
 const revealable = new Set();
 let readyToQuit = false;
+// Requests wait here until the worker has said it is ready, also across a retry after a failed start.
+let workerReady;
+const started = new Promise(resolve => {workerReady = resolve;});
 let pendingEdits = null;
 let invalidRaw = false;
 let next = 0;
@@ -75,7 +78,12 @@ function launchWorker() {
   const executable = app.isPackaged ? path.join(bundle, 'python', windows ? 'python.exe' : 'bin/python3') :
     process.env.RIFT_FRAME_PYTHON || path.join(repo, '.venv', windows ? 'Scripts/python.exe' : 'bin/python');
   const home = path.join(app.getPath('userData'), 'workshop');
-  mkdirSync(home, {recursive: true});
+  try {
+    mkdirSync(home, {recursive: true});
+  } catch (error) {
+    void startupFailed({key: 'startup.homeUnusable', values: {path: home, reason: error.message}});
+    return;
+  }
   const args = ['-s', '-B', '-u', '-m', 'rift_frame.studio.worker', '--owned-process-tree', '--home', home,
     '--sample', app.isPackaged ? path.join(bundle, 'sample') : path.join(repo, 'examples', 'desktop'),
     '--presets', app.isPackaged ? path.join(bundle, 'presets') : path.join(repo, 'examples', 'presets')];
@@ -94,21 +102,39 @@ function launchWorker() {
   const env = {...process.env, PYTHONPATH: app.isPackaged ? path.join(bundle, 'source') : path.join(repo, 'src'),
     PYTHONUTF8: '1', PYTHONNOUSERSITE: '1', PYTHONIOENCODING: 'utf-8'};
   for (const key of ['PYTHONHOME', 'PYTHONSTARTUP', 'VIRTUAL_ENV', 'CONDA_PREFIX']) delete env[key];
-  worker = spawn(executable, args, {cwd: home, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: !windows});
+  const child = worker = spawn(executable, args, {cwd: home, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: !windows});
   const log = createWriteStream(path.join(home, 'worker.log'), {flags: 'a'});
-  worker.stderr.pipe(log);
+  child.stderr.pipe(log);
   log.on('error', () => {});
-  worker.stdin.on('error', offline);
-  worker.on('error', offline);
-  worker.on('exit', () => {
+  let ready = false, failure, recent = '';
+  child.stderr.on('data', data => {if (!ready) recent = (recent + data).slice(-1200);});
+  child.stdin.on('error', offline);
+  child.on('error', error => {
+    // Without a process there is no 'close' to report it.
+    if (!child.pid) void startupFailed({key: 'startup.failed', detail: error.message});
+    offline();
+  });
+  child.on('close', code => {
+    if (!ready && child.pid) void startupFailed(failure ?? {key: 'startup.failed', detail: recent.trim() || `exit ${code}`});
+  });
+  child.on('exit', () => {
     // On Linux a fault can kill the worker before its own cleanup. Group
     // membership is established at spawn, not reconstructed from a PID file.
     if (process.platform !== 'win32') forceTree();
     offline();
   });
-  readline.createInterface({input: worker.stdout}).on('line', line => {
+  readline.createInterface({input: child.stdout}).on('line', line => {
     try {
       const msg = JSON.parse(line);
+      if (msg.event === 'ready') {
+        ready = true;
+        workerReady();
+        return;
+      }
+      if (msg.event === 'startup_failed') {
+        failure = msg;
+        return;
+      }
       const waiter = pending.get(msg.id);
       if (!waiter) return;
       pending.delete(msg.id);
@@ -119,6 +145,21 @@ function launchWorker() {
       log.write(`Invalid worker response: ${error.name}\n`);
     }
   });
+}
+
+// The worker did not start: say why, and let the user try again once the cause is gone.
+async function startupFailed({key, detail, values = {}}) {
+  if (exitFlow || readyToQuit) return;
+  const time = values.started ? new Date(values.started * 1000).toLocaleTimeString(prefs.get().locale, {hour: '2-digit', minute: '2-digit'}) : '';
+  const message = (prefs.text(key) ?? prefs.text('startup.failed'))
+    .replace(/\{(\w+)\}/g, (_all, name) => name === 'started' ? time : String(values[name] ?? ''));
+  const options = {type: 'error', title: 'Rift Frame', message, detail: key === 'startup.failed' ?
+    [detail, prefs.text('startup.log').replace('{path}', path.join(app.getPath('userData'), 'workshop', 'worker.log'))].filter(Boolean).join('\n\n') : '',
+    buttons: [prefs.text('startup.retry'), prefs.text('startup.quit')], defaultId: 0, cancelId: 1, noLink: true};
+  const {response} = await (win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+  if (exitFlow || readyToQuit) return;
+  if (response === 0) launchWorker();
+  else app.quit();
 }
 
 function offline() {
@@ -133,7 +174,9 @@ function alive() {
   return worker?.pid && worker.exitCode === null && worker.signalCode === null;
 }
 
-function call(method, params, controlTimeout = 0) {
+async function call(method, params, controlTimeout = 0) {
+  // Closing must not wait for a worker that never became ready.
+  if (!controlTimeout) await started;
   const id = ++next;
   if (!alive() || !worker.stdin.writable) return Promise.reject(new StudioError('error.offline'));
   if (exitFlow && !controlTimeout) {

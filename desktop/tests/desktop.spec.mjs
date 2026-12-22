@@ -2,6 +2,8 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { once } from 'node:events';
 import { tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
@@ -2798,6 +2800,54 @@ test('SG-01 VI header lockup, About nameplate, Plan A loading, SG-02 badge, and 
     await setupDialog.screenshot({path:testInfo.outputPath('vi-loading-failed.png'),animations:'disabled'});
   } finally {
     await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('a start blocked by the command line says which command it is, and Retry opens Studio', async () => {
+  const root=await mkdtemp(path.join(tmpdir(),'rift-frame-busy-start-'));
+  const data=path.join(root,'profile'), workshop=path.join(data,'workshop');
+  await preset(data,'zh-CN');
+  await mkdir(workshop,{recursive:true});
+  await writeFile(path.join(workshop,'models.json'),JSON.stringify({root:path.join(workshop,'test-models')}));
+  const repo=path.resolve(import.meta.dirname,'../..');
+  // Release builds test the installed app beside a plain Python instead of a checkout's virtual environment.
+  const venv=path.join(repo,'.venv',process.platform==='win32'?'Scripts/python.exe':'bin/python');
+  const python=process.env.RIFT_FRAME_PYTHON||(existsSync(venv)?venv:'python');
+  const command=spawn(python,['-u','-m','rift_frame.studio.worker','--home',workshop,'--sample',path.join(repo,'examples/desktop'),
+    '--no-online-library','--cli-command','rift-frame generate'],{env:{...process.env,PYTHONPATH:path.join(repo,'src')},stdio:['pipe','pipe','ignore']});
+  let app;
+  try {
+    expect(JSON.parse(String((await once(command.stdout,'data'))[0]))).toEqual({event:'ready'});
+    app=await launch(data);
+    await app.evaluate(({dialog})=>{
+      globalThis.startupDialogs=[];
+      dialog.showMessageBox=(...args)=>{
+        const options=args.at(-1);
+        globalThis.startupDialogs.push({message:options.message,buttons:options.buttons});
+        return new Promise(resolve=>{globalThis.answerStartup=response=>resolve({response});});
+      };
+    });
+    await expect.poll(()=>app.evaluate(()=>globalThis.startupDialogs.length)).toBe(1);
+    const [shown]=await app.evaluate(()=>globalThis.startupDialogs);
+    expect(shown.message).toContain('rift-frame generate');
+    expect(shown.message).toContain(`PID ${command.pid}`);
+    expect(shown.message).not.toMatch(/[{}]/);
+    expect(shown.buttons).toEqual(['重试','退出']);
+    // Still busy: the reason is shown again instead of an empty window.
+    await app.evaluate(()=>globalThis.answerStartup(0));
+    await expect.poll(()=>app.evaluate(()=>globalThis.startupDialogs.length)).toBe(2);
+    command.stdin.end();
+    await once(command,'exit');
+    await app.evaluate(()=>globalThis.answerStartup(0));
+    const page=await app.firstWindow();
+    await expect.poll(async()=>(await state(page))?.release).toBeTruthy();
+    expect(await app.evaluate(()=>globalThis.startupDialogs.length)).toBe(2);
+    const owner=JSON.parse(await readFile(path.join(workshop,'studio-owner.json'),'utf8'));
+    expect(owner.kind).toBe('gui');
+  } finally {
+    command.kill();
+    if(app)await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});
   }
 });

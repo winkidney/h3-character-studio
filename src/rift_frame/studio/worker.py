@@ -17,7 +17,7 @@ import traceback
 import urllib.error
 
 from .. import core, generation, workflow
-from . import bundle, canvas, tela, edge_worker, h3_api, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, reference_motion, runtime, samples, shares, updates
+from . import bundle, canvas, tela, edge_worker, h3_api, home_lock, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, reference_motion, runtime, samples, shares, updates
 from ..motion_ref import graphs as motion_graphs
 from . import postprocess
 from .aw import chroma, dark_edges
@@ -1489,6 +1489,16 @@ class Studio:
                 store.close()
 
 
+def startup_failed(error):
+    """Tell the parent why no request will be answered; the full trace goes to its log."""
+    if isinstance(error, Notice):
+        body = {"key": error.key, "values": error.values or {}}
+    else:
+        traceback.print_exc(file=sys.stderr)
+        body = {"key": "startup.failed", "values": {}}
+    print(json.dumps({"event": "startup_failed", "detail": str(error)[:650], **body}), flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--home", required=True)
@@ -1502,6 +1512,7 @@ def main():
     parser.add_argument("--matting-url", default=matting_tool.MANIFEST_URL)
     parser.add_argument("--no-online-library", action="store_true")
     parser.add_argument("--update-url", default=updates.UPDATE_URL)
+    parser.add_argument("--cli-command", help="The command that started this worker; without it the desktop app did")
     args = parser.parse_args()
     tree = OwnedTree() if args.owned_process_tree else None
     pin = args.runtime_pin.read_text(encoding="utf-8").strip() if args.runtime_pin and args.runtime_pin.is_file() else None
@@ -1510,9 +1521,18 @@ def main():
         checkout = args.dev_root
         if checkout is None and args.dev_runtime:
             checkout = Path(__file__).resolve().parents[3]
-    app = Studio(args.home, args.sample, manifest_sha256=pin, preset_folder=args.presets,
-                 prepare_h3=True, checkout=checkout, dev_runtime=args.dev_runtime, matting=args.matting_tool,
-                 matting_url=args.matting_url, online_library=not args.no_online_library, update_url=args.update_url)
+    lock = home_lock.HomeLock(args.home, kind="cli" if args.cli_command else "gui", command=args.cli_command)
+    try:
+        # Before Studio opens a project: opening marks running work as interrupted.
+        lock.acquire()
+        app = Studio(args.home, args.sample, manifest_sha256=pin, preset_folder=args.presets,
+                     prepare_h3=True, checkout=checkout, dev_runtime=args.dev_runtime, matting=args.matting_tool,
+                     matting_url=args.matting_url, online_library=not args.no_online_library, update_url=args.update_url)
+    except Exception as error:
+        startup_failed(error)
+        lock.release()
+        return 3
+    print(json.dumps({"event": "ready"}), flush=True)
     writing = threading.Lock()
 
     def reply(message, **body):
@@ -1563,9 +1583,10 @@ def main():
         try:
             app.close(legacy_confirmed=legacy_confirmed, drain_requests=lambda: pool.shutdown(cancel_futures=True))
         finally:
+            lock.release()
             if tree:
                 tree.reap()
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
