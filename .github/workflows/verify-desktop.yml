@@ -11,9 +11,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  RUNTIME_TAG: v0.9.0
-  RUNTIME_PREFIX: h3-runtime-v0.9.0-windows-x64-cu130
-  RUNTIME_SHA256: 9835da008c02947ad8e7b4e8a484f14abcfab98a11bb3c7d7f9cca37de427bcb
+  RUNTIME_TAG: v0.10.0
+  RUNTIME_PREFIX: h3-runtime-v0.10.0-windows-x64-cu130
+  RUNTIME_SHA256: a570b3500489d5f8d13c9ff0bcc7220cf412ec1245bc031c4a2353ac9d62b4df
 
 jobs:
   windows:
