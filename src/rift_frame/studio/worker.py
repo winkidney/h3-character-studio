@@ -151,7 +151,7 @@ class Studio:
         tools = self.tela.tools_dir()
         result = subprocess.run([sys.executable, "-m", "rift_frame.studio.tela_worker", "--probe",
                                  str(self.tela.location())] + ([str(tools)] if tools else []),
-                                capture_output=True, text=True, timeout=120,
+                                capture_output=True, encoding="utf-8", errors="replace", timeout=120,
                                 env=dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[2])),
                                 creationflags=runtime.FLAGS)
         if result.returncode:

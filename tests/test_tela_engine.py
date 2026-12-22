@@ -1,4 +1,5 @@
 import contextlib
+import ctypes
 import hashlib
 import io
 import json
@@ -329,6 +330,33 @@ class TelaEngineTests(unittest.TestCase):
             with self.assertRaises(RuntimeError) as caught:
                 tela.use_tools(None)
             self.assertIn("ffprobe", str(caught.exception))
+
+    def test_loading_tela_switches_the_windows_runtime_to_utf8_paths(self):
+        crt = mock.Mock()
+        crt.setlocale.return_value = b"Chinese (Simplified)_China.utf8"
+        with mock.patch.object(tela.os, "name", "nt"), mock.patch.object(tela.ctypes, "CDLL", return_value=crt) as opened:
+            self.assertTrue(tela.use_utf8_paths())
+            opened.assert_called_once_with("ucrtbase")
+            crt.setlocale.assert_called_once_with(2, b".UTF-8")
+            crt.setlocale.return_value = None
+            self.assertFalse(tela.use_utf8_paths())
+        order = []
+        with mock.patch.object(tela, "library_path", return_value=self.root / "tela.dll"), \
+                mock.patch.object(tela.os, "add_dll_directory", create=True), \
+                mock.patch.object(tela, "use_utf8_paths", side_effect=lambda: order.append("utf8")), \
+                mock.patch.object(tela.ctypes, "CDLL", side_effect=lambda _: order.append("load") or mock.MagicMock()):
+            with self.assertRaises(ValueError):  # the stand-in library has no matching ABI
+                tela.load(self.root)
+        self.assertEqual(order, ["utf8", "load"])
+
+    @unittest.skipUnless(os.name == "nt", "the Windows C runtime")
+    def test_windows_runtime_code_page_becomes_utf8(self):
+        crt = ctypes.CDLL("ucrtbase")
+        crt.setlocale.argtypes, crt.setlocale.restype = (ctypes.c_int, ctypes.c_char_p), ctypes.c_char_p
+        self.addCleanup(crt.setlocale, 2, crt.setlocale(2, None))
+        self.assertTrue(tela.use_utf8_paths())
+        # std::filesystem::path::string() in tela.dll asks this function which code page to use.
+        self.assertEqual(crt.___lc_codepage_func(), 65001)
 
     def test_bundle_tela_entry_must_match_lock(self):
         path, tools = self.archive("tela-linux-x86_64.tar.gz"), self.tools_archive()

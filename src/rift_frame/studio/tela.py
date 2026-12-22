@@ -94,8 +94,26 @@ def library_path(root):
     raise ValueError(f"No {library_name()} in the tela engine folder {root}")
 
 
+def use_utf8_paths():
+    """Make libtela spell file paths in UTF-8 on Windows; returns whether it does.
+
+    tela builds the ffprobe and ffmpeg command lines from std::filesystem::path::string() and reads them back as
+    UTF-8. That string is in the process's ANSI code page unless the C runtime is set to UTF-8. The manifest of
+    tela.exe makes the ANSI code page UTF-8, but python.exe keeps the system one, so a Chinese folder reached
+    ffprobe as a broken name. libtela shares the process-wide C runtime with Python, so the locale set here
+    applies to it. Only LC_CTYPE changes: number formats stay as they are.
+    """
+    if os.name != "nt":
+        return True
+    crt = ctypes.CDLL("ucrtbase")
+    crt.setlocale.argtypes, crt.setlocale.restype = (ctypes.c_int, ctypes.c_char_p), ctypes.c_char_p
+    lc_ctype = 2  # <locale.h> of the Windows C runtime
+    return crt.setlocale(lc_ctype, b".UTF-8") is not None
+
+
 def load(root):
     path = library_path(root)
+    use_utf8_paths()
     if os.name == "nt":
         # The CUDA runtime and cuBLASLt sit beside the engine DLL.
         os.add_dll_directory(str(path.parent))

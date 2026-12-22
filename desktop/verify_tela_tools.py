@@ -4,7 +4,11 @@ tela v0.5.20 starts `ffprobe` and `ffmpeg` by name and ships neither; 0.4.0 fail
 because of that. This runs on each release runner with the packaged Python, without a GPU.
 
     python desktop/verify_tela_tools.py <pinned FFmpeg archive>
+The folder has a Chinese name, like a Windows user folder can, and on Windows the C runtime that tela.dll shares
+with Python must end up on UTF-8: with the system code page tela hands ffprobe a broken path.
 """
+import ctypes
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -16,13 +20,17 @@ from rift_frame.studio import install, tela
 
 
 def main(archive):
-    with tempfile.TemporaryDirectory(prefix="h3-ffmpeg-") as home:
+    with tempfile.TemporaryDirectory(prefix="h3-ffmpeg 角色-") as home:
         pack = install.TelaPack(home)
         pack.install_tools(Path(archive), lambda _: None, lambda: False, 1, 1)
         folder = pack.tools_dir()
         if not folder:
             raise SystemExit("The pinned FFmpeg tools did not install")
         tela.use_tools(folder)  # what tela_worker does before loading libtela
+        if not tela.use_utf8_paths():
+            raise SystemExit("The C runtime does not accept a UTF-8 locale")
+        if os.name == "nt" and ctypes.CDLL("ucrtbase").___lc_codepage_func() != 65001:
+            raise SystemExit("tela.dll would still spell paths in the system code page")
         picture = Path(home) / "frame.png"
         Image.new("RGB", (64, 48), (200, 10, 10)).save(picture)
         # Started by bare name, as tela does, so the lookup goes through this process's PATH.
