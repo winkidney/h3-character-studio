@@ -1,0 +1,114 @@
+# Commands
+
+Every command beside what it does in the desktop app. Options: `rift-frame <command> --help`.
+
+## Projects and references
+
+| Command | Desktop app | Notes |
+| --- | --- | --- |
+| `project list` | Recent projects | |
+| `project new` | New project | `--preset` starts from a built-in character; `--motions original` starts with the fewest motions |
+| `project open` | Open | Becomes the default project |
+| `project sample` | Samples on the home page | Finished clips, no GPU. `--reset` needs `--yes` |
+| `project show` | The canvas | Start here in an unknown project; `--full` for raw data |
+| `project rename` | Project name | |
+| `project character` | Character description | Text all motions share |
+| `project hide`, `project restore` | Remove from project | Files stay on disk |
+| `image check` | Check in the import window | |
+| `image import` | Import PNG | `--fix` applies the offered fixes to a copy; `--accept` ignores advice |
+| `image set-identity` | Use as character design | |
+| `image set-master` | Use for this direction | |
+| `canvas move` | Drag a card | Only for the look of the canvas |
+
+## Motions
+
+| Command | Desktop app | Notes |
+| --- | --- | --- |
+| `action list` | Motion cards | |
+| `action templates` | Add motion | Kinds, ready-made motions, defaults |
+| `action add` | Add motion | `custom` needs `--prompt detailed_description=...` |
+| `action copy`, `action set`, `action remove` | Card menu, motion editor | Options left out stay as they are |
+| `action from-recipe` | Use this recipe | Exact settings of an earlier clip |
+| `action prompt` | Submitted prompt | Free; generates nothing |
+| `motion list` | Reference motions | |
+| `motion import` | Import video | Needs the local runtime |
+| `motion set` | Interval, person, use | |
+| `motion extract` | Extract poses | Needs `setup optional-models` |
+| `motion approve` | Mark as reviewed | Look at the overlay first |
+| `motion remove`, `motion retry-preview` | Same | |
+
+## Clips
+
+| Command | Desktop app | Notes |
+| --- | --- | --- |
+| `generate` | Generate | Minutes per clip, may be billed with the API engine. `--no-wait` only queues |
+| `source list` | Raw clips on the finishing card | |
+| `source import` | Import PNG frames | `--mode rgba` for transparent frames, `toonout` for opaque ones |
+| `source pin`, `source unpin` | Choose the raw clip | Otherwise the newest is used |
+| `source matte-export`, `source matte-import` | Matting workshop | ZIP exchange; the workshop itself needs a person |
+| `pixels run` | Process | Without targets: every clip not finished yet |
+| `pixels set` | Finishing settings | On a motion for all its clips, on a clip for that clip. Affects the next `pixels run` |
+| `pixels failure` | Why matting failed | Suggests an `--edge` value |
+| `clip sheet` | Frame-by-frame preview | One numbered PNG; shows the palette pass when it is on |
+
+## Palette
+
+| Command | Desktop app | Notes |
+| --- | --- | --- |
+| `post show` | Post-processing card | |
+| `post set` | Its switch and profile | Applies to previews and exports |
+| `post preview` | Before and after | Saves nothing |
+| `post colors`, `post pick` | Color list, eyedropper | |
+| `post profile list`, `post profile save`, `post profile delete` | Profile library | |
+| `post profile import`, `post profile export` | Profile files | |
+
+## Export
+
+| Command | Desktop app | Notes |
+| --- | --- | --- |
+| `export plan` | Export card | Versions and sizes that would be written |
+| `export pin`, `export skip` | Choose or leave out versions | Otherwise the newest version of each clip |
+| `export set` | Sizes and formats | Saved in the project |
+| `export run` | Export | Creates a new folder inside the given one |
+
+## Tasks
+
+| Command | Desktop app | Notes |
+| --- | --- | --- |
+| `status` | Status in the top bar | Works while another command or the app runs |
+| `queue list`, `queue show` | Task center | |
+| `queue run` | The app runs waiting tasks by itself | Runs everything waiting, also older generation tasks |
+| `queue pause`, `queue resume` | Pause | |
+| `queue cancel`, `queue retry`, `queue archive` | Same | |
+
+## Library
+
+| Command | Desktop app | Notes |
+| --- | --- | --- |
+| `library list`, `library refresh` | Project library | `refresh` goes online |
+| `library open` | Start or open an example | May download |
+| `library export` | Share project | Writes a ZIP; uploads nothing |
+
+## Setup
+
+| Command | Desktop app | Notes |
+| --- | --- | --- |
+| `setup show` | Settings > H3 | What is missing |
+| `setup check` | Check H3 | Starts the engine once |
+| `setup online` | Download everything | About 50 GB |
+| `setup sources` | Download sources | |
+| `setup models` | Weights folder | `--folder` reuses weights; `--download` fetches about 50 GB |
+| `setup optional-models` | Reference motion models | |
+| `setup runtime` | Local runtime | Not in the packaged app |
+| `setup pack` | GPU runtime | |
+| `setup bundle` | Offline bundle | Only inspects without `--install` |
+| `engine show`, `engine set` | Engine | `api` may cost money |
+| `engine install-tela`, `engine api-tools` | Install | |
+| `engine api-key` | API key | The user runs this one |
+| `native open` | Open ComfyUI | Runs until stopped |
+| `matting path`, `matting update` | Matting workshop | |
+| `update` | Check for updates | |
+| `skill install`, `skill path` | | This Skill |
+
+Commands without a project (`extract`, `normals`, `assemble`, `postprocess` and others) work on plain files; see
+`rift-frame --help`. Some need the uv installation.

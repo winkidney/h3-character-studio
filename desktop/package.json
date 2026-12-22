@@ -42,10 +42,10 @@
     "productName": "Rift Frame",
     "artifactName": "Rift-Frame-${version}-${os}-${arch}.${ext}",
     "directories": {"output": "release"},
-    "files": ["dist/**", "main.cjs", "preload.cjs", "preferences.cjs", "legacy-migration.cjs", "matting-window.cjs", "matting-preload.cjs", "postprocess-host.cjs", "locales/*.json", "branding/icons/256x256.png", "package.json", "!node_modules/**"],
-    "extraResources": [{"from": "resources", "to": "studio"}],
+    "files": ["dist/**", "main.cjs", "preload.cjs", "preferences.cjs", "legacy-migration.cjs", "matting-window.cjs", "matting-preload.cjs", "postprocess-host.cjs", "cli-install.cjs", "locales/*.json", "branding/icons/256x256.png", "package.json", "!node_modules/**"],
+    "extraResources": [{"from": "resources", "to": "studio"}, {"from": "cli-path.ps1", "to": "cli-path.ps1"}],
     "win": {"icon": "branding/icon.ico", "target": [{"target": "nsis", "arch": ["x64"]}]},
-    "nsis": {"installerIcon": "branding/icon.ico", "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true},
+    "nsis": {"include": "installer/uninstall-cli.nsh", "installerIcon": "branding/icon.ico", "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true},
     "linux": {"icon": "branding/icons", "syncDesktopName": true, "target": [{"target": "AppImage", "arch": ["x64"]}, {"target": "tar.gz", "arch": ["x64"]}], "category": "Graphics", "maintainer": "SlassGear (winkidney)"}
   }
 }

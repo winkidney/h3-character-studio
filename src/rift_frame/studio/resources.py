@@ -1,8 +1,8 @@
 """Where the files that ship beside the code are, for every way Rift Frame is installed.
 
-- desktop: `<bundle>/source` next to `sample`, `presets`, `matting` and `runtime-pin.txt`;
-- checkout: `src` next to `examples`;
-- wheel: `<prefix>/share/rift-frame/examples`, put there by pip or uv.
+- desktop: `<bundle>/source` next to `sample`, `presets`, `skills`, `matting` and `runtime-pin.txt`;
+- checkout: `src` next to `examples` and `skills`;
+- wheel: `<prefix>/share/rift-frame/` with `examples` and `skills`, put there by pip or uv.
 """
 from dataclasses import dataclass
 import os
@@ -20,6 +20,7 @@ class Resources:
     source: Path  # goes on PYTHONPATH
     sample: Path
     presets: Path
+    skills: Path
     pin: Path | None = None
     matting: Path | None = None
     checkout: Path | None = None
@@ -29,12 +30,14 @@ def locate(source=None, prefix=None):
     source = Path(source or Path(__file__).resolve().parents[2])
     root = source.parent
     if (root / "runtime-pin.txt").is_file():
-        return Resources("desktop", source, root / "sample", root / "presets", root / "runtime-pin.txt", root / "matting")
+        return Resources("desktop", source, root / "sample", root / "presets", root / "skills",
+                         root / "runtime-pin.txt", root / "matting")
     if source.name == "src" and (root / "examples/desktop").is_dir():
-        return Resources("checkout", source, root / "examples/desktop", root / "examples/presets", checkout=root)
-    examples = Path(prefix or sys.prefix) / "share/rift-frame/examples"
+        return Resources("checkout", source, root / "examples/desktop", root / "examples/presets", root / "skills", checkout=root)
+    share = Path(prefix or sys.prefix) / "share/rift-frame"
+    examples = share / "examples"
     if (examples / "desktop").is_dir():
-        return Resources("wheel", source, examples / "desktop", examples / "presets")
+        return Resources("wheel", source, examples / "desktop", examples / "presets", share / "skills")
     raise Notice("startup.incomplete", f"This Rift Frame installation lacks its samples and presets ({examples}). Reinstall it.",
                  {"path": str(examples)})
 

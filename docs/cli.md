@@ -2,6 +2,15 @@
 
 `rift-frame` 覆盖桌面版的全部能力，两者用同一个 worker、同一个数据目录：命令里建的项目在桌面版里能直接打开，反过来也一样。参数以 `rift-frame <命令> --help` 为准，本文只写各命令共同的约定。
 
+## 安装
+
+- **桌面版**：设置 → 常规 → 命令行工具。它使用桌面版自带的 Python，桌面版升级后自动跟随；见[桌面版手册](desktop.md#命令行工具)。
+- **uv**：`uv tool install --python 3.12 git+https://github.com/SlassGear/rift-frame@<版本标签>`。这种安装不带 GPU 运行包的校验信息，不能在线安装运行包；默认数据目录里已有桌面版装好的运行包时会直接复用，也可以用 `rift-frame setup runtime` 指定本地环境，或使用 H3 API。
+
+桌面版自带的 Python 没有 OpenCV，`normals`、`verify-normals`、`assemble`、`verify` 会报 `cli.package`，需要 uv 安装。
+
+`rift-frame skill install` 把 Agent Skill 装到 `~/.claude/skills` 和 `~/.agents/skills`，`--agent` 只选一处，`--project DIR` 装进某个代码项目。升级后再运行一次即可更新；被改过或来自别处的文件不会覆盖，除非加 `--force`。
+
 ## 流程
 
 ```bash
@@ -24,6 +33,7 @@ rift-frame export run ./out --zip
 | `queue` `status` | 任务；谁在使用数据目录 |
 | `library` | 内置与在线示例、分享项目 |
 | `setup` `engine` `native` `matting` `update` | 运行包与权重、生成引擎、ComfyUI、抠图工坊、检查新版 |
+| `skill` | 给 AI 代理用的 Skill |
 
 不经过项目、直接处理文件的旧命令（`extract`、`normals`、`postprocess` 等）见 [Runbook](runbooks/01-install.md)。
 

@@ -29,9 +29,9 @@
 
 ---
 
-**Rift Frame** 是一款面向独立游戏开发者的**开源、离线优先像素角色动画桌面工坊**，支持 Windows 与 Linux。在无限制作画布上完成角色参考管理、八向走跑与独立动作生成、抠图、真像素采样、色板后处理、逐帧预览与游戏图集导出；同时提供独立 Python CLI `rift-frame` 支持批处理与法线／材质蒙版生产流程。
+**Rift Frame** 是一款面向独立游戏开发者的**开源、离线优先像素角色动画桌面工坊**，支持 Windows 与 Linux。在无限制作画布上完成角色参考管理、八向走跑与独立动作生成、抠图、真像素采样、色板后处理、逐帧预览与游戏图集导出；桌面版的全部功能都有对应的 `rift-frame` 命令，并附带 Agent Skill，可以[让 AI 代理代为操作](#让-ai-代理使用-rift-frame)。
 
-An open-source, offline-first desktop workshop (Windows & Linux) for authoring character references, generating eight-direction walks, runs, and standalone actions, matting, native pixel sampling, palette post-processing, and exporting game-ready sprite sheets and Godot-friendly metadata.
+An open-source, offline-first desktop workshop (Windows & Linux) for authoring character references, generating eight-direction walks, runs, and standalone actions, matting, native pixel sampling, palette post-processing, and exporting game-ready sprite sheets and Godot-friendly metadata. Everything the app does is also a `rift-frame` command, and the bundled Agent Skill lets [AI agents drive it](#让-ai-代理使用-rift-frame).
 
 ## 核心特性
 
@@ -63,6 +63,25 @@ An open-source, offline-first desktop workshop (Windows & Linux) for authoring c
 
 详细操作手册见 [桌面版手册](docs/desktop.md) 与 [用户流程说明](docs/desktop-ux.md)。
 
+## 让 AI 代理使用 Rift Frame
+
+Claude Code、Codex 等 AI 代理可以通过 `rift-frame` 命令完成从参考图到图集的全部步骤。
+
+1. **安装命令**：在桌面版的 **设置 → 常规 → 命令行工具** 点 **安装命令**，然后打开新的终端。没有桌面版时用 [uv 安装](#独立-cli-使用)。
+2. **安装 Skill**，两种方式任选其一：
+
+   ```bash
+   npx skills add SlassGear/rift-frame   # 自选代理
+   rift-frame skill install              # Claude Code、Codex 等；Rift Frame 升级后再运行一次即可更新
+   ```
+
+3. **新开一个代理会话**，直接说要做什么，例如：
+   - 「用 Rift Frame 打开内置示例，统一色板后导出图集到 `./out`。」
+   - 「用 `refs/` 里的八张方向图建一个 Rift Frame 项目，先生成南向行走给我看。」
+   - 「把 `frames/` 里的攻击动作帧做成 64 和 128 像素的精灵，导出给 Godot 用。」
+
+> 桌面版和命令行不能同时使用同一份数据：代理工作时请先关闭桌面版，完成后再打开就能看到结果。使用 H3 API（可能计费）、公开上传图片或下载模型权重前，Skill 要求代理先征得你的同意；API key 由你自己在终端里填写。
+
 ## 命令行（CLI）与开发构建
 
 环境要求：**Python 3.12** 与 **Node.js 24+**。
@@ -86,11 +105,25 @@ npm --prefix desktop test
 
 ### 独立 CLI 使用
 
-命令为 `rift-frame`：
+桌面版在 **设置 → 常规 → 命令行工具** 里一键安装 `rift-frame` 命令。没有桌面版时用 [uv](https://docs.astral.sh/uv/) 安装（约 180 MB，含内置示例）：
+
+```bash
+uv tool install --python 3.12 git+https://github.com/SlassGear/rift-frame@v0.11.0
+rift-frame --help
+```
+
+| | 桌面版自带 | uv 安装 |
+| --- | --- | --- |
+| 项目、加工、导出、H3 API | ✓ | ✓ |
+| 在线安装 GPU 运行包 | ✓ | 复用桌面版已装好的运行包，或用 `rift-frame setup runtime` 指定本地环境 |
+| 法线、交付包等需要 OpenCV 的批处理命令 | — | ✓ |
+
+桌面版的每项功能都有对应命令，用法和约定见 [命令行手册](docs/cli.md)。
+
+不经过项目的批处理流程（法线、材质、自备 CUDA 环境）从源码安装后使用：
 
 ```bash
 make install
-.venv/bin/rift-frame --help
 
 # 下载固定版本与固定 SHA-256 校验的模型权重（默认目录 ~/Models/shared）
 .venv/bin/rift-frame download-models
@@ -112,6 +145,7 @@ make wheel
 | :--- | :--- |
 | 桌面端使用手册 | [docs/desktop.md](docs/desktop.md) |
 | 桌面端交互流程 | [docs/desktop-ux.md](docs/desktop-ux.md) |
+| 命令行手册 | [docs/cli.md](docs/cli.md) |
 | 角色动作与像素验收标准 | [docs/animation-quality.md](docs/animation-quality.md) |
 | CLI 全流程 Runbook | [01 安装](docs/runbooks/01-install.md) · [02 角色设计](docs/runbooks/02-character-design.md) · [03 生成与抽帧](docs/runbooks/03-generation.md) · [04 法线与材质](docs/runbooks/04-normals.md) · [05 Godot 导出](docs/runbooks/05-godot-video.md) |
 | 项目当前状态与案例记录 | [docs/production-status.md](docs/production-status.md) · [青绿少女实录](docs/jade-traveler-production.md) |

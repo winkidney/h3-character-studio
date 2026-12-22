@@ -8,6 +8,7 @@ const readline = require('node:readline');
 const { pathToFileURL } = require('node:url');
 const { preferences, textFor } = require('./preferences.cjs');
 const { PROBE_CHILD, moveUserData } = require('./legacy-migration.cjs');
+const { commandLineTool } = require('./cli-install.cjs');
 const { mattingTool } = require('./matting-window.cjs');
 const postprocess = require('./postprocess-host.cjs');
 
@@ -35,7 +36,7 @@ protocol.registerSchemesAsPrivileged([{scheme: 'studio-asset', privileges: {stan
   // The matting workshop needs fetch, module workers and WASM from its own origin.
   {scheme: 'h3tool', privileges: {standard: true, secure: true, supportFetchAPI: true, stream: true}}]);
 app.setName('Rift Frame');
-let win, worker, prefs, exitFlow, matting;
+let win, worker, prefs, exitFlow, matting, commandLine;
 
 // net.fetch of a file: URL ignores Range, and a video element cannot seek without it.
 function videoResponse(file, request) {
@@ -71,12 +72,13 @@ class StudioError extends Error {
   }
 }
 
+const windows = process.platform === 'win32';
+const repo = path.resolve(__dirname, '..');
+const bundle = path.join(process.resourcesPath, 'studio');
+const executable = app.isPackaged ? path.join(bundle, 'python', windows ? 'python.exe' : 'bin/python3') :
+  process.env.RIFT_FRAME_PYTHON || path.join(repo, '.venv', windows ? 'Scripts/python.exe' : 'bin/python');
+
 function launchWorker() {
-  const repo = path.resolve(__dirname, '..');
-  const bundle = path.join(process.resourcesPath, 'studio');
-  const windows = process.platform === 'win32';
-  const executable = app.isPackaged ? path.join(bundle, 'python', windows ? 'python.exe' : 'bin/python3') :
-    process.env.RIFT_FRAME_PYTHON || path.join(repo, '.venv', windows ? 'Scripts/python.exe' : 'bin/python');
   const home = path.join(app.getPath('userData'), 'workshop');
   try {
     mkdirSync(home, {recursive: true});
@@ -380,6 +382,21 @@ function startApp() {
       return {ok: true, result: await matting.open({project: args.project, source: args.source, label: args.label})};
     } catch (error) {
       return {ok: false, issue: error.issue ?? {key: 'error.operation', detail: error.message}};
+    }
+  });
+  commandLine = commandLineTool({userData: app.getPath('userData'), version: app.getVersion(), bundle,
+    dev: app.isPackaged ? undefined : {python: executable, source: path.join(repo, 'src')},
+    pathScript: path.join(app.isPackaged ? process.resourcesPath : __dirname, 'cli-path.ps1')});
+  // Not before the worker holds the data folder: until then a command may still be running on the files this replaces.
+  void started.then(() => commandLine.refresh()).catch(error => console.error('Command-line tool:', error.message));
+  ipcMain.handle('studio:cli', async (event, action) => {
+    checkSender(event);
+    if (!['status', 'install', 'remove'].includes(action)) throw new Error('Invalid command-line tool request');
+    if (exitFlow) return {ok: false, issue: {key: 'exit.wait'}};
+    try {
+      return {ok: true, result: await commandLine[action]()};
+    } catch (error) {
+      return {ok: false, issue: error.issue ?? {key: 'cliTool.failed', values: {reason: error.message}}};
     }
   });
   ipcMain.handle('studio:reveal', (event, target) => {

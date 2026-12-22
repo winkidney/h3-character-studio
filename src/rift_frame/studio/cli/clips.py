@@ -100,8 +100,8 @@ def add_recipe(q):
     q.add_argument("--pivot", metavar="X,Y", help="Ground point on the 256 px canvas, even numbers (multiples of 4 with 64 px)")
     q.add_argument("--regions", metavar="JSON", help="Motion region JSON, or @file")
     q.add_argument("--sizes", type=sizes, metavar="64,128,256", help="Sprite sizes to make")
-    q.add_argument("--start", help="First frame used; one clip only")
-    q.add_argument("--stop", help="Frame after the last one used; one clip only")
+    q.add_argument("--start", help="First raw frame used, counted from 0; one clip only")
+    q.add_argument("--stop", help="Raw frame after the last one used (default: to the end); one clip only")
     q.add_argument("--crop", metavar="X0,Y0,X1,Y1", help="Square crop in frame pixels; one clip only")
     q.add_argument("--durations", metavar="MS,MS,...", help="Milliseconds per used frame; one clip only")
 
@@ -420,7 +420,7 @@ def add_commands(sub):
     q.add_argument("frames", nargs="+", type=path, help="PNG frames in order, or one folder of PNGs (sorted by number)")
     q.add_argument("--direction", choices=DIRECTIONS, default="S", help="Direction the character faces (default S)")
     q.add_argument("--mode", choices=("rgba", "toonout"), default="rgba",
-                   help="rgba: already transparent; toonout: opaque, to be matted with the built-in tool")
+                   help="rgba (default): already transparent; toonout: opaque, to be matted with the built-in tool")
     q.add_argument("--name", default="Imported animation", help="Name of the clip")
     q.add_argument("--fps", default="24", help="Frames per second, a number or fraction from 1 to 60")
     q.add_argument("--durations", metavar="S,S,...", help="Seconds per frame instead of --fps")

@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 import yaml
-from . import core, delivery, extraction, generation, normals, recipe, setup, reference
+from . import extraction, generation, recipe, setup, reference
 from .studio import cli as studio
 from .studio.install import RELEASE
 from .studio.messages import Notice
@@ -126,6 +126,8 @@ def execute(args):
                                                   prepared_rgba=args.prepared_rgba, pivot=args.pivot)
     if c == "select": return extraction.select(args.animation, args.output, args.start, args.stop)
     if c == "review": return extraction.review(args.animation, args.output)
+    if c in ("normals", "verify-normals", "assemble", "verify"):
+        from . import delivery, normals  # these need OpenCV, which the desktop app's Python leaves out
     if c == "normals":
         if args.edits and args.painted_layers: raise ValueError("Choose geometry edits or painted layers, not both")
         return normals.build(args.animation, args.geometry, args.output, edits=args.edits, painted_layers=args.painted_layers, material_annotations=args.materials)
@@ -150,6 +152,13 @@ def main():
     except Notice as error:
         print(json.dumps(dict(status="error", error=str(error), key=error.key, values=error.values or {}), ensure_ascii=False),
               file=sys.stderr)
+        sys.exit(2)
+    except ModuleNotFoundError as error:
+        if (error.name or "rift_frame").split(".")[0] == "rift_frame":
+            raise
+        print(json.dumps(dict(status="error", error=f"This command needs the Python package {error.name}, which this installation "
+                              "leaves out. Install rift-frame with uv to use it (docs/cli.md)", key="cli.package",
+                              values={"package": error.name})), file=sys.stderr)
         sys.exit(2)
     except (ValueError, OSError, KeyError) as error:
         print(json.dumps(dict(status="error", error=str(error)), ensure_ascii=False), file=sys.stderr)

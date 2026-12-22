@@ -150,6 +150,8 @@ export type BundleReport = {path:string; name:string; release?:string; target_ro
   tela?:{included:boolean; installed?:boolean; skipped?:boolean; size?:number; issue?:Issue|null}};
 /** `raise` hands a failure to the caller (as an Issue) instead of the page's error banner. */
 export type Invoke = (method: string, params?: Record<string,unknown>, options?: {raise?: boolean}) => Promise<unknown>;
+/** `foreign`: another program's file has the command's name, so it is left alone. */
+export type CommandLineTool = {state: 'missing'|'installed'|'foreign'; file: string; folder: string; onPath: boolean};
 type Reply<T> = {ok:true; result:T} | {ok:false; issue:Issue};
 
 declare global {
@@ -162,6 +164,7 @@ declare global {
       openSlassgear: (pathSuffix?: string) => Promise<boolean>;
       matting: (project: string, source: string, label: string) =>
         Promise<{ok: true; result: {status: 'imported'|'cancelled'|'busy'; source?: string}} | {ok: false; issue: Issue}>;
+      commandLine: (action: 'status'|'install'|'remove') => Promise<Reply<CommandLineTool>>;
       preferences: (change?: Partial<Preferences>) => Promise<Preferences>;
       onClosing: (callback: () => void) => () => void;
       confirmEdits: () => Promise<'save'|'discard'|'cancel'>;

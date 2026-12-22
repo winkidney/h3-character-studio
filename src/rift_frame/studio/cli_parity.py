@@ -143,6 +143,7 @@ DESKTOP = {
     "studio:pending-edits": GuiOnly("Remembers unsaved edits for that question"),
     "studio:invalid-raw": GuiOnly("Remembers half-typed values for that question"),
     "studio:preferences": GuiOnly("Theme, language and preview background of the window"),
+    "studio:cli": GuiOnly("Installs or removes the command itself"),
     "studio:choose": GuiOnly("File dialogs; commands take paths"),
 }
 

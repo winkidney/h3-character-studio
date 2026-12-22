@@ -43,15 +43,16 @@ def group(sub, name, help, example):
     return q.add_subparsers(dest="subcommand", required=True, metavar="COMMAND")
 
 
-def command(sub, name, run, help, example, *, description=None, worker=True, project=True, queue="none", h3=False, confirm=None):
+def command(sub, name, run, help, example, *, description=None, worker=True, project=True, home=True, queue="none", h3=False, confirm=None):
     """Add one command. `queue` says which waiting tasks its worker runs (see `worker --queue`) and `h3` whether
     it starts the H3 service; either may be a function of the arguments. `confirm` is what `--yes` agrees to."""
     q = sub.add_parser(name, help=help, description=description or help, formatter_class=FORMATTER,
                        epilog=f"Example:\n  rift-frame {example}")
-    q.set_defaults(studio=run, worker=worker, queue=queue, h3=h3, confirm=confirm, needs_project=project, project=None,
+    q.set_defaults(studio=run, worker=worker, queue=queue, h3=h3, confirm=confirm, needs_project=project, project=None, home=None,
                    yes=False, label=q.prog)
-    q.add_argument("--home", type=path, help="Data folder (default: the desktop app's). The desktop app and other commands "
-                   "are only kept out of the same data folder, so do not open one project from two of them")
+    if home:
+        q.add_argument("--home", type=path, help="Data folder (default: the desktop app's). The desktop app and other commands "
+                       "are only kept out of the same data folder, so do not open one project from two of them")
     if project:
         q.add_argument("--project", type=path, help="Project folder (default: the most recently opened project)")
     if confirm:

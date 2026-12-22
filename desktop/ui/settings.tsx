@@ -11,6 +11,7 @@ import type {H3Readiness, Invoke, SetupNotice, State} from './types';
 import {h3DisplayPhase, SetupGuide} from './setup-guide';
 import {EngineSection, engineName} from './engine-settings';
 import {PreviewBackgroundSwitch} from './preview-background';
+import {CommandLineSection} from './command-line';
 import {UpdateSection, type useUpdateCheck} from './update-notice';
 
 const themes: Theme[] = ['system','light','dark','slassgear'];
@@ -80,6 +81,7 @@ export function Settings({trigger,preferences,setPreferences,state,run,backgroun
           <UpdateSection preferences={preferences} setPreferences={setPreferences} release={state?.release}
             info={update.info} checking={update.checking} check={()=>void update.check()}/>
           {state&&<MattingSection state={state} background={background} pending={mattingPending} issue={mattingIssue}/>}
+          <CommandLineSection/>
         </Tabs.Content>
         <Tabs.Content className="settings-body" value="h3">
           {state&&<EngineSection state={state} run={run} background={background}

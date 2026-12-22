@@ -2,7 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { once } from 'node:events';
 import { tmpdir, userInfo } from 'node:os';
@@ -28,6 +28,8 @@ async function launch(data,env=process.env) {
   const executablePath = process.env.RIFT_FRAME_TEST_EXECUTABLE;
   const app=await electron.launch({args:[...(executablePath?[]:['.']),`--user-data-dir=${data}`,...headless],
     ...(executablePath?{executablePath}:{}),env:withoutWayland({...env,RIFT_FRAME_NO_ONLINE_LIBRARY:'1',
+      // Never the developer's own `rift-frame` command.
+      RIFT_FRAME_CLI_DIR:env.RIFT_FRAME_CLI_DIR??path.join(data,'bin'),
       // Never ask the real website for a newer release; a refused connection reads as offline.
       RIFT_FRAME_UPDATE_URL:env.RIFT_FRAME_UPDATE_URL??'https://127.0.0.1:9/latest.json'}),timeout:45_000});
   await expect.poll(()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0]?.isVisible())).toBe(true);
@@ -2649,7 +2651,7 @@ test('a reference video becomes a project card, drives a motion card and needs i
 async function launchInAppData(config, env={}) {
   const executablePath=process.env.RIFT_FRAME_TEST_EXECUTABLE;
   return electron.launch({args:[...(executablePath?[]:['.']),...headless],...(executablePath?{executablePath}:{}),
-    env:withoutWayland({...process.env,RIFT_FRAME_NO_ONLINE_LIBRARY:'1',RIFT_FRAME_DEV_RUNTIME:'',RIFT_FRAME_TELA_ENGINE:'',
+    env:withoutWayland({...process.env,RIFT_FRAME_NO_ONLINE_LIBRARY:'1',RIFT_FRAME_DEV_RUNTIME:'',RIFT_FRAME_CLI_DIR:path.join(config,'bin'),RIFT_FRAME_TELA_ENGINE:'',
       RIFT_FRAME_UPDATE_URL:'https://127.0.0.1:9/latest.json',XDG_CONFIG_HOME:config,...env}),timeout:45_000});
 }
 
@@ -2849,5 +2851,52 @@ test('a start blocked by the command line says which command it is, and Retry op
     command.kill();
     if(app)await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test('settings install the rift-frame command, which works once the app is closed, and remove it again', async () => {
+  const data=await mkdtemp(path.join(tmpdir(),'rift-frame-command-'));
+  const bin=path.join(data,'bin'), windows=process.platform==='win32';
+  const file=path.join(bin,windows?'rift-frame.cmd':'rift-frame');
+  const command=(...args)=>spawnSync(windows?`"${file}"`:file,[...args,'--home',windows?`"${path.join(data,'workshop')}"`:path.join(data,'workshop')],
+    {encoding:'utf8',shell:windows});
+  await preset(data);
+  await mkdir(bin);
+  await writeFile(file,'somebody else');
+  let app=await launch(data);
+  try {
+    let page=await app.firstWindow();
+    const section=()=>page.getByRole('region',{name:/Command-line tool/});
+    await page.getByRole('button',{name:'Settings',exact:true}).click();
+    await expect(section()).toContainText('was not installed by Rift Frame');
+    await section().getByRole('button',{name:'Install command'}).click();
+    await expect(section().getByRole('alert')).toContainText(file);
+    expect(await readFile(file,'utf8')).toBe('somebody else');
+    await rm(file);
+    await section().getByRole('button',{name:'Install command'}).click();
+    await expect(section().getByRole('status')).toContainText(file);
+    await expect(section()).toContainText('rift-frame skill install');
+
+    const status=command('status');
+    expect(status.status,status.stderr).toBe(0);
+    expect(JSON.parse(status.stdout).used_by.kind).toBe('gui');
+    const refused=command('project','list');
+    expect(refused.status).toBe(2);
+    expect(JSON.parse(refused.stderr.trim().split('\n').at(-1)).key).toBe('startup.busyGui');
+    await app.close();
+    const made=command('project','new',path.join(data,'made'),'--name','Made');
+    expect(made.status,made.stderr).toBe(0);
+
+    // What the command did is there when the app opens again.
+    app=await launch(data);
+    page=await app.firstWindow();
+    await expect.poll(async()=>(await state(page)).project?.name).toBe('Made');
+    await page.getByRole('button',{name:'Settings',exact:true}).click();
+    await section().getByRole('button',{name:'Remove'}).click();
+    await expect(section().getByRole('button',{name:'Install command'})).toBeVisible();
+    expect(existsSync(file)).toBe(false);
+  } finally {
+    await app.close().catch(()=>{});
+    await rm(data,{recursive:true,force:true});
   }
 });
