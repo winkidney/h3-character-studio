@@ -66,7 +66,7 @@ frame `duration_ms` and `region`, the frame's x, y, width and height in `atlas.p
 
 - Godot: add `frames/*.png` to a SpriteFrames resource, or cut the sheet by `region`.
 - The sheet keeps a 1 px border around every frame, so it is not a plain grid of the sprite size.
-- With `--formats atlas` alone no `frames` folder is written; ignore each frame's `path` then.
+- `animation.json` names only what was exported: `path` needs the `frames` format, `region` the `atlas` format.
 
 ## When something fails
 

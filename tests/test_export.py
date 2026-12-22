@@ -79,6 +79,25 @@ class ExportTests(unittest.TestCase):
         self.assertIn(f"{target.name}/Walk-S/128/preview.webp", names)
         self.assertFalse(any(name.endswith(".png") for name in names))
 
+    def test_the_animation_file_names_only_what_was_exported(self):
+        render = self.p.artifact(self.renders[0]["id"], "render")
+        whole = next(v["manifest"] for v in render["variants"] if v["size"] == 128)
+        for formats in (["frames"], ["atlas"], ["webp"], ["frames", "atlas", "webp"]):
+            with self.subTest(formats):
+                target = Path(self.export(ids=[render["id"]], sizes=[128], formats=formats)["folder"])
+                folder = target / "Walk-S/128"
+                info = json.loads((folder / "animation.json").read_text(encoding="utf-8"))
+                self.assertEqual([row["duration_ms"] for row in info["frames"]], [83, 42, 125])
+                for row in info["frames"]:
+                    self.assertEqual(("path" in row, "sha256" in row, "region" in row),
+                                     ("frames" in formats, "frames" in formats, "atlas" in formats))
+                    if "path" in row:
+                        self.assertEqual(core.digest(folder / row["path"]), row["sha256"])
+                self.assertEqual(("atlas" in info, "preview_sha256" in info), ("atlas" in formats, "webp" in formats))
+                self.assertIn(f"{core.digest(folder / 'animation.json')}  Walk-S/128/animation.json",
+                              (target / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines())
+                self.assertEqual((folder / "animation.json").read_bytes() == (self.p.root / whole).read_bytes(), len(formats) == 3)
+
     def test_unknown_format_is_refused_before_writing(self):
         with self.assertRaisesRegex(ValueError, "PNG frames"):
             self.export(formats=["gif"])

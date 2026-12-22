@@ -589,6 +589,16 @@ class Project:
                 copy(core.contained(path.parent, "preview.webp"), destination / "preview.webp", manifest["preview_sha256"])
                 row["preview"] = relative(stage, destination / "preview.webp")
             copy(path, destination / "animation.json", manifest_sha)
+            left_out = [name for name in EXPORT_FORMATS if name not in formats]
+            if left_out:
+                # Name only files that are there: engines and scripts follow these paths.
+                top = {"atlas": ("atlas", "atlas_sha256"), "webp": ("preview_sha256", "preview_timebase")}
+                each = {"frames": ("path", "sha256"), "atlas": ("region",)}
+                dropped, unused = ({key for name in left_out for key in keys.get(name, ())} for keys in (top, each))
+                listed = {key: value for key, value in manifest.items() if key not in dropped}
+                listed["frames"] = [{key: value for key, value in frame.items() if key not in unused} for frame in manifest["frames"]]
+                core.write_json(destination / "animation.json", listed)
+                sums[relative(stage, destination / "animation.json")] = core.digest(destination / "animation.json")
             row["manifest"] = relative(stage, destination / "animation.json")
             return row
 
