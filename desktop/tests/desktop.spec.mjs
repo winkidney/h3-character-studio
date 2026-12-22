@@ -1601,11 +1601,16 @@ test('H3 engine choice offers tela with its own install and VRAM limit, and swit
     await page.getByRole('button',{name:/^(ComfyUI|tela) · /}).click();
     const settings=page.getByRole('dialog',{name:'Settings'});
     const engines=settings.getByRole('radiogroup',{name:'H3 engine'});
+    // Each change makes Studio check H3 again, and it refuses another change until that check ends; so repeat it.
+    const change=(act,key,value)=>expect(async()=>{
+      if((await state(page)).engine[key]!==value)await act();
+      await expect.poll(async()=>(await state(page)).engine[key],{timeout:2000}).toBe(value);
+    }).toPass({timeout:25_000});
     await expect(engines).toBeHidden();
     await settings.getByText('H3 engine',{exact:true}).click();
     await expect(engines.getByRole('radio',{name:/ComfyUI/})).toBeChecked();
     await expect(settings.getByLabel('VRAM limit',{exact:true})).toHaveCount(0);
-    await engines.getByRole('radio',{name:/tela/}).click();
+    await change(()=>engines.getByRole('radio',{name:/tela/}).click(),'engine','tela');
     await expect(engines.getByRole('radio',{name:/tela/})).toBeChecked();
     await expect(settings.getByText(/tela v[0-9.]+ is not installed yet\./)).toBeVisible();
     await expect(settings.getByRole('button',{name:/^Download tela · [0-9]+ MB$/})).toBeVisible();
@@ -1615,17 +1620,12 @@ test('H3 engine choice offers tela with its own install and VRAM limit, and swit
     await settings.getByText('Memory and VRAM limits',{exact:true}).click();
     await expect(settings.getByLabel('VRAM limit',{exact:true})).toHaveValue('auto');
     await expect(settings.getByLabel('Memory limit',{exact:true})).toHaveValue('auto');
-    await settings.getByLabel('VRAM limit',{exact:true}).selectOption('3gb');
-    await expect.poll(async()=>(await state(page)).engine.vram_budget).toBe('3gb');
-    await settings.getByLabel('VRAM limit',{exact:true}).selectOption('8gb');
-    await expect.poll(async()=>(await state(page)).engine.vram_budget).toBe('8gb');
-    await settings.getByLabel('Memory limit',{exact:true}).selectOption('16gb');
-    await expect.poll(async()=>(await state(page)).engine.ram_budget).toBe('16gb');
-    await settings.getByRole('checkbox',{name:/Faster sampling/}).click();
-    await expect.poll(async()=>(await state(page)).engine.spark).toBe(true);
+    await change(()=>settings.getByLabel('VRAM limit',{exact:true}).selectOption('3gb'),'vram_budget','3gb');
+    await change(()=>settings.getByLabel('VRAM limit',{exact:true}).selectOption('8gb'),'vram_budget','8gb');
+    await change(()=>settings.getByLabel('Memory limit',{exact:true}).selectOption('16gb'),'ram_budget','16gb');
+    await change(()=>settings.getByRole('checkbox',{name:/Faster sampling/}).click(),'spark',true);
     await settings.screenshot({path:testInfo.outputPath('h3-engine-tela.png'),animations:'disabled'});
-    await engines.getByRole('radio',{name:/ComfyUI/}).click();
-    await expect.poll(async()=>(await state(page)).engine.engine).toBe('comfyui');
+    await change(()=>engines.getByRole('radio',{name:/ComfyUI/}).click(),'engine','comfyui');
     await expect(settings.getByLabel('VRAM limit',{exact:true})).toHaveCount(0);
   } finally {
     await cleanupDesktop(app);

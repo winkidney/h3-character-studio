@@ -49,6 +49,7 @@ class HomeLockTests(unittest.TestCase):
         (self.home / "recent.json").write_text(json.dumps([str(folder)]))
         app = self.worker()
         self.assertEqual(self.first(app), {"event": "ready"})
+        store.set("paused", True)  # or the open app would start the task itself
         [job] = store.enqueue([("pixels", {"label": "walk"}, None)])
         store.update(job, "running")
 
