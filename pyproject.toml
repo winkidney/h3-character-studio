@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rift-frame"
-version = "0.10.0"
+version = "0.11.0"
 description = "SG-01 Rift Frame: H3-driven character animation, native pixel extraction and geometric normal authoring"
 requires-python = ">=3.12,<3.13"
 license = "MIT"
