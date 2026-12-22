@@ -8,6 +8,7 @@ import {cropNumber, takeNumber, versionDate} from './history';
 import {clipTitle, jobTitle, translate, useI18n} from './i18n';
 import {IssueText} from './issue';
 import {askDelete} from './removal';
+import type {Restart} from './reference-use';
 import type {Invoke, Job, JobState, Project, State} from './types';
 
 // Only these are cleared by "Clear finished"; a single unknown task can also be removed, which abandons it first.
@@ -33,9 +34,9 @@ type Cursor=Pick<Job,'created'|'id'>;
 type TaskPage={anchor:Cursor;jobs:Job[];more:boolean};
 const atOrAfter=(job:Job,cursor:Cursor)=>job.created>cursor.created||job.created===cursor.created&&job.id>=cursor.id;
 
-export function TaskCenter({project,state,run,locate,details,recipe,busy,actionIds,canRecipe}:{
+export function TaskCenter({project,state,run,locate,details,recipe,restart,busy,actionIds,canRecipe}:{
   project:Project;state:State;run:Invoke;locate:(job:Job)=>void;details:(job:Job)=>void;
-  recipe:(job:Job)=>void;busy:boolean;actionIds:Set<string>;canRecipe:boolean;
+  recipe:(job:Job)=>void;restart:Restart;busy:boolean;actionIds:Set<string>;canRecipe:boolean;
 }) {
   const {t,locale}=useI18n();
   const [filter,setFilter]=useState<'all'|'active'|'failed'>('all');
@@ -119,14 +120,17 @@ export function TaskCenter({project,state,run,locate,details,recipe,busy,actionI
         {job.max_edge_fit_error!==undefined&&<small>{t('pixel.edgeFitUsed',{limit:job.max_edge_fit_error})}</small>}
         {job.progress&&<small>{translate(t,job.progress)}</small>}
         {job.issue&&<IssueText issue={job.issue}/>}
+        {job.outdated&&!job.retried&&<p className="card-issue" data-testid="task-outdated">{t('reference.taskOutdated')}</p>}
         {job.detail&&<details className="diagnostics"><summary>{t('error.details')}</summary><p>{job.detail}</p></details>}
         <div className="inline task-actions">
           {(output||source||job.action_id&&actionIds.has(job.action_id))&&<Button size="sm" variant="ghost" onClick={()=>locate(job)}><LocateFixedIcon/>{t('board.locateTask')}</Button>}
           {job.kind==='h3'&&<Button size="sm" variant="ghost" onClick={()=>details(job)}>{t('history.details')}</Button>}
           {job.kind==='h3'&&canRecipe&&<Button size="sm" variant="ghost" onClick={()=>recipe(job)}>{t('history.useRecipe')}</Button>}
+          {job.outdated&&!job.retried&&<Button size="sm" disabled={busy} title={t('reference.restartHelp')}
+            onClick={()=>void restart([job.id])}>{t(job.state==='queued'?'reference.requeue':'reference.regenerate')}</Button>}
           {['queued','running','reconcile'].includes(job.state)&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>void run('queue.cancel',{id:job.id})}>{t('queue.cancel')}</Button>}
           {job.kind!=='image'&&['failed','cancelled','interrupted','unknown'].includes(job.state)&&<Button variant="outline" size="sm" disabled={busy}
-            title={job.state==='unknown'?undefined:t('queue.retryHelp')} onClick={()=>void run('queue.retry',{id:job.id})}>{t(job.state==='unknown'?'queue.find':'queue.retry')}</Button>}
+            title={job.state==='unknown'?undefined:t('queue.retryHelp')} onClick={()=>void run('queue.retry',{id:job.id})}>{t(job.state==='unknown'?'queue.find':job.outdated&&!job.retried?'reference.retryOld':'queue.retry')}</Button>}
           {job.state==='unknown'&&<Button variant="outline" size="sm" disabled={busy} title={t('queue.abandonHelp')}
             onClick={()=>void run('queue.cancel',{id:job.id})}><BanIcon/>{t('queue.abandon')}</Button>}
           {(finishedStates.includes(job.state)||job.state==='unknown')&&<Button variant="ghost" size="sm" disabled={busy}

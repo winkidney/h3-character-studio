@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from ... import prompts
-from .. import status
+from .. import status, workspace_ops as ops
 from ..messages import Notice
 from . import view
 from .base import DIRECTIONS, command, deletion, group, own_text, pair, path, switch
@@ -145,19 +145,33 @@ def import_image(args, session):
                  **({"fixes": fixes} if fixes else {}))
     added = [row for row in session.project["images"] if row["id"] not in before]
     return {"images": [view.image(session, row) for row in added], "fixes": fixes, "issues": report["issues"],
-            "directions": sorted(session.project["masters"]), "design": session.project["identity"]}
+            "directions": sorted(session.project["masters"]), "design": session.project["identity"],
+            "old_references": view.old_references(session)}
 
 
 def set_identity(args, session):
     if bool(args.image) == args.none:
         raise ValueError("Give an image, or --none to work without a character design")
     session.call("image.identity", id=None if args.none else session.image(args.image)["id"])
-    return {"design": session.project["identity"]}
+    return {"design": session.project["identity"], "old_references": view.old_references(session)}
 
 
 def set_master(args, session):
     session.call("image.master", id=session.image(args.image)["id"], direction=args.direction)
-    return {"directions": {d: id for d, id in session.project["masters"].items()}}
+    return {"directions": {d: id for d, id in session.project["masters"].items()}, "old_references": view.old_references(session)}
+
+
+def clear_master(args, session):
+    session.call("image.clearMaster", direction=args.direction)
+    return {"directions": sorted(session.project["masters"]), "old_references": view.old_references(session)}
+
+
+def own_character(args, session):
+    left = session.project["template_left"]
+    if left:
+        session.call("image.ownCharacter", workspace=ops.workspace(session.project))
+    return {"cleared": left, "directions": sorted(session.project["masters"]), "design": session.project["identity"],
+            "old_references": view.old_references(session)}
 
 
 # ---------------------------------------------------------------- canvas
@@ -228,6 +242,13 @@ def add_commands(sub):
                 "image set-master r-0f3a --direction S")
     q.add_argument("image", help="Image id or label")
     q.add_argument("--direction", choices=DIRECTIONS, required=True, help="Direction the character faces in it")
+    q = command(g, "clear-master", clear_master, "Leave a direction without a reference; the picture stays in the project",
+                "image clear-master --direction S")
+    q.add_argument("--direction", choices=DIRECTIONS, required=True, help="Direction to clear")
+    command(g, "use-own-character", own_character, "Take a template's character out: its pictures and description",
+            "image use-own-character --yes", description="Clear the template's design, direction pictures and character "
+            "description where they are still in use. Your own pictures, motions and clips stay",
+            confirm="this clears the template's reference pictures and character description from the project")
 
     g = group(sub, "canvas", "Arrange the desktop app's canvas", "canvas move export 1500 0")
     q = command(g, "move", move, "Move one card on the canvas", "canvas move export 1500 0")

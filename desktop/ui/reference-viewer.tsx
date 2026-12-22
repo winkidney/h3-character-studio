@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState, type PointerEvent as ReactPointerEvent} from 'react';
-import {ImagePlusIcon, ZoomInIcon, ZoomOutIcon} from 'lucide-react';
+import {ImagePlusIcon, Trash2Icon, ZoomInIcon, ZoomOutIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {NativeSelect} from '@/components/ui/native-select';
@@ -9,6 +9,7 @@ import {ImportedImages} from './removal';
 import {useImageImport} from './image-check';
 import {PreviewBackgroundSwitch} from './preview-background';
 import {imageTitle, useI18n} from './i18n';
+import {changeReference, directionImage} from './reference-use';
 import {asset, type Direction, type Invoke, type Project} from './types';
 
 /** A cell of the reference card: one of the eight direction views, or the design sheet in the middle. */
@@ -67,7 +68,14 @@ export function ReferenceViewer({project,cell,onCell,onClose,run,busy,drafts}:{p
     stage.scrollLeft=(stage.scrollWidth-stage.clientWidth)/2;
     stage.scrollTop=(stage.scrollHeight-stage.clientHeight)/2;
   },[stage,view,cell,size?.[0]]);
-  const upload=()=>{if(cell)void pick(design?{role:'identity'}:{role:'master',direction:cell});};
+  // Motions can pin the picture itself or its normalized master.
+  const change=(edit:()=>Promise<unknown>)=>void changeReference(
+    [image?.id,cell&&cell!=='design'?directionImage(project,cell)?.id:undefined],edit);
+  const upload=()=>{if(cell)change(()=>pick(design?{role:'identity'}:{role:'master',direction:cell}));};
+  const clear=()=>{
+    if(cell&&window.confirm(t(design?'reference.clearDesignConfirm':'reference.clearConfirm',{direction:cell})))
+      change(()=>design?run('image.identity',{id:''}):run('image.clearMaster',{direction:cell}));
+  };
   const importLabel=design?t(image?'reference.replaceDesign':'inputs.importDesign')
     :t(image?'reference.replace':'masters.import',{direction:cell??''});
   const startDrag=(event:ReactPointerEvent<HTMLDivElement>)=>{
@@ -140,13 +148,15 @@ export function ReferenceViewer({project,cell,onCell,onClose,run,busy,drafts}:{p
             })}
           </div>
           {image&&<Button disabled={busy} variant="outline" size="sm" onClick={upload}><ImagePlusIcon/>{importLabel}</Button>}
+          {image&&<Button disabled={busy} variant="ghost" size="sm" onClick={clear}><Trash2Icon/>
+            {t(design?'reference.clearDesign':'reference.clear',{direction:cell})}</Button>}
           {design?<Field label={t('reference.chooseDesign')} need="optional"><NativeSelect disabled={busy} value={project.identity??''}
-              onChange={e=>void run('image.identity',{id:e.target.value})}>
+              onChange={e=>{const id=e.target.value;change(()=>run('image.identity',{id}));}}>
               <option value="">{t('inputs.noDesign')}</option>
               {options.map(i=><option key={i.id} value={i.id}>{imageTitle(t,i)}</option>)}
             </NativeSelect></Field>
             :<Field label={t('inputs.useExisting')} need="optional"><NativeSelect disabled={busy||!options.length} value=""
-              onChange={e=>{if(e.target.value)void run('image.master',{id:e.target.value,direction:cell});}}>
+              onChange={e=>{const id=e.target.value;if(id)change(()=>run('image.master',{id,direction:cell}));}}>
               <option value="">{t('inputs.chooseExisting')}</option>
               {options.map(i=><option key={i.id} value={i.id}>{imageTitle(t,i)}</option>)}
             </NativeSelect></Field>}

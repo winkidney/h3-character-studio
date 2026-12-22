@@ -9,18 +9,15 @@ import {promptLimit} from './prompt-model';
 import {EditorDialog} from './editor-dialog';
 import {useI18n} from './i18n';
 import {ReferenceViewer, type ReferenceCell} from './reference-viewer';
-import {asset, type Direction, type Invoke, type Project, type PromptLayer} from './types';
+import {TemplateLeft} from './reference-use';
+import {asset, type Direction, type Invoke, type Project, type PromptLayer, type Workspace} from './types';
 
 const compass: (Direction|null)[] = ['NW','N','NE','W',null,'E','SW','S','SE'];
 
-export const directionImage = (project:Project,direction:Direction) => {
-  const master=project.images.find(image=>image.id===project.masters[direction]);
-  return project.images.find(image=>image.id===master?.provenance.source) ?? master;
-};
-
-export function ReferenceCard({project,direction,select,name,onName,run,onPreset,busy,global,onGlobal,drafts}:{
+export function ReferenceCard({project,direction,select,name,onName,run,onPreset,busy,global,onGlobal,drafts,workspace,saved}:{
   project:Project;direction:Direction;select:(direction:Direction)=>void;name:string;onName:(name:string)=>void;
   run:Invoke;onPreset:()=>void;busy:boolean;global:PromptLayer;onGlobal:(layer:PromptLayer)=>void;drafts?:string[];
+  workspace:Workspace;saved:()=>void;
 }) {
   const {t}=useI18n();
   const [viewing,setViewing]=useState<ReferenceCell>();
@@ -46,6 +43,7 @@ export function ReferenceCard({project,direction,select,name,onName,run,onPreset
         })}
       </div>
     </div>
+    <TemplateLeft project={project} workspace={workspace} run={run} saved={saved} busy={busy}/>
     <details className="character-note">
       <summary>{t('inputs.characterTraits')}</summary>
       <Field label={t('inputs.sharedTraits')} need="optional"><Textarea rows={2} value={global.retention_analysis??''}

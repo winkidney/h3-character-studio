@@ -171,6 +171,16 @@ def set_action(args, session):
     return view.action(session, session.edit_action(node["id"], lambda _: changed))
 
 
+def follow_project(args, session):
+    if bool(args.motions) == args.all:
+        raise ValueError("Name the motions, or pass --all")
+    nodes = session.project["action_nodes"] if args.all else [session.action(text) for text in args.motions]
+    ids = {row["id"] for row in nodes if ops.own_references(row)}
+    session.edit(lambda draft: {**draft, "action_nodes": [ops.follow_project(row) if row["id"] in ids else row
+                                                          for row in draft["action_nodes"]]})
+    return {"changed": [row["id"] for row in nodes if row["id"] in ids], "old_references": view.old_references(session)}
+
+
 def remove(args, session):
     node, project = session.action(args.motion), session.project
     session.edit(lambda draft: ops.drop_action(draft, project, node["id"]))
@@ -188,7 +198,7 @@ def from_recipe(args, session):
         args.task, clip = clip["id"], None
     recipe = session.call("h3.recipe", **({"source": clip["id"]} if clip else {"job": session.job(args.task)["id"]}))
     shown = added(session, ops.action_from_recipe(recipe))
-    return {**shown, "omitted_guides": recipe["omitted_guides"]}
+    return {**shown, "omitted_guides": recipe["omitted_guides"], "old_references": view.old_references(session)}
 
 
 def preview_prompt(args, session):
@@ -261,6 +271,10 @@ def add_commands(sub):
     q = command(g, "remove", remove, "Remove a motion; clips it made stay in the project", "action remove Walk --yes",
                 confirm="this removes the motion and its settings and cannot be undone")
     q.add_argument("motion", help="Motion id or name")
+    q = command(g, "follow-project", follow_project, "Drop a motion's own reference pictures and use the project's again",
+                "action follow-project --all")
+    q.add_argument("motions", nargs="*", help="Motion ids or names")
+    q.add_argument("--all", action="store_true", help="Every motion of the project")
     q = command(g, "from-recipe", from_recipe, "Add a motion with the exact settings of an earlier clip",
                 "action from-recipe --clip r-0f3a")
     q.add_argument("--task", help="Generation task id")

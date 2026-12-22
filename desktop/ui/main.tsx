@@ -254,6 +254,13 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   const queue=async(rows:MotionSubmission[])=>{
     if(workspace&&await run('h3.enqueueNodes',{workspace,actions:rows}))setEdits(current=>current?.value===draft?undefined:current);
   };
+  const saved=()=>setEdits(current=>current?.value===draft?undefined:current);
+  const restart=async(ids:string[],value=workspace)=>{
+    const result=await run('queue.restart',{ids,workspace:value}) as {dropped:string[]}|undefined;
+    if(!result)return;
+    saved();
+    if(result.dropped.length)setNotice({error:false,issue:{key:'reference.dropped',values:{count:result.dropped.length}}});
+  };
   const toggleTasks=()=>setTasks(value=>!value);
   const openH3Settings=()=>setSettingsSection('h3');
   const alert:Feedback|undefined=preferenceError?{error:true,issue:{key:'error.preferences'}}:
@@ -323,6 +330,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       run={run} background={background} busy={busy||libraryPending||closing} dark={dark} tasks={tasks} toggleTasks={toggleTasks} onPreset={()=>setProjectDialog('new')}
       onH3Settings={openH3Settings}
       onResetSample={()=>{if(window.confirm(t('guide.resetConfirm')))void changeProject('project.sample',{id:project.sample,reset:true});}}
+      restart={restart} saved={saved} onOwnReferences={()=>setNotice({error:false,issue:{key:'reference.recipeOwn'}})}
       onGuides={count=>setNotice({error:false,issue:{key:'h3.guidesOmitted',values:{count}}})}/>}
     <Dialog open={!!projectDialog} onOpenChange={on=>{if(!on&&!libraryPending)setProjectDialog(undefined);}}>
       {projectDialog&&<DialogContent className={projectDialog==='new'?'preset-dialog':'recent-dialog'}>

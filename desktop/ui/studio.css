@@ -945,3 +945,14 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
   .about-body {grid-template-columns:minmax(0,1fr); justify-items:center}
   .about-hangar-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+.sent-references {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sent-references img {width:32px;height:32px;object-fit:contain;border:1px solid var(--border);border-radius:4px}
+.sent-references small {flex:1 1 120px;color:var(--muted-ink)}
+.template-left {display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px;border:1px dashed var(--border);border-radius:6px}
+.template-left[data-mixed] {border-style:solid;border-color:var(--primary)}
+.template-left small {flex:1 1 160px}
+.leftover-dialog {max-width:min(520px,calc(100vw - 32px))}
+.leftover-list {display:grid;gap:10px}
+.leftover-list .toggle {align-items:flex-start}
+.leftover-list small {display:block;color:var(--muted-ink);margin-top:2px}

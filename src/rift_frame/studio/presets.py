@@ -50,6 +50,10 @@ class Catalog:
         return {key: value for key, value in authored.items()
                 if key not in ("name", "directions", "overrides", "loop", "prompt_layer", "template")}
 
+    def traits(self, key):
+        """How a preset describes its character; projects made before 0.11 did not record it."""
+        return self.entries.get(key, {}).get("global_prompt", {}).get("retention_analysis")
+
     def action_templates(self):
         return [dict(id=row["template"], name=row["name"], direction=row["directions"][0],
                      settings=self.action_fields(row), prompt_layer=row["prompt_layer"], loop=row.get("loop", True))
@@ -107,8 +111,9 @@ class Catalog:
         if images_only:
             store.save_workspace({"preset": key, "identity": refs["design"]["id"]})
             return
+        traits = entry.get("global_prompt", {}).get("retention_analysis")
         if basic:
-            store.save_workspace({**basic_motion_workspace(store, locale, global_prompt=entry.get("global_prompt"),
+            store.save_workspace({"template_traits": traits, **basic_motion_workspace(store, locale, global_prompt=entry.get("global_prompt"),
                                                            recipe=entry.get("pixel_recipe")), "preset": key,
                                   "identity": refs["design"]["id"]})
             return
@@ -120,7 +125,7 @@ class Catalog:
                                                 common=common, overrides=authored.get("overrides", {}),
                                                 prompt_layer=authored.get("prompt_layer", {}),
                                                 loop=authored.get("loop", True))))
-        workspace = {"action_nodes": nodes, "identity": refs["design"]["id"], "preset": key,
+        workspace = {"template_traits": traits, "action_nodes": nodes, "identity": refs["design"]["id"], "preset": key,
                      "global_prompt": motion.prompt_layer(entry.get("global_prompt", {}))}
         if recipe := entry.get("pixel_recipe"):
             workspace["canvas_draft"] = canvas.with_action_recipe(store, nodes, recipe)

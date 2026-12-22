@@ -1320,7 +1320,9 @@
      },
      "direction_detail": "arm",
      "legacy_prompt": "",
-     "legacy_full_body": false
+     "legacy_full_body": false,
+     "use_identity": true,
+     "own_references": true
     },
     "new"
    ],
@@ -1383,7 +1385,9 @@
      },
      "direction_detail": "",
      "legacy_prompt": "old",
-     "legacy_full_body": true
+     "legacy_full_body": true,
+     "use_identity": true,
+     "own_references": true
     },
     "new"
    ],
@@ -1406,6 +1410,66 @@
     "loop": false,
     "use_identity": true,
     "view_id": "v1",
+    "prompt_layer": {
+     "summary": "x"
+    },
+    "overrides": {},
+    "legacy_prompt": "old",
+    "legacy_full_body": true
+   }
+  },
+  {
+   "name": "a take made with the project's pictures follows the project",
+   "fn": "actionFromRecipe",
+   "args": [
+    {
+     "draft": {
+      "action": "idle-look",
+      "seed": "41",
+      "background": "auto",
+      "identity_id": "",
+      "auto_pixels": true,
+      "anchor_end": true,
+      "frames": 56,
+      "steps": 40,
+      "direction": "N",
+      "view_id": "",
+      "prompt": "",
+      "prompt_mode": "studio"
+     },
+     "name": "Old",
+     "loop": false,
+     "omitted_guides": 0,
+     "prompt_layer": {
+      "summary": "x"
+     },
+     "direction_detail": "",
+     "legacy_prompt": "old",
+     "legacy_full_body": true,
+     "use_identity": true,
+     "own_references": false
+    },
+    "new"
+   ],
+   "expect": {
+    "id": "new",
+    "name": "Old",
+    "directions": [
+     "N"
+    ],
+    "common": {
+     "action": "idle-look",
+     "seed": "41",
+     "background": "auto",
+     "identity_id": "",
+     "auto_pixels": true,
+     "anchor_end": true,
+     "frames": 56,
+     "steps": 40
+    },
+    "loop": false,
+    "use_identity": true,
+    "view_id": "",
     "prompt_layer": {
      "summary": "x"
     },
@@ -1665,6 +1729,181 @@
     "overrides": {},
     "view_id": "",
     "prompt_layer": {}
+   }
+  },
+  {
+   "name": "a motion's own pictures are listed once",
+   "fn": "ownReferences",
+   "args": [
+    {
+     "id": "a",
+     "view_id": "d1",
+     "use_identity": true,
+     "common": {
+      "action": "idle-look",
+      "identity_id": "d1"
+     },
+     "overrides": {}
+    }
+   ],
+   "expect": [
+    "d1"
+   ]
+  },
+  {
+   "name": "an unused design is not one of them",
+   "fn": "ownReferences",
+   "args": [
+    {
+     "id": "b",
+     "view_id": "",
+     "use_identity": false,
+     "common": {
+      "action": "walk",
+      "identity_id": "d1"
+     },
+     "overrides": {
+      "N": {
+       "view_id": "v1"
+      },
+      "S": {
+       "view_id": "v2",
+       "seed": "7"
+      },
+      "E": {
+       "seed": "9"
+      }
+     }
+    }
+   ],
+   "expect": [
+    "v1",
+    "v2"
+   ]
+  },
+  {
+   "name": "every own picture is dropped",
+   "fn": "followProject",
+   "args": [
+    {
+     "id": "a",
+     "view_id": "v1",
+     "use_identity": true,
+     "common": {
+      "action": "idle-look",
+      "identity_id": "d1"
+     },
+     "overrides": {}
+    },
+    null
+   ],
+   "expect": {
+    "id": "a",
+    "view_id": "",
+    "use_identity": true,
+    "common": {
+     "action": "idle-look",
+     "identity_id": ""
+    },
+    "overrides": {}
+   }
+  },
+  {
+   "name": "only the replaced picture is dropped",
+   "fn": "followProject",
+   "args": [
+    {
+     "id": "b",
+     "view_id": "",
+     "use_identity": false,
+     "common": {
+      "action": "walk",
+      "identity_id": "d1"
+     },
+     "overrides": {
+      "N": {
+       "view_id": "v1"
+      },
+      "S": {
+       "view_id": "v2",
+       "seed": "7"
+      },
+      "E": {
+       "seed": "9"
+      }
+     }
+    },
+    [
+     "v1"
+    ]
+   ],
+   "expect": {
+    "id": "b",
+    "view_id": "",
+    "use_identity": false,
+    "common": {
+     "action": "walk",
+     "identity_id": "d1"
+    },
+    "overrides": {
+     "S": {
+      "view_id": "v2",
+      "seed": "7"
+     },
+     "E": {
+      "seed": "9"
+     }
+    }
+   }
+  },
+  {
+   "name": "other direction settings stay",
+   "fn": "followProject",
+   "args": [
+    {
+     "id": "b",
+     "view_id": "",
+     "use_identity": false,
+     "common": {
+      "action": "walk",
+      "identity_id": "d1"
+     },
+     "overrides": {
+      "N": {
+       "view_id": "v1"
+      },
+      "S": {
+       "view_id": "v2",
+       "seed": "7"
+      },
+      "E": {
+       "seed": "9"
+      }
+     }
+    },
+    [
+     "v2"
+    ]
+   ],
+   "expect": {
+    "id": "b",
+    "view_id": "",
+    "use_identity": false,
+    "common": {
+     "action": "walk",
+     "identity_id": "d1"
+    },
+    "overrides": {
+     "N": {
+      "view_id": "v1"
+     },
+     "S": {
+      "seed": "7"
+     },
+     "E": {
+      "seed": "9"
+     }
+    }
    }
   }
  ]

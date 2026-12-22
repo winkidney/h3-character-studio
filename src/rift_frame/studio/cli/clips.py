@@ -385,6 +385,12 @@ def retry(args, session):
     row = session.job(args.task)
     if args.wait and row["kind"] == "h3":
         session.wait_h3()
+    if args.current_references:
+        reply = session.call("queue.restart", ids=[row["id"]], workspace=ops.workspace(session.project))
+        if not reply["enqueued"]:
+            return {"status": "cancelled", "task": row["id"], "reason": "Its motion or reference picture is no longer in the project"}
+        return session.follow(reply["enqueued"]) if args.wait else {"status": "queued", "tasks": reply["enqueued"],
+                                                                    "next": "rift-frame queue run"}
     return session.enqueue("queue.retry", wait=args.wait, id=row["id"])
 
 
@@ -505,8 +511,11 @@ def add_commands(sub):
     q = command(g, "cancel", cancel, "Cancel waiting tasks", "queue cancel r-0f3a")
     q.add_argument("tasks", nargs="+", help="Task ids")
     q = command(g, "retry", retry, "Run a failed, interrupted or cancelled task again and wait", "queue retry r-0f3a",
-                queue=waits, h3=retried_h3)
+                queue=waits, h3=retried_h3, description="Run a failed, interrupted or cancelled task again with the settings and "
+                "pictures it was started with, and wait")
     q.add_argument("task", help="Task id")
+    q.add_argument("--current-references", action="store_true", help="Use the motion's current settings and the project's "
+                   "current references instead; also replaces a waiting task")
     no_wait(q)
     q = command(g, "archive", archive, "Clear finished tasks from the list; results stay", "queue archive --finished --yes",
                 confirm="cleared tasks no longer show in the task list")

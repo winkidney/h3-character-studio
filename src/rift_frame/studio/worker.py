@@ -17,7 +17,7 @@ import traceback
 import urllib.error
 
 from .. import core, generation, workflow
-from . import bundle, canvas, cli_parity, tela, edge_worker, h3_api, home_lock, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, reference_motion, runtime, samples, shares, takes, updates
+from . import bundle, canvas, cli_parity, tela, edge_worker, h3_api, home_lock, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, reference_motion, references, runtime, samples, shares, takes, updates
 from ..motion_ref import graphs as motion_graphs
 from . import postprocess
 from .aw import chroma, dark_edges
@@ -372,6 +372,51 @@ class Studio:
                 "global_prompt": motion.prompt_layer(args.get("global_prompt", p.get("global_prompt"))),
                 "canvas_draft": canvas.workspace(p, args.get("canvas_draft", p.get("canvas_draft")), actions)}
 
+    def template_traits(self, p):
+        return p.get("template_traits") or self.presets.traits(p.get("preset"))
+
+    @staticmethod
+    def compile_takes(p, workspace, row, directions, process):
+        validated = motion.node(p, {**row, "directions": directions, "common": {**row["common"], "auto_pixels": process}})
+        recipe = workspace["canvas_draft"]["recipes"].get(row["id"], {})
+        options = pixels.options_from_draft("toonout", recipe, loop=row["loop"]) if process else None
+        return motion.compile_node(p, validated, pixel_options=options, global_layer=workspace["global_prompt"])
+
+    def restart(self, p, args):
+        """Put generation tasks in the queue again as their motions are now, with the project's current references.
+
+        A waiting task gives way to its replacement; one whose motion or picture is gone is only cancelled."""
+        workspace = self.workspace(p, args["workspace"])
+        nodes = {row["id"]: row for row in workspace["action_nodes"]}
+        ids = [project.assert_id(id) for id in args["ids"]] if isinstance(args.get("ids"), list) else []
+        if not 1 <= len(ids) <= 200:
+            raise ValueError("Select up to 200 tasks")
+        with p.lock:  # nothing starts between looking at a task and replacing it
+            p.save_workspace(workspace)
+            rows, dropped = [], []
+            for id in dict.fromkeys(ids):
+                job = p.job(id)
+                spec, waiting = job["spec"], job["state"] == "queued"
+                if job["kind"] != "h3" or job["state"] not in references.RESTARTABLE:
+                    if len(ids) == 1:
+                        raise Notice("reference.started", "This task cannot be started again now")
+                    continue
+                node = nodes.get(spec.get("action_id"))
+                try:
+                    if not node or spec["direction"] not in node["directions"]:
+                        raise Notice("reference.noMotion", "The motion of this task, or its direction, is no longer in the project")
+                    [take] = self.compile_takes(p, workspace, node, [spec["direction"]], spec.get("auto_pixels", True))
+                    rows.append(("h3", take, id))
+                except ValueError:
+                    if not waiting:
+                        raise
+                    dropped.append(id)
+                if waiting:
+                    p.cancel(id)
+            enqueued = p.enqueue(rows)
+        self.wake.set()
+        return dict(self.current(), enqueued=enqueued, dropped=dropped)
+
     def queue_nodes(self, p, args):
         workspace = self.workspace(p, args["workspace"])
         selections = args.get("actions")
@@ -391,11 +436,7 @@ class Studio:
             process = selection.get("process", row["common"]["auto_pixels"])
             if type(process) is not bool:
                 raise ValueError("Choose whether to process the generated footage")
-            validated = motion.node(p, {**row, "directions": directions,
-                                        "common": {**row["common"], "auto_pixels": process}})
-            recipe = workspace["canvas_draft"]["recipes"].get(row["id"], {})
-            options = pixels.options_from_draft("toonout", recipe, loop=row["loop"]) if process else None
-            takes.extend(motion.compile_node(p, validated, pixel_options=options, global_layer=workspace["global_prompt"]))
+            takes.extend(self.compile_takes(p, workspace, row, directions, process))
         if len(takes) > 32:
             raise ValueError("Generate at most 32 clips at once")
         self.require_reference_models(takes)
@@ -457,7 +498,8 @@ class Studio:
                 nodes = {row["key"]: motion.node(sample, {**row["node"], "id": project.uid(), "name": local(row["node"]["name"])})
                          for row in meta["nodes"]}
                 workspace = {"action_nodes": list(nodes.values()),
-                             "global_prompt": motion.prompt_layer(meta.get("global_prompt", {}))}
+                             "global_prompt": motion.prompt_layer(meta.get("global_prompt", {})),
+                             "template_traits": meta.get("global_prompt", {}).get("retention_analysis")}
                 if recipe := meta.get("pixel_recipe"):
                     workspace["canvas_draft"] = canvas.with_action_recipe(sample, list(nodes.values()), recipe)
                 sample.save_workspace(workspace)
@@ -580,6 +622,7 @@ class Studio:
         snapshot = self.active.snapshot() if self.active else None
         if snapshot:
             snapshot["sample"] = self.sample_of(snapshot["root"])
+            snapshot["template_left"] = references.template_left(snapshot, self.template_traits(self.active))
             snapshot["postprocess_issue"] = self.post.issue(snapshot["root"], [r["id"] for r in snapshot["renders"]])
         progress = self.job_progress
         if snapshot and progress:
@@ -998,9 +1041,13 @@ class Studio:
             elif role == "identity":
                 p.set("identity", image["id"])
             elif role == "master":
-                if args["direction"] not in runtime.DIRECTIONS:
-                    raise ValueError("Choose a master direction")
-                p.accept_master(image["id"], args["direction"])
+                try:
+                    if args["direction"] not in runtime.DIRECTIONS:
+                        raise ValueError("Choose a master direction")
+                    p.accept_master(image["id"], args["direction"])
+                except Exception:
+                    p.discard_image(image["id"])
+                    raise
         elif method == "image.select":
             p.select_design(args["id"])
         elif method == "image.identity":
@@ -1011,6 +1058,14 @@ class Studio:
             if args["direction"] not in runtime.DIRECTIONS:
                 raise ValueError("Choose a master direction")
             p.accept_master(args["id"], args["direction"])
+        elif method == "image.clearMaster":
+            if args["direction"] not in runtime.DIRECTIONS:
+                raise ValueError("Choose a master direction")
+            p.clear_master(args["direction"])
+        elif method == "image.ownCharacter":
+            p.save_workspace(references.without_template(p, self.workspace(p, args["workspace"]), self.template_traits(p)))
+        elif method == "queue.restart":
+            return self.restart(p, args)
         elif method == "h3.details":
             task = p.job(args["job"])
             if task["kind"] != "h3":

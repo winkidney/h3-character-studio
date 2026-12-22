@@ -3,7 +3,7 @@ from .. import workspace_ops as ops
 
 
 def job(row):
-    keys = ("id", "kind", "label", "state", "direction", "action_id", "source", "detail", "progress", "issue", "retry_of", "retried")
+    keys = ("id", "kind", "label", "state", "direction", "action_id", "source", "detail", "progress", "issue", "retry_of", "retried", "outdated")
     return {key: row[key] for key in keys if row.get(key)}
 
 
@@ -33,7 +33,7 @@ def action(session, row, clips=None):
     common = row["common"]
     shown = {"id": row["id"], "name": row["name"], "kind": common["action"], "directions": row["directions"],
              "loop": row["loop"], "settings": {k: v for k, v in common.items() if k != "action"},
-             "use_identity": row["use_identity"], "view": row["view_id"] or None, "prompt": row["prompt_layer"],
+             "use_identity": row["use_identity"], "view": row["view_id"] or None, "own_references": ops.own_references(row), "prompt": row["prompt_layer"],
              "overrides": row["overrides"], "motion_source": row.get("motion_source"),
              "recipe": session.project["canvas_draft"].get("recipes", {}).get(row["id"], {})}
     if row.get("legacy_prompt"):
@@ -54,6 +54,17 @@ def motion(session, row):
                                      "previews": {k: session.path(v) for k, v in found["previews"].items()}}}
 
 
+def old_references(session):
+    """What keeps using other pictures than the project's references; a new or removed reference does not reach these."""
+    p = session.project
+    motions = [{"id": row["id"], "name": row["name"]} for row in p["action_nodes"] if ops.own_references(row)]
+    tasks = [row["id"] for row in p["jobs"] if row.get("outdated") and row["state"] == "queued"]
+    left = p.get("template_left")
+    return {**({"motions": motions, "motions_next": "rift-frame action follow-project MOTION"} if motions else {}),
+            **({"waiting_tasks": tasks, "tasks_next": "rift-frame queue retry TASK --current-references"} if tasks else {}),
+            **({"template_character": left, "template_next": "rift-frame image use-own-character"} if left else {})}
+
+
 def pick(session, project, draft, row):
     clip = row["render"]
     return {"group": row["group"], "finished": clip["id"], "label": clip["label"], "direction": clip["direction"],
@@ -72,6 +83,7 @@ def project(session):
             "design": p["identity"], "directions": {d: {"id": p["masters"][d], "path": session.path(images[p["masters"][d]]["path"])
                                                         if p["masters"][d] in images else None}
                                                     for d in ops.ready_directions(p)},
+            "old_references": old_references(session),
             "images": [image(session, row) for row in p["images"]],
             "motions": [action(session, row, branches.get(row["id"], [])) for row in actions],
             "reference_motions": [motion(session, row) for row in p["reference_motions"]],

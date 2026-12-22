@@ -23,6 +23,8 @@ const run={
   addAction:(d,node,from)=>action.addAction(d,node,from??undefined),
   dropAction:action.dropAction,
   actionFromRecipe:action.actionFromRecipe,
+  ownReferences:action.ownReferences,
+  followProject:(node,images)=>action.followProject(node,images??undefined),
   withMotionSource:(node,source,limit)=>action.withMotionSource(node,source??undefined,limit??undefined),
 };
 const shared={project,draft};

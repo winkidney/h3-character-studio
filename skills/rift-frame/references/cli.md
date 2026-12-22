@@ -19,6 +19,8 @@ Every command beside what it does in the desktop app. Options: `rift-frame <comm
 | `image import` | Import PNG | `--fix` applies the offered fixes to a copy; `--accept` ignores advice |
 | `image set-identity` | Use as character design | |
 | `image set-master` | Use for this direction | |
+| `image clear-master` | Remove this reference | The direction cannot be generated until it has another picture |
+| `image use-own-character` | Use my own character | Clears what is left of a template's character |
 | `canvas move` | Drag a card | Only for the look of the canvas |
 
 ## Motions
@@ -30,6 +32,7 @@ Every command beside what it does in the desktop app. Options: `rift-frame <comm
 | `action add` | Add motion | `custom` needs `--prompt detailed_description=...` |
 | `action copy`, `action set`, `action remove` | Card menu, motion editor | Options left out stay as they are |
 | `action from-recipe` | Use this recipe | Exact settings of an earlier clip |
+| `action follow-project` | Follow the project | Drops a motion's own reference pictures |
 | `action prompt` | Submitted prompt | Free; generates nothing |
 | `motion list` | Reference motions | |
 | `motion import` | Import video | Needs the local runtime |
@@ -80,7 +83,7 @@ Every command beside what it does in the desktop app. Options: `rift-frame <comm
 | `queue list`, `queue show` | Task center | |
 | `queue run` | The app runs waiting tasks by itself | Runs everything waiting, also older generation tasks |
 | `queue pause`, `queue resume` | Pause | |
-| `queue cancel`, `queue retry`, `queue archive` | Same | |
+| `queue cancel`, `queue retry`, `queue archive` | Same | `retry` sends the old pictures again; `--current-references` uses the project's current ones |
 | `queue delete` | Delete, Delete all failed | Records and files, for good. Prints what would go until `--yes` |
 
 ## Library

@@ -10,6 +10,7 @@ import re
 from .messages import Notice
 from .pixels import DEFAULT_SIZES, SIZES
 from .project import uid
+from .references import follow_project  # noqa: F401 - the desktop app has the same rule in action-model.ts
 
 DIRECTIONS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 DIRECTIONAL = ("walk", "run")
@@ -242,13 +243,20 @@ def action_from_recipe(recipe, *, id=None):
     delta = {**({"view_id": view_id} if view_id else {}),
              **({"prompt_layer": {"direction_detail": recipe["direction_detail"]}} if recipe["direction_detail"] else {})}
     node = {"id": id or uid(), "name": recipe["name"], "directions": [direction], "common": common,
-            "loop": recipe["loop"], "use_identity": bool(common["identity_id"]), "view_id": "" if directional else view_id,
+            "loop": recipe["loop"], "use_identity": recipe["use_identity"], "view_id": "" if directional else view_id,
             "prompt_layer": recipe["prompt_layer"], "overrides": {direction: delta} if directional else {}}
     if recipe["legacy_prompt"]:
         node["legacy_prompt"] = recipe["legacy_prompt"]
     if recipe["legacy_full_body"]:
         node["legacy_full_body"] = True
     return node
+
+
+def own_references(node):
+    """Pictures this motion uses instead of the project's."""
+    pins = [node["view_id"], node["common"]["identity_id"] if node["use_identity"] else "",
+            *(row.get("view_id") for row in node["overrides"].values())]
+    return list(dict.fromkeys(id for id in pins if id))
 
 
 def with_motion_source(node, source, limit=None):

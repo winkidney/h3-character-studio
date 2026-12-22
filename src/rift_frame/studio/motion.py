@@ -4,7 +4,7 @@ import re
 
 from .. import core, prompts, reference
 from ..motion_ref.graphs import REF2VA_SAMPLING
-from . import pixels, reference_motion, runtime
+from . import pixels, reference_motion, references, runtime
 from .aw import chroma
 from .install import read_json
 from .messages import Notice
@@ -400,8 +400,14 @@ def from_take(p, spec, *, attempt=None):
         background = receipt["background"]
     elif background and mode == "studio":
         prompt, mode = runtime.generation_prompt(spec, background), "verbatim"
-    view = editor_image(p, spec.get("generation_reference", spec["master"]), direction + " · H3 source")
-    identity = editor_image(p, spec.get("identity_reference"), "Character design for H3")
+    # Only a picture the project does not use now is pinned, so the new motion follows later changes of the references.
+    images = {row["id"]: row for row in p.items("image")}
+    sent, design = spec.get("generation_reference", spec["master"]), spec.get("identity_reference")
+    current = references.original(images, p.get("masters").get(direction))
+    view = "" if current and current["sha256"] == sent["sha256"] else editor_image(p, sent, direction + " · H3 source")
+    current = images.get(p.get("identity"))
+    identity = "" if design and current and current["sha256"] == design["sha256"] else editor_image(
+        p, design, "Character design for H3")
     edit = draft(dict(**spec["settings"], action=action, direction=direction, prompt_mode=mode,
                       seed=spec["seed"], background=background, view_id=view, identity_id=identity,
                       auto_pixels=spec.get("auto_pixels", True)))
@@ -431,5 +437,6 @@ def from_take(p, spec, *, attempt=None):
     detail = authored.pop(prompts.DIRECTION_DETAIL, "")
     return {"draft": edit, "prompt_layer": authored, "direction_detail": detail, "legacy_prompt": raw,
             "legacy_full_body": whole,
+            "use_identity": bool(design), "own_references": bool(view or identity),
             "omitted_guides": len(omitted), "loop": spec.get("loop", True),
             "name": spec.get("name") or runtime.ACTIONS.get(action, spec["label"])}

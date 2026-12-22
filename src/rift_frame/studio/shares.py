@@ -419,6 +419,7 @@ def populate(store, definition_path, result_path=None, *, definition_sha=None, c
         with pixels.read_png(media(store.root, row["path"], row["sha256"])[0]) as read:
             if "size" in row and list(read.size) != row["size"]:
                 raise ValueError("Project image dimensions changed")
+        image["provenance"]["template"] = True  # not the user's own; never shared on, see IMAGE_ORIGIN
         store.put("image", image, project.assert_id(row["id"]))
     known_images = {row["id"] for row in base["images"]}
     for value in (settings["identity"], settings["selected"], *settings["masters"].values(), *settings["references"]):
@@ -462,6 +463,7 @@ def populate(store, definition_path, result_path=None, *, definition_sha=None, c
                       project.assert_id(render["id"]))
         settings["canvas_draft"], settings["pixel_draft"] = result["canvas_draft"], result["pixel_draft"]
     store.save_workspace({"action_nodes": actions, "global_prompt": motion.prompt_layer(settings["global_prompt"]),
+                          "template_traits": settings["global_prompt"].get("retention_analysis"),
                           "canvas_draft": canvas.workspace(store, settings["canvas_draft"], actions),
                           "pixel_draft": settings["pixel_draft"]})
 

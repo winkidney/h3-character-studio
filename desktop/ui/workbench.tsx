@@ -13,7 +13,7 @@ import {EditorDialog} from './editor-dialog';
 import {Blocked, blockTitle, type Block} from './blocked';
 import {FrozenDetails, renderTitle, sourceTitle} from './history';
 import {useI18n} from './i18n';
-import {directionImage, ReferenceCard} from './inputs';
+import {ReferenceCard} from './inputs';
 import {MotionEditor} from './motion-editor';
 import {importClip, motionRefsId, motionRefStep, ReferenceMotionCard, ReferenceMotionDialog} from './reference-motion';
 import {TaskCenter} from './queue';
@@ -21,6 +21,7 @@ import {NextStep} from './onboarding';
 import {PostprocessCard} from './postprocess';
 import {currentStep, exportBlocker, exportStep, motionStep, pixelStep, postStep, referenceStep} from './steps';
 import {Rail} from './rail';
+import {directionImage, LeftoverDialog, type Restart} from './reference-use';
 import {RemovalDialog, RemovedButton, useRemove} from './removal';
 import {asset, directions, type ActionNode, type ActionTemplate, type CanvasDraft, type Direction, type EditableRecipe, type Invoke, type Job,
   type JobDetails, type Motion, type MotionSource, type MotionSubmission, type PixelSettings, type Project, type Source, type State, type Workspace} from './types';
@@ -59,9 +60,10 @@ function AddMotion({templates,block,offerWalk,add,fromVideo}:{
   </Dialog>;
 }
 
-export function Workbench({project,state,workspace,update,queue,run,background,busy,dark,tasks,toggleTasks,onPreset,onGuides,onH3Settings,onResetSample}:{
+export function Workbench({project,state,workspace,update,queue,run,background,busy,dark,tasks,toggleTasks,onPreset,onGuides,onOwnReferences,onH3Settings,onResetSample,restart,saved}:{
   project:Project;state:State;workspace:Workspace;update:(edit:(previous:Workspace)=>Workspace)=>void;
   queue:(rows:MotionSubmission[])=>void;run:Invoke;background:Invoke;busy:boolean;dark:boolean;tasks:boolean;toggleTasks:()=>void;
+  restart:Restart;saved:()=>void;onOwnReferences:()=>void;
   onPreset:()=>void;onGuides:(count:number)=>void;onH3Settings:()=>void;onResetSample:()=>void;
 }) {
   const {t,locale}=useI18n();
@@ -132,6 +134,7 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
     const node=actionFromRecipe(recipe,uid());
     update(current=>({...current,action_nodes:[...current.action_nodes,node]}));
     if(recipe.omitted_guides)onGuides(recipe.omitted_guides);
+    else if(recipe.own_references)onOwnReferences();
     jump(node.id);
   };
 
@@ -143,7 +146,7 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
       onName={name=>update(current=>({...current,name}))} run={run} onPreset={onPreset}
       global={global} onGlobal={global_prompt=>update(current=>({...current,global_prompt}))}
       drafts={actions.flatMap(a=>[a.view_id,a.common.identity_id,...Object.values(a.overrides).map(o=>o?.view_id)])
-        .filter((id):id is string=>!!id)}/>});
+        .filter((id):id is string=>!!id)} workspace={workspace} saved={saved}/>});
   // Only projects that use reference motion show its card; the "add motion" dialog and motion cards lead to it.
   if(project.reference_motions.length)card({id:motionRefsId,kind:'reference',title:t('motionRef.cardTitle'),position:{x:0,y:760},
     step:motionRefStep(project,actions),
@@ -281,13 +284,14 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
           onH3Settings={onH3Settings} onImport={()=>setImporting(true)} onResetSample={onResetSample}/>}/>
       <Rail side="right" title={t('queue.title')} Icon={ListChecksIcon} open={tasks} toggle={toggleTasks}>
         <TaskCenter project={project} state={state} run={run} busy={busy} locate={locate} actionIds={new Set(actionById.keys())} canRecipe={canAdd}
-          recipe={job=>void useRecipe({job:job.id})}
+          recipe={job=>void useRecipe({job:job.id})} restart={restart}
           details={async job=>{
             const info=await run('h3.details',{job:job.id}) as JobDetails|undefined;
             if(info)setFrozen({info,job});
           }}/>
       </Rail>
     </main>
+    <LeftoverDialog workspace={workspace} update={update} restart={restart} busy={busy}/>
     <RemovalDialog project={project} run={run} busy={busy}/>
     <SourceImport open={importing} onOpen={setImporting} onImported={id=>jump(pixelId(id))} run={run} busy={busy}/>
     <ReferenceMotionDialog project={project} state={state} id={motionRef} onClose={()=>setMotionRef(undefined)} run={run} busy={busy}/>

@@ -29,7 +29,9 @@ export type Job = {id: string; label: string; state: JobState; kind: 'image' | '
   action?: Motion; direction?: Direction; action_id?: string; name?: string; version?:Version; source?: string;
   progress?: Message; max_edge_fit_error?: number; edge_finish?:boolean; issue?: Message;
   /** A later attempt of this task exists, so its failure is resolved. */
-  retried?: boolean};
+  retried?: boolean;
+  /** The project's references for this motion changed since the task froze its own. */
+  outdated?: boolean};
 export type PixelEdgeFailure = {frame:number; x:number; y:number; fit_error:number; limit:number};
 export type MotionDraft = {action:Motion; direction:Direction; prompt:string; prompt_mode:'verbatim'|'studio'; seed:string; background:string;
   view_id:string; identity_id:string; auto_pixels:boolean; anchor_end:boolean; allow_upscale:boolean;
@@ -100,13 +102,17 @@ export type JobDetails = {prompt?:string; detail:string; direction_input?:Pick<I
   reference_layout?:{width:number;height:number;figure_height:number;ground:number};
 }};
 export type EditableRecipe = {draft:MotionDraft; name:string; loop:boolean; omitted_guides:number;
-  prompt_layer:PromptLayer; direction_detail:string; legacy_prompt:string; legacy_full_body:boolean};
+  prompt_layer:PromptLayer; direction_detail:string; legacy_prompt:string; legacy_full_body:boolean;
+  /** `own_references`: the take used other pictures than the project does now, so the new motion pins them. */
+  use_identity:boolean; own_references:boolean};
 export type Project = {id: string; root: string; name: string; sample?: string|null; draft: Template; paused: boolean; selected: string | null;
   library_origin?:{id:string;revision:number;example:boolean}|null;
   identity: string|null; preset: string|null; action_nodes: ActionNode[]; global_prompt:PromptLayer; pixel_draft: PixelDraft; canvas_draft: Partial<CanvasDraft>;
   masters: Partial<Record<Direction,string>>; references: string[]; images: Image[]; sources: Source[]; renders: Render[];
   canvas_positions: Partial<Record<string,{x:number;y:number}>>; saved_templates: Template[]; jobs: Job[];
   job_counts:Partial<Record<JobState,number>>; postprocess?: PostSettings|null;
+  /** What still shows the template's character: reference cells, and its description while nobody rewrote it. */
+  template_left?: {cells:(Direction|'design')[]; traits:string}|null;
   /** Failures not yet retried or cleared from the task list. */
   failed_open: number;
   /** Every failure whose record and files still exist, cleared from the list or not. */

@@ -49,6 +49,8 @@ work in the app afterwards, and you can continue theirs.
    Done when `project show` describes the right project.
 3. **Add references.** One transparent full-body PNG per direction:
    `image import front.png --role direction --direction S --fix`; the character design with `--role design`.
+   After replacing or removing a picture, read `old_references` in the answer: motions, waiting tasks and a template's
+   character that still use earlier pictures, each with the command that changes it. Tell the user before changing them.
    Done when `directions` lists every direction you need. Look at the PNGs: facing and identity are yours to check.
 4. **Plan motions.** A new project already has some; see `action list`. Then `action add`, `action set`, `action remove`.
    `action prompt MOTION --direction S` prints what H3 will be told.

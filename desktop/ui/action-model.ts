@@ -1,4 +1,4 @@
-import {isDirectionalMotion, type ActionNode, type ActionTemplate, type Direction, type EditableRecipe, type Motion,
+import {isDirectionalMotion, type ActionNode, type ActionTemplate, type Direction, type DirectionOverride, type EditableRecipe, type Motion,
   type MotionDraft, type MotionSource, type Project, type Source, type Workspace} from './types';
 import {branchSources} from './canvas-model';
 
@@ -43,9 +43,28 @@ export function actionFromRecipe(recipe:EditableRecipe,id:string):ActionNode {
   const directional=isDirectionalMotion(common.action);
   const delta={view_id:view_id||undefined,prompt_layer:recipe.direction_detail?{direction_detail:recipe.direction_detail}:undefined};
   return {id,name:recipe.name,directions:[direction],common,loop:recipe.loop,
-    use_identity:!!common.identity_id,view_id:directional?'':view_id,
+    use_identity:recipe.use_identity,view_id:directional?'':view_id,
     prompt_layer:recipe.prompt_layer,legacy_prompt:recipe.legacy_prompt||undefined,legacy_full_body:recipe.legacy_full_body||undefined,
     overrides:directional?{[direction]:delta}:{}};
+}
+
+/** Pictures this motion uses instead of the project's. */
+export function ownReferences(node:ActionNode):string[] {
+  return [...new Set([node.view_id,node.use_identity?node.common.identity_id:'',
+    ...Object.values(node.overrides).map(row=>row?.view_id)].filter((id):id is string=>!!id))];
+}
+
+/** Drop the motion's own pictures (only those in `images`, when given), so it uses the project's again. */
+export function followProject(node:ActionNode,images?:string[]):ActionNode {
+  const drop=(id?:string)=>!!id&&(!images||images.includes(id));
+  const overrides:ActionNode['overrides']={};
+  for(const [direction,row] of Object.entries(node.overrides) as [Direction,DirectionOverride][]){
+    const {view_id,...rest}=row;
+    const kept=view_id&&!drop(view_id)?row:rest;
+    if(Object.keys(kept).length)overrides[direction]=kept;
+  }
+  return {...node,view_id:drop(node.view_id)?'':node.view_id,overrides,
+    common:drop(node.common.identity_id)?{...node.common,identity_id:''}:node.common};
 }
 
 /** `limit` is the longest H3 length the new source covers, if it has one. */

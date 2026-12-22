@@ -42,6 +42,8 @@ RUN = {
     "dropAction": ops.drop_action,
     "actionFromRecipe": lambda recipe, id: ops.action_from_recipe(recipe, id=id),
     "withMotionSource": ops.with_motion_source,
+    "ownReferences": ops.own_references,
+    "followProject": ops.follow_project,
 }
 
 

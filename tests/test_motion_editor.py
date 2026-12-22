@@ -66,8 +66,9 @@ class MotionEditorTests(unittest.TestCase):
         self.assertEqual([n["inputs"]["frame_idx"] for n in g.values() if n["class_type"] == "MiniMaxH3AddGuide"], [0])
         edit = self.call("h3.recipe", job=job["id"])
         self.assertEqual(edit["omitted_guides"], 0)
-        for key in self.inputs:
-            self.assertEqual(edit["draft"][key], self.inputs[key], key)
+        # The view is the project's own S picture, so it is not pinned; the design is not the project's.
+        for key, value in {**self.inputs, "view_id": ""}.items():
+            self.assertEqual(edit["draft"][key], value, key)
         self.assertEqual(len(self.project.snapshot()["jobs"]), 1)
 
     def test_new_h3_auto_finishing_is_frozen_before_generation(self):

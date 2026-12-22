@@ -11,7 +11,7 @@ import {NativeSelect} from '@/components/ui/native-select';
 import {EditorDialog} from './editor-dialog';
 import {Field, Need, openWhen} from './field';
 import {Blocked, blockTitle, type Block} from './blocked';
-import {directionImage} from './inputs';
+import {directionImage, SentReferences} from './reference-use';
 import {explain, imageTitle, translate, useI18n, type MessageKey, type Problem} from './i18n';
 import {actionIssues} from './canvas-model';
 import {PromptDialog} from './prompt-editor';
@@ -78,6 +78,7 @@ export function MotionEditor({node,onChange,onDuplicate,onRemove,onQueue,project
     </div>:<Field label={t('motionCard.sourceDirection')}><NativeSelect value={focused} onChange={e=>selectView(e.target.value as Direction)}>
       {oneView.map(directionOption)}
     </NativeSelect></Field>}
+    <SentReferences node={node} project={project} direction={focused} onChange={onChange}/>
     <div className="inline motion-launch">
       <Button size="sm" disabled={busy||!!block} title={blockTitle(t,block)} onClick={()=>launch(false)}>{t('board.generateOnly')}</Button>
       <Button size="sm" variant="outline" disabled={busy||!!processBlock} title={blockTitle(t,processBlock)} onClick={()=>launch(true)}>{t('board.generateProcess')}</Button>

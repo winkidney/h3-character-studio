@@ -2126,6 +2126,100 @@ test('a built-in project has both library actions and can export a local templat
   }
 });
 
+test('changing a reference shows what still uses the old picture, and a template character can be dropped',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-stale-references-'));
+  const profile=path.join(root,'profile'), target=path.join(root,'project');
+  await Promise.all([preset(profile),mkdir(target)]);
+  const figure=path.join(root,'mine.png');
+  await writeFile(figure,png(420,860,(x,y)=>x>=30&&x<390&&y>=30&&y<830?[190,40,60,255]:[0,0,0,0],true));
+  let app;
+  try {
+    app=await launch(profile);
+    const page=await app.firstWindow();
+    await pickFolder(app,target);
+    await page.getByRole('region',{name:'Project library'}).locator('[data-library-id=gatekeeper-original]')
+      .getByRole('button',{name:'Use as template',exact:true}).click();
+    await expect.poll(async()=>(await state(page)).project?.preset).toBe('gatekeeper-original');
+    const project=(await state(page)).project, node=project.action_nodes[0];
+    const design=card(page,'design'), motion=card(page,node.id);
+    const left=design.getByTestId('template-left'), sent=motion.getByTestId('sent-references');
+    const dialog=page.getByTestId('leftover-dialog');
+    await expect(left).toContainText('This project uses the template');
+    await expect(sent).toContainText('Uses the project');
+
+    // A waiting take holds the pictures it was queued with; this machine has no H3, so the row is written directly.
+    await page.evaluate(id=>window.studio.call('queue.pause',{project:id,paused:true}),project.id);
+    const master=project.images.find(image=>image.id===project.masters.S);
+    const view=project.images.find(image=>image.id===master.provenance.source)??master;
+    const identity=project.images.find(image=>image.id===project.identity);
+    const waiting='e'.repeat(32);
+    const db=new DatabaseSync(path.join(project.root,'studio.sqlite'),{timeout:5000});
+    try {
+      db.prepare("INSERT INTO job(id,kind,created,spec,state) VALUES (?,'h3',?,?,'queued')").run(waiting,Date.now()/1000,
+        JSON.stringify({label:'Walk S',action:'walk',direction:'S',action_id:node.id,master:{id:master.id},
+          generation_reference:{sha256:view.sha256},identity_reference:{sha256:identity.sha256}}));
+    } finally {db.close();}
+    await jump(page,node.id);
+    await motion.getByLabel('Direction to edit or generate').selectOption('S');
+    const editor=await parameters(page,motion);
+    await editor.getByLabel('Direction image',{exact:true}).selectOption(view.id);
+    await closeEditor(editor);
+    await expect(sent).toHaveAttribute('data-own','true');
+    await expect(sent).toContainText('its own reference pictures');
+
+    await jump(page,'design');
+    await picks(app,[figure]);
+    await design.getByRole('button',{name:'South',exact:true}).click();
+    await viewer(page).getByRole('button',{name:'Replace S reference…',exact:true}).click();
+    await expect(dialog).toContainText('Motions with that picture of their own (1)');
+    await expect(dialog).toContainText('Waiting tasks (1)');
+    for(const box of await dialog.getByRole('checkbox').all())await expect(box).toBeChecked();
+    await page.screenshot({path:testInfo.outputPath('leftover-dialog.png'),animations:'disabled'});
+    await dialog.getByRole('checkbox').nth(1).click();
+    await dialog.getByRole('button',{name:'Apply',exact:true}).click();
+    await expect(dialog).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(sent).not.toHaveAttribute('data-own','true');
+    await page.getByRole('button',{name:'Save Project',exact:true}).click();
+    await expect(unsaved(page)).toHaveCount(0);
+    expect((await state(page)).project.action_nodes[0].overrides.S?.view_id??'').toBe('');
+    await expect(left).toHaveAttribute('data-mixed','true');
+    await expect(left).toContainText('NE');
+
+    // The task that was left alone says so and offers both ways.
+    setJobState(project.root,waiting,'failed','Broken');
+    await page.getByRole('button',{name:/^Task queue ·/}).click();
+    const task=page.getByTestId('task-outdated');
+    await expect(task).toBeVisible();
+    await expect(page.getByRole('button',{name:'Generate with current references',exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Retry with the earlier pictures',exact:true})).toBeVisible();
+    await page.screenshot({path:testInfo.outputPath('task-outdated.png'),animations:'disabled'});
+    await page.getByRole('button',{name:/^Task queue ·/}).click();
+
+    await jump(page,'design');
+    await page.screenshot({path:testInfo.outputPath('template-left.png'),animations:'disabled'});
+    page.once('dialog',box=>box.accept());
+    await left.getByRole('button',{name:'Use my own character…',exact:true}).click();
+    await expect.poll(async()=>Object.keys((await state(page)).project.masters)).toEqual(['S']);
+    await expect(left).toHaveCount(0);
+    const own=(await state(page)).project;
+    expect(own.identity).toBeNull();
+    expect(own.action_nodes.map(row=>row.id)).toEqual(project.action_nodes.map(row=>row.id));
+
+    // Removing the last picture leaves the direction empty; nothing brings the old one back.
+    await design.getByRole('button',{name:'South',exact:true}).click();
+    page.once('dialog',box=>box.accept());
+    await viewer(page).getByRole('button',{name:'Remove S reference',exact:true}).click();
+    await expect(viewer(page).getByText('No S reference yet.')).toBeVisible();
+    expect((await state(page)).project.masters).toEqual({});
+    await page.keyboard.press('Escape');
+    await expect(sent).toHaveCount(0);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
 test('recommended Gatekeeper templates keep their own eight directions and default sizes',async()=>{
   const root=await mkdtemp(path.join(tmpdir(),'h3-gatekeeper-templates-'));
   const profile=path.join(root,'profile');

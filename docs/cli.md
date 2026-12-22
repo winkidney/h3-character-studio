@@ -48,6 +48,8 @@ rift-frame export run ./out --zip
 
 ## 任务与等待
 
+更换或删除参考图后，输出里的 `old_references` 列出仍在使用旧图的动作、等待中的任务和模板角色，以及各自的处理命令。
+
 `queue delete` 和 `project delete` 永久删除记录和文件；不带 `--yes` 时只列出将删除的数量和空间。
 
 `generate`、`pixels run`、`queue retry` 默认等到任务结束，并且只运行自己排入的任务，不会顺带运行以前留在队列里的任务。`--no-wait` 只排队，之后用 `rift-frame queue run` 运行项目里全部等待中的任务，或打开桌面版运行。

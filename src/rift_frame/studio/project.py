@@ -17,7 +17,7 @@ from .. import core, reference, workflow
 from .install import read_json
 from .messages import Notice
 from .aw.chroma import DEFAULT_MAX_EDGE_FIT_ERROR
-from . import pixels, takes
+from . import pixels, references, takes
 from .pixels import DEFAULT_SIZES, SIZES, freeze_options, read_png, relative, validate_sizes
 
 EXPORT_FORMATS = ("frames", "atlas", "webp")
@@ -82,6 +82,7 @@ class Project:
                 ("preset", "null"), ("library_origin", "null"), ("action_nodes", "null"), ("pixel_draft", "{}"),
                 ("canvas_draft", "{}"), ("canvas_positions", "{}"), ("global_prompt", "{}"),
                 ("action_migration_archive", "{}"), ("postprocess", "null"), ("reference_motions", "[]"),
+                ("template_traits", "null"),
                 ("hidden", json.dumps({kind: [] for kind in HIDEABLE})),
             ))
             if not any(row["name"] == "archived" for row in db.execute("PRAGMA table_info(job)")):
@@ -265,6 +266,20 @@ class Project:
             self.set("masters", masters)
         return record
 
+    def clear_master(self, direction):
+        """Leave a direction without a picture. The imported picture stays in the project."""
+        with self.transaction() as db:
+            masters = self.get("masters")
+            masters.pop(direction, None)
+            self.store_workspace(db, {"masters": masters})
+
+    def discard_image(self, id):
+        """Take back a picture this request imported but could not use."""
+        folder = self.owned("assets", id)
+        with self.transaction() as db:
+            db.execute("DELETE FROM artifact WHERE id=? AND kind='image'", (id,))
+        shutil.rmtree(folder, ignore_errors=True)
+
     def select_design(self, id):
         self.artifact(id, "image")
         with self.transaction() as db:
@@ -373,6 +388,8 @@ class Project:
         for key in ("action", "direction", "action_id", "name", "reference_motion"):
             if key in spec:
                 row[key] = spec[key]
+        if row["kind"] == "h3" and "master" in spec:
+            row["references"] = [(spec.get(key) or {}).get("sha256") for key in ("generation_reference", "identity_reference")]
         if row["kind"] == "pixels" and "source" in spec:
             row["source"] = spec["source"].get("id")
             options = spec.get("options", {})
@@ -391,6 +408,8 @@ class Project:
             row = dict(raw)
             number, created = row.pop("version_number"), row.pop("version_created")
             jobs.append(self.task_summary(row, None if number is None else dict(number=number, created=created)))
+        references.mark_outdated({**{key: self.get(key) for key in ("action_nodes", "masters", "identity")}, "jobs": jobs},
+                                 self.items("image"))
         return jobs
 
     # A failed task is resolved once a retry of it exists; that retry then speaks for itself.
@@ -525,6 +544,7 @@ class Project:
             removed = self.removed(hidden, versions, sources, renders, images)
             in_use = sorted(self.images_in_use())
         gone = hidden["source"]
+        references.mark_outdated({**profile, "jobs": jobs}, images)
         return {**profile, "root": str(self.root), "images": [i for i in images if i["id"] not in hidden["image"]],
                 "motions": self.items("motion"), "sources": [s for s in sources if s["id"] not in gone],
                 "renders": [r for r in renders if r["id"] not in hidden["render"] and r.get("source") not in gone],
