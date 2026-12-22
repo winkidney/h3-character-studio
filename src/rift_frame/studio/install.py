@@ -19,7 +19,7 @@ from .. import core, setup
 from ..workflow import COMFY_REVISION, NODE_REVISION
 from .messages import Notice
 
-RELEASE = "v0.9.0"
+RELEASE = "v0.10.0"
 RELEASE_ASSETS = f"https://github.com/SlassGear/rift-frame/releases/download/{RELEASE}/"
 MODEL_ENDPOINT = "https://huggingface.co"
 CHUNK_CAP = 1536 * 1024**2

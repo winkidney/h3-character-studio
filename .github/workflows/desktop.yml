@@ -2,7 +2,7 @@ name: Native desktop release candidates
 
 on:
   push:
-    branches: [release/desktop-studio-v0.9]
+    branches: [release/desktop-studio-v0.10]
   workflow_dispatch:
 
 permissions:
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  RELEASE_TAG: v0.9.0
+  RELEASE_TAG: v0.10.0
 
 jobs:
   native:
