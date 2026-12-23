@@ -59,8 +59,19 @@ jobs:
         run: npm --prefix desktop run pack
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Download the published timing editor for its round-trip test
+        run: |
+          set -euo pipefail
+          site=https://slassgear.com/apps/cadence
+          mkdir "$RUNNER_TEMP/beat-cel"
+          cd "$RUNNER_TEMP/beat-cel"
+          curl -fsS --retry 3 -O "$site/studio-manifest.json"
+          zip=$(python -c 'import json; print(json.load(open("studio-manifest.json", encoding="utf-8"))["zip"])' | tr -d '\r')
+          curl -fsS --retry 3 -O "$site/$zip"
       - name: Install and exercise the actual Windows binary
         shell: pwsh
+        env:
+          RIFT_FRAME_TEST_BEATCEL: ${{ runner.temp }}\beat-cel
         run: |
           $ErrorActionPreference = 'Stop'
           $installers = @(Get-ChildItem desktop/release -Filter 'Rift-Frame-*-win-x64.exe' -File)
