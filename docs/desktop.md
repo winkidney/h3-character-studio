@@ -126,6 +126,8 @@ Studio 启动时向 `https://slassgear.com/downloads/h3-character-studio/latest.
 - **联网补齐缺项**。页面显示预估大小。按固定 SHA-256 校验运行包和缺少的权重，可取消，之后可续传。NVIDIA 驱动由系统提供，不需要 CUDA Toolkit。
 - **高级设置**默认折叠，里面可以选本地运行环境、导入旧式运行包清单、选择模型文件夹、准备参考动作的两组可选模型和配置下载源。下载源可选默认（Hugging Face）、ModelScope（国内通常快很多）或自定义的 Hugging Face 兼容地址；ModelScope 按 `master` 取文件，内容仍按固定 SHA-256 校验。镜像上没有的文件（例如 ModelScope 没有 ToonOut）改从默认来源下载。首次使用的模型目录为 `~/Models/shared`，文件结构为 `diffusion_models/`、`text_encoders/`、`vae/` 和 `toonout/toonout.pth`。四份权重约 51.8 GB。直接引用已有权重时仅检查预期文件是否存在，导入与下载仍校验内容。
 
+安装运行包、tela 或 FFmpeg 时提示 **系统拒绝写入或移动** 某个文件（例如 `vcruntime140.dll`），通常是安全软件拦下了刚解压的程序文件。Studio 会先自动重试约 10 秒；仍被拒绝时，在安全软件的拦截或隔离记录里放行该文件，把提示中的 `workshop` 文件夹加入信任区，再重试。已下载的分卷会保留，不用重新下载。
+
 ### H3 引擎
 
 **设置 → H3 生成 → H3 引擎** 可选 ComfyUI（默认）、tela（实验）或外部 H3 API（见下节）。前两者使用同一套权重、提示词、种子和采样日程；抠图、像素加工和导出不变，ToonOut 仍由 H3 运行包执行，所以 tela 也需要运行包。
