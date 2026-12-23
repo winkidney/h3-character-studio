@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 import zipfile
 
-from rift_frame.studio import matting_tool
+from rift_frame.studio import web_tools
 from rift_frame.studio.messages import Notice
 
 URL = "https://tools.example/apps/matting/studio-manifest.json"
@@ -51,7 +51,7 @@ class MattingToolTests(unittest.TestCase):
         return FakeWeb({URL: json.dumps(manifest).encode(), URL.rsplit("/", 1)[0] + "/" + manifest["zip"]: data})
 
     def tool(self, web, bundled=None):
-        return matting_tool.MattingTool(self.temp / "home", bundled, url=URL, opener=web)
+        return web_tools.WebTool(self.temp / "home", bundled, url=URL, opener=web)
 
     def bundled(self, version):
         folder = self.temp / f"bundled-{version}"
@@ -174,7 +174,7 @@ class MattingToolTests(unittest.TestCase):
         with self.assertRaises(Notice) as caught:
             tool.update()
         self.assertEqual(caught.exception.key, "matting.protocol")
-        tool = matting_tool.MattingTool(self.temp / "home", url="http://tools.example/m.json", opener=FakeWeb({}))
+        tool = web_tools.WebTool(self.temp / "home", url="http://tools.example/m.json", opener=FakeWeb({}))
         with self.assertRaises(Notice):
             tool.update()
         self.assertEqual(tool.installed(), [])
@@ -193,7 +193,7 @@ class MattingToolTests(unittest.TestCase):
     def test_concurrent_installs_of_one_version_leave_no_staging_folder(self):
         tool = self.tool(FakeWeb({}))
         manifest, data = package("0.2.0")
-        real_rmtree, real_unpack, both_started = matting_tool.shutil.rmtree, matting_tool.unpack, threading.Barrier(2)
+        real_rmtree, real_unpack, both_started = web_tools.shutil.rmtree, web_tools.unpack, threading.Barrier(2)
 
         def held_open(path, *args, **kwargs):
             # Windows still holds freshly unpacked files: a delete that ignores errors silently leaves the folder.
@@ -209,8 +209,8 @@ class MattingToolTests(unittest.TestCase):
             both_started.wait(timeout=5)
             return tool.install(manifest, data, origin="bundled")
 
-        with mock.patch.object(matting_tool.shutil, "rmtree", held_open), \
-                mock.patch.object(matting_tool, "unpack", slow_unpack), ThreadPoolExecutor(2) as pool:
+        with mock.patch.object(web_tools.shutil, "rmtree", held_open), \
+                mock.patch.object(web_tools, "unpack", slow_unpack), ThreadPoolExecutor(2) as pool:
             targets = [f.result(timeout=10) for f in [pool.submit(install), pool.submit(install)]]
         self.assertEqual(targets[0], targets[1])
         self.assertEqual(sorted(p.name for p in tool.root.iterdir()), ["0.2.0"])
@@ -219,7 +219,7 @@ class MattingToolTests(unittest.TestCase):
         folder = self.temp / ".staging-held"
         (folder / "assets").mkdir(parents=True)
         (folder / "assets/app.js").write_text("x")
-        real_rmtree, calls = matting_tool.shutil.rmtree, []
+        real_rmtree, calls = web_tools.shutil.rmtree, []
 
         def held_twice(path, *args, **kwargs):
             calls.append(path)
@@ -227,8 +227,8 @@ class MattingToolTests(unittest.TestCase):
                 raise PermissionError("file in use")
             return real_rmtree(path, *args, **kwargs)
 
-        with mock.patch.object(matting_tool.shutil, "rmtree", held_twice), mock.patch.object(matting_tool.time, "sleep"):
-            self.assertTrue(matting_tool.remove_tree(folder))
+        with mock.patch.object(web_tools.shutil, "rmtree", held_twice), mock.patch.object(web_tools.time, "sleep"):
+            self.assertTrue(web_tools.remove_tree(folder))
         self.assertEqual(len(calls), 3)
         self.assertFalse(folder.exists())
 
@@ -238,15 +238,26 @@ class MattingToolTests(unittest.TestCase):
         for folder in (old, recent):
             (folder / "assets").mkdir(parents=True)
             (folder / "assets/app.js").write_text("x")
-        stale = time.time() - matting_tool.STALE_STAGING - 60
+        stale = time.time() - web_tools.STALE_STAGING - 60
         os.utime(old, (stale, stale))
         tool.install(*package("0.2.0"), origin="bundled")
         self.assertEqual(sorted(p.name for p in tool.root.iterdir()), [".staging-recent", "0.2.0"])
 
+    def test_each_tool_has_its_own_folder_manifest_and_protocol(self):
+        manifest, data = package("0.1.0", schema="h3studio.cadence-tool", protocol="h3studio.cadence/1", zip="cadence-web-0.1.0.zip")
+        editor = web_tools.WebTool(self.temp / "home", kind=web_tools.CADENCE, url=URL, opener=self.site(manifest, data))
+        editor.update()
+        self.assertEqual(Path(editor.current()["path"]), self.temp / "home/tools/cadence/0.1.0")
+        self.assertIsNone(self.tool(FakeWeb({})).current())
+        with self.assertRaises(Notice) as caught:
+            self.tool(self.site(manifest, data)).update()
+        self.assertEqual(caught.exception.key, "matting.badManifest")
+        self.assertEqual(web_tools.WebTool(self.temp, kind=web_tools.CADENCE).url, "https://slassgear.com/apps/cadence/studio-manifest.json")
+
     def test_version_order_is_numeric(self):
-        self.assertGreater(matting_tool.version_key("0.10.0"), matting_tool.version_key("0.9.9"))
+        self.assertGreater(web_tools.version_key("0.10.0"), web_tools.version_key("0.9.9"))
         with self.assertRaises(ValueError):
-            matting_tool.version_key("1.0")
+            web_tools.version_key("1.0")
 
 
 if __name__ == "__main__":

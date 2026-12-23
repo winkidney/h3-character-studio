@@ -40,10 +40,11 @@ def arguments(found, home, command, *, project=None, queue="none", h3=False):
             "--home", str(home), "--sample", str(found.sample), "--presets", str(found.presets), "--cli-command", command,
             "--queue", queue]
     # The same overrides the desktop app reads, for tests and development.
-    matting = os.environ.get("RIFT_FRAME_MATTING_TOOL") or found.matting
-    if matting and (Path(matting) / "studio-manifest.json").is_file():
-        args += ["--matting-tool", str(matting)]
-    for name, option in (("RIFT_FRAME_MATTING_URL", "--matting-url"), ("RIFT_FRAME_UPDATE_URL", "--update-url")):
+    for kind in ("matting", "cadence"):
+        tool = os.environ.get(f"RIFT_FRAME_{kind.upper()}_TOOL") or found.tools and found.tools / kind
+        if tool and (Path(tool) / "studio-manifest.json").is_file():
+            args += [f"--{kind}-tool", str(tool)]
+    for name, option in (("RIFT_FRAME_MATTING_URL", "--matting-url"), ("RIFT_FRAME_CADENCE_URL", "--cadence-url"), ("RIFT_FRAME_UPDATE_URL", "--update-url")):
         if os.environ.get(name):
             args += [option, os.environ[name]]
     if os.environ.get("RIFT_FRAME_NO_ONLINE_LIBRARY") == "1":

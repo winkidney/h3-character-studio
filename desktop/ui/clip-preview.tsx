@@ -32,7 +32,7 @@ export function InlinePreview({project,picked,player,children}:{project:Project;
   const {active,play}=useContext(Playback);
   const raw=project.sources.find(s=>picked==='source:'+s.id);
   const render=project.renders.find(r=>r.id===picked);
-  const frames=raw?.frames??playedFrames(render,(render?.variants.find(v=>v.size===128)??render?.variants[0])?.frames);
+  const frames=raw?.frames??playedFrames(render,render?.variants.find(v=>v.size===128)??render?.variants[0]);
   const label=raw?sourceTitle(t,raw):render?renderTitle(t,project,render):'';
   const playing=active===player&&!!frames?.length;
   const [frame,setFrame]=useState(0);
@@ -51,7 +51,7 @@ export function InlinePreview({project,picked,player,children}:{project:Project;
   },[playing, index, row?.duration, frames?.length, loop, play]);
   if(!row)return <div className="clip-empty"><FilmIcon size={16}/><small>{t('history.noFrames')}</small></div>;
   return <section className="clip-strip" aria-label={label}>
-    <div className="clip-thumb checker"><img alt="" src={render?frameAsset(project,row.path):asset(project.id,row.path)} loading="lazy"/></div>
+    <div className="clip-thumb checker"><img alt="" src={render&&!row.painted?frameAsset(project,row.path):asset(project.id,row.path)} loading="lazy"/></div>
     <div className="clip-info">
       <strong title={label}>{label}</strong>
       {render&&<div className="clip-badges"><PostBadge project={project}/><CadenceBadge render={render}/></div>}

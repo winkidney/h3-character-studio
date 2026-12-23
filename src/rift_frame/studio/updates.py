@@ -14,7 +14,7 @@ import urllib.request
 from pathlib import Path
 
 from . import install
-from .matting_tool import version_key
+from .web_tools import version_key
 
 # Published address that released builds already read; the site serves no other path for SG-01 yet.
 UPDATE_URL = "https://slassgear.com/downloads/h3-character-studio/latest.json"

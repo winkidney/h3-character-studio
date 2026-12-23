@@ -76,6 +76,8 @@ Applied after the palette, to previews and exports only. Off by default.
 | `cadence show` | Cadence card | With a version: each frame it plays and for how long |
 | `cadence set` | The card, or "Adjust" under a finished version | Without a target: the project. With a motion or version: only that clip; `--reset` makes it follow the project again |
 | `cadence frames` | Own frames | Hand-picked frame numbers and times. Belongs to one version; `--copy` takes them over to a newer one |
+| `cadence export`, `cadence import` | "Edit frames…" | A `.beatcel` file for the timing editor at slassgear.com/apps/cadence, and its result. A person edits it; repaired pixels count at one size only |
+| `cadence tool`, `cadence tool-update` | Settings | The editor page the desktop app opens |
 | `cadence scores` | | How much each frame changes. A hint only; watch the clip before dropping frames |
 
 ## Export

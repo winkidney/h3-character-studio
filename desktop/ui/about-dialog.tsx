@@ -11,6 +11,7 @@ const SLASSGEAR_UNITS = [
   {code: 'SG-01', name: 'Rift Frame', zhName: '像素角色工坊', color: '#F43F5E', path: '/downloads/#h3-character-studio', current: true},
   {code: 'SG-02', name: 'Null Matte', zhName: '序列帧抠图工坊', color: '#22D3EE', path: '/apps/matting/'},
   {code: 'SG-03', name: 'Tape Deck', zhName: '本地作曲工坊', color: '#4ADE80', path: '/'},
+  {code: 'SG-06', name: 'Beat Cel', zhName: '像素动画节拍台', color: '#F472B6', path: '/apps/cadence/'},
 ] as const;
 
 export function AboutDialog({

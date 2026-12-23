@@ -1,7 +1,7 @@
 // Fewer frames held longer, after palette post-processing: project-wide settings that single animations may override.
 // The worker works out which frames play and for how long (src/rift_frame/studio/cadence.py); this file only shows it.
 import {useEffect, useRef, useState, type ReactNode} from 'react';
-import {LocateFixedIcon, RotateCcwIcon, SlidersHorizontalIcon} from 'lucide-react';
+import {FilmIcon, FolderOpenIcon, LocateFixedIcon, PackageOpenIcon, RotateCcwIcon, SlidersHorizontalIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Checkbox} from '@/components/ui/checkbox';
 import {Input} from '@/components/ui/input';
@@ -12,16 +12,18 @@ import {Field} from './field';
 import {renderTitle} from './history';
 import {useI18n, type Issue, type Translator} from './i18n';
 import {IssueText} from './issue';
-import {seconds, type ActionNode, type Cadence, type Frame, type Invoke, type Project, type Render} from './types';
+import {seconds, type ActionNode, type Cadence, type Frame, type Invoke, type Project, type Render, type State, type Variant} from './types';
 
 const limits={speed:[.1,4],fps:[1,60]} as const;
 const fields=['enabled','speed','fps'] as const;
 type FieldName=typeof fields[number];
 
-/** The frames of a finished version as previews play them; `whole` gives all of its own frames. */
-export function playedFrames(render:Render|undefined, frames:Frame[]|undefined, whole=false) {
+/** The frames of a finished version as previews play them at one size; `whole` gives all of its own frames. */
+export function playedFrames(render:Render|undefined, variant:Variant|undefined, whole=false):Frame[]|undefined {
+  const frames=variant?.frames;
   const rows=render?.cadence.frames;
-  return !frames||!rows||whole?frames:rows.map(([index,duration,pts])=>({...frames[index],duration,pts}));
+  return !frames||!rows||whole?frames:rows.map(([index,duration,pts,,paint])=>({...frames[index],duration,pts,
+    ...(paint&&paint.size===variant.size?{path:paint.path,painted:true}:{})}));
 }
 
 const shown=(t:Translator, name:FieldName, value:Cadence[FieldName])=>name==='enabled'?t(value?'cadence.on':'cadence.off')
@@ -112,11 +114,12 @@ export function CadenceCard({project,actions,picks,run,busy,locate}:{project:Pro
 }
 
 /** One animation's own settings, under its finished version. */
-export function ClipCadence({project,actions,render,run,busy}:{project:Project;actions:ActionNode[];render:Render;run:Invoke;busy:boolean}) {
+export function ClipCadence({project,state,actions,render,run,busy}:{project:Project;state:State;actions:ActionNode[];render:Render;run:Invoke;
+  busy:boolean}) {
   const {t}=useI18n();
   const {save,issue}=useSave(run);
   const [open,setOpen]=useState(false);
-  const {own,custom,group,reuse,...used}=render.cadence;
+  const {own,custom,group,reuse,painted,...used}=render.cadence;
   const global=project.cadence;
   const changed=fields.filter(name=>name in own);
   const set=(settings:{[name in FieldName]?:Cadence[name]|null}|null, groups=[group])=>save('cadence.override',{groups,settings});
@@ -127,13 +130,38 @@ export function ClipCadence({project,actions,render,run,busy}:{project:Project;a
   const others=direction?[...new Set(project.sources.map(source=>takeGroup(source,actions)))]
     .filter(other=>other!==group&&other.startsWith(motion+'/')):[];
   const earlier=reuse&&project.renders.find(row=>row.id===reuse);
+  const sizes=render.variants.map(variant=>variant.size);
+  const [chosenSize,setSize]=useState<number>();
+  const size=[chosenSize,painted?.size,128].find(value=>value&&sizes.includes(value))??sizes[0];
+  const [editor,setEditor]=useState(false);
+  const [failed,setFailed]=useState<Issue>();
+  const edit=async()=>{
+    setFailed(undefined);setEditor(true);
+    try {
+      const reply=await window.studio.cadence({project:project.id,render:render.id,size,label:renderTitle(t,project,render),
+        rate:used.enabled?used.speed:1});
+      if(!reply.ok)setFailed(reply.issue);
+      else if(reply.result.status==='imported')await run('state');
+    } finally {setEditor(false);}
+  };
+  const exportFile=async()=>{
+    const [folder]=await window.studio.choose('folder');
+    if(folder)await save('cadence.export',{render:render.id,size,folder});
+  };
+  const importFile=async()=>{
+    const [path]=await window.studio.choose('beatcel');
+    if(path)await save('cadence.import',{render:render.id,path});
+  };
   return <section className="cadence-clip" data-testid="clip-cadence" data-changed={changed.length>0||custom>0||undefined} aria-label={t('cadence.title')}>
     <div className="cadence-line">
       <span className="cadence-title">{t('cadence.title')}</span>
       {changed.length||custom?<CadenceTags render={render}/>
         :<small data-testid="cadence-follows">{t('cadence.follows',{value:global.enabled?
           `${shown(t,'fps',global.fps)} · ${shown(t,'speed',global.speed)}`:t('cadence.off')})}</small>}
-      <Button size="xs" variant="ghost" aria-expanded={open} onClick={()=>setOpen(!open)}><SlidersHorizontalIcon/>{t('cadence.adjust')}</Button>
+      <span className="cadence-buttons">
+        <Button size="xs" variant="ghost" aria-expanded={open} onClick={()=>setOpen(!open)}><SlidersHorizontalIcon/>{t('cadence.adjust')}</Button>
+        <Button size="xs" variant="ghost" disabled={busy||editor} title={t('cadence.editHelp')} onClick={()=>void edit()}>
+          <FilmIcon/>{t(editor?'cadence.editing':'cadence.edit')}</Button></span>
     </div>
     {changed.length>0&&!open&&<ul className="cadence-changes" data-testid="cadence-changes">{changed.map(name=><li key={name}>
       <span>{t(`cadence.${name}`)} <b>{shown(t,name,own[name]!)}</b> <small>{byGlobal(name)}</small></span>{reset(name)}</li>)}</ul>}
@@ -154,13 +182,25 @@ export function ClipCadence({project,actions,render,run,busy}:{project:Project;a
         {others.length>0&&<Button size="sm" variant="ghost" disabled={busy} title={t('cadence.applyHelp')}
           onClick={()=>void set(Object.fromEntries(fields.map(name=>[name,own[name]??null])),others)}>{t('cadence.apply',{count:others.length})}</Button>}
       </div>
+      {sizes.length>1&&<Field label={t('cadence.editSize')} hint={t('cadence.editSizeHelp')}>
+        <NativeSelect value={size} disabled={editor} data-testid="cadence-edit-size" onChange={e=>setSize(Number(e.target.value))}>
+          {sizes.map(value=><option key={value} value={value}>{t('unit.px',{size:value})}</option>)}</NativeSelect></Field>}
+      <details className="matte-files"><summary>{t('cadence.files')}</summary>
+        <small className="muted">{state.cadence_tool?.version?t('cadence.filesHelp'):t('cadence.filesHelp')+' '+t('cadence.download')}</small>
+        <div className="inline wrap">
+          <Button size="sm" variant="outline" disabled={busy} onClick={()=>void exportFile()}><PackageOpenIcon/>{t('cadence.export')}</Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={()=>void importFile()}><FolderOpenIcon/>{t('cadence.import')}</Button>
+        </div></details>
     </div>}
     {custom>0&&<div className="cadence-line"><small>{t('cadence.customHelp')}</small>
       <Button size="xs" variant="ghost" disabled={busy} onClick={()=>void save('cadence.frames',{render:render.id,frames:null})}>{t('cadence.clear')}</Button></div>}
+    {painted&&<small data-testid="cadence-painted">{t('cadence.painted',{count:painted.frames,size:painted.size})}</small>}
+    {painted?.old_colours&&<small className="notice" data-testid="cadence-old-colours">{t('cadence.oldColours')}</small>}
     {earlier&&<div className="cadence-line" data-testid="cadence-reuse"><small>{t('cadence.reuseHelp',{version:earlier.version.number})}</small>
       <Button size="xs" variant="outline" disabled={busy} onClick={()=>void save('cadence.frames',{render:render.id,copy:earlier.id})}>{t('cadence.reuse')}</Button></div>}
     {used.frames&&<small className="cadence-result" data-testid="cadence-result">{t('cadence.result',{before:render.frame_count,after:used.frames.length,
       seconds:used.frames.reduce((sum,row)=>sum+seconds(row[1]),0).toFixed(1)})}</small>}
     {issue}
+    {failed&&<div role="alert"><IssueText issue={failed}/></div>}
   </section>;
 }

@@ -975,7 +975,8 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .cadence-fields {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; align-items:start}
 .cadence-edit .cadence-fields .field-label {min-height:32px}
 .cadence-line {display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px}
-.cadence-line>[data-slot=button] {margin-left:auto}
+.cadence-line>[data-slot=button], .cadence-buttons {margin-left:auto}
+.cadence-buttons {display:inline-flex}
 .cadence-enable span {display:flex; flex-direction:column}
 .cadence-title {font-size:.77rem; font-weight:630}
 .cadence-tags {display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px}

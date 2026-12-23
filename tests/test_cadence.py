@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import zipfile
 
 import numpy as np
 from PIL import Image
@@ -212,6 +213,140 @@ class SettingsTests(ProjectCase):
         self.call("project.save", **draft, action_nodes=[row for row in self.p.get("action_nodes") if row["id"] != node["id"]])
         self.assertEqual([self.row(row)["own"] for row in renders], [{"speed": .5}, {}])
         self.assertEqual(list(self.p.get("cadence")["overrides"]), [renders[0]["source"]])
+
+
+class ExchangeTests(ProjectCase):
+    """Round trips through a `.beatcel` file, as the timing editor (SG-06) makes them."""
+
+    def send(self, render, **args):
+        folder = self.temp / project.uid()
+        folder.mkdir()
+        return Path(self.call("cadence.export", render=render["id"], folder=str(folder), **args)["zip"])
+
+    def change(self, path, edit):
+        """Rewrite the file; `edit(info, files)` changes the description and the pictures."""
+        with zipfile.ZipFile(path) as bundle:
+            files = {name: bundle.read(name) for name in bundle.namelist()}
+        info = json.loads(files["beatcel.json"])
+        edit(info, files)
+        files["beatcel.json"] = json.dumps(info).encode()
+        out = path.with_name(project.uid() + ".beatcel")
+        with zipfile.ZipFile(out, "w") as bundle:
+            for name, data in files.items():
+                bundle.writestr(name, data)
+        return out
+
+    def paint(self, colour=(1, 2, 3, 255), steps=((0, 250), (9, 100), (4, 100), (9, 50))):
+        def edit(info, files):
+            size = info["source"]["size"]
+            picture = self.temp / "paint.png"
+            Image.new("RGBA", (size, size), colour).save(picture)
+            files["cels/new.png"] = picture.read_bytes()
+            info["cels"].append({"path": "cels/new.png", "origin": 2, "edited": True})
+            info["steps"] = [{"cel": cel, "ms": ms} for cel, ms in steps]
+        return edit
+
+    def test_the_file_holds_every_frame_and_the_steps_at_normal_speed(self):
+        render = self.finish(self.clip())
+        self.call("cadence.set", settings={"enabled": True, "speed": .5})
+        path = self.send(render, size=64)
+        with zipfile.ZipFile(path) as bundle:
+            info = json.loads(bundle.read("beatcel.json"))
+            self.assertEqual(len(bundle.namelist()), render["frame_count"] + 1)
+            with bundle.open("cels/00003.png") as mine, Image.open(self.p.root / f"runs/{render['id']}/64/frames/00003.png") as own:
+                self.assertEqual(Image.open(mine).tobytes(), own.tobytes())
+        self.assertEqual([step["cel"] for step in info["steps"]], [0, 2, 4, 6, 8])
+        self.assertEqual(sum(step["ms"] for step in info["steps"]), sum(info["durations"]))
+        self.assertEqual((info["source"]["version"], info["source"]["size"]), (render["id"], 64))
+        # Back without a change, the clip still follows the frame rate.
+        self.call("cadence.import", render=render["id"], path=str(path))
+        self.assertEqual((self.row(render)["custom"], self.p.get("cadence")["edits"]), (0, {}))
+
+    def test_edited_steps_and_repaired_pixels_come_back(self):
+        render = self.finish(self.clip())
+        self.call("cadence.import", render=render["id"], path=str(self.change(self.send(render), self.paint())))
+        row = self.row(render)
+        self.assertEqual([(step[0], step[3]) for step in row["frames"]], [(0, 250), (2, 100), (4, 100), (2, 50)])
+        self.assertEqual(row["painted"], {"size": 128, "frames": 1, "old_colours": False})
+        self.assertEqual((row["frames"][1][4], len(row["frames"][0])), (row["frames"][3][4], 4))
+        self.assertTrue(Path(self.studio.dispatch("asset.path", {"project": self.p.get("id"), "path": row["frames"][1][4]["path"]})).is_file())
+
+        target = self.export([render])
+        ExportTests.check_files(self, target)
+        for size, painted in ((64, False), (128, True)):
+            with Image.open(target / f"Walk-S/{size}/frames/00001.png") as image:
+                self.assertEqual(image.convert("RGBA").getpixel((0, 0)) == (1, 2, 3, 255), painted)
+            info = json.loads((target / f"Walk-S/{size}/animation.json").read_text(encoding="utf-8"))
+            self.assertEqual(info["frames"][1]["region"], info["frames"][3]["region"])
+            self.assertEqual([frame["duration_ms"] for frame in info["frames"]], [250, 100, 100, 50])
+
+        # Sent again, the repaired picture and the steps are still there; a new edit replaces the old files.
+        again = self.send(render)
+        with zipfile.ZipFile(again) as bundle:
+            info = json.loads(bundle.read("beatcel.json"))
+        self.assertEqual([step["cel"] for step in info["steps"]], [0, 9, 4, 9])
+        folder = self.p.root / f"assets/{render['id']}/cadence"
+        before = list(folder.iterdir())
+        self.call("cadence.import", render=render["id"], path=str(self.change(again, lambda info, files: info["steps"].pop())))
+        self.assertEqual((len(list(folder.iterdir())), list(folder.iterdir()) == before), (1, False))
+        self.call("cadence.frames", render=render["id"], frames=None)
+        self.assertEqual((list(folder.iterdir()), self.row(render)["painted"]), ([], None))
+
+    def test_repaired_files_go_with_the_version_and_are_not_taken_over(self):
+        source = self.clip()
+        first, second = self.finish(source), self.finish(source)
+        self.call("cadence.import", render=first["id"], path=str(self.change(self.send(first), self.paint())))
+        self.call("cadence.frames", render=second["id"], copy=first["id"])
+        self.assertEqual((self.row(second)["custom"], self.row(second)["painted"]), (4, None))
+        self.call("take.delete", renders=[first["id"]])
+        self.assertFalse((self.p.root / f"assets/{first['id']}/cadence").exists())
+
+    def test_changed_colours_are_reported_and_a_damaged_picture_stops_the_export(self):
+        render = self.finish(self.clip())
+        self.call("cadence.import", render=render["id"], path=str(self.change(self.send(render), self.paint())))
+        self.call("post.save", settings={"enabled": True})
+        self.assertTrue(self.row(render)["painted"]["old_colours"])
+        path = self.p.root / self.row(render)["frames"][1][4]["path"]
+        path.write_bytes(b"x")
+        with self.assertRaises(Notice) as caught:
+            self.export([render])
+        self.assertEqual(caught.exception.key, "cadence.paintChanged")
+
+    def test_a_shared_example_carries_repaired_frames(self):
+        render = self.finish(self.clip())
+        self.call("cadence.import", render=render["id"], path=str(self.change(self.send(render), self.paint())))
+        data = {"cadence": self.p.get("cadence"), "sources": [], "renders": []}
+        path = self.row(render)["frames"][1][4]["path"]
+        self.assertEqual(shares.result_files(self.p.root, data), {path: core.digest(self.p.root / path)})
+        kept = cadence.shared(self.p.get("cadence"), renders=[self.p.artifact(render["id"], "render")])
+        self.assertEqual(kept["edits"], self.p.get("cadence")["edits"])
+        bad = json.loads(json.dumps(self.p.get("cadence")))
+        bad["edits"][render["id"]][1]["paint"]["file"] = "../../x.png"
+        with self.assertRaises(ValueError):
+            cadence.shared(bad, renders=[self.p.artifact(render["id"], "render")])
+
+    def test_refused_files(self):
+        render, other = self.finish(self.clip()), self.finish(self.clip())
+        path = self.send(render)
+        plain = path.with_name("plain.zip")
+        plain.write_bytes(b"no")
+        small = self.temp / "small.png"
+        Image.new("RGBA", (8, 8)).save(small)
+
+        def wrong_size(info, files):
+            self.paint()(info, files)
+            files["cels/new.png"] = small.read_bytes()
+
+        for target, file, key in (
+                (other, path, "cadence.otherClip"), (render, plain, "cadence.badFile"),
+                (render, self.change(path, lambda info, files: info.update(source=None)), "cadence.otherClip"),
+                (render, self.change(path, lambda info, files: info["steps"].append({"cel": 99, "ms": 1})), "cadence.badFile"),
+                (render, self.change(path, lambda info, files: info.pop("durations")), "cadence.badFile"),
+                (render, self.change(path, wrong_size), "cadence.badFile")):
+            with self.subTest(key, file=file.name), self.assertRaises(Notice) as caught:
+                self.call("cadence.import", render=target["id"], path=str(file))
+            self.assertEqual(caught.exception.key, key)
+        self.assertIsNone(self.p.get("cadence"))
 
 
 class ExportTests(ProjectCase):

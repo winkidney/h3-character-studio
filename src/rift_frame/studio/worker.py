@@ -17,7 +17,7 @@ import traceback
 import urllib.error
 
 from .. import core, generation, reference, workflow
-from . import bundle, cadence, canvas, cli_parity, tela, edge_worker, h3_api, home_lock, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, reference_motion, references, runtime, samples, shares, takes, updates
+from . import bundle, cadence, cadence_exchange, canvas, cli_parity, tela, edge_worker, h3_api, home_lock, install, intake, library, matte_exchange, motion, pixels, presets, project, reference_motion, references, runtime, samples, shares, takes, updates, web_tools
 from ..motion_ref import graphs as motion_graphs
 from . import postprocess
 from .aw import chroma, dark_edges
@@ -25,7 +25,7 @@ from .messages import Notice, Progress
 from .process_tree import OwnedTree
 
 
-BACKGROUND_READS = {"state", "asset.path", "intake.asset", "preset.asset", "sample.asset", "matting.path", "project.position", "pixels.edge_failure", "h3.details",
+BACKGROUND_READS = {"state", "asset.path", "intake.asset", "preset.asset", "sample.asset", "matting.path", "cadence.path", "project.position", "pixels.edge_failure", "h3.details",
                     "h3.previewPrompt", "queue.history", "library.refresh", "library.preview", "update.check", "cadence.scores"} | postprocess.BACKGROUND
 
 
@@ -33,8 +33,8 @@ class Studio:
     active = None
 
     def __init__(self, home, sample, manifest_sha256=None, preset_folder=None,
-                 *, prepare_h3=False, checkout=None, dev_runtime=None, matting=None,
-                 matting_url=matting_tool.MANIFEST_URL, library_opener=None, online_library=True,
+                 *, prepare_h3=False, checkout=None, dev_runtime=None, matting=None, matting_url=None,
+                 cadence_tool=None, cadence_url=None, library_opener=None, online_library=True,
                  update_url=updates.UPDATE_URL, open_root=None, queue="all", strict_params=False):
         self.figures = {}  # character size by picture digest
         self.home, self.sample = Path(home).resolve(), Path(sample).resolve()
@@ -57,7 +57,8 @@ class Studio:
         self.setup_cancel = threading.Event()
         self.export_progress = None
         self.sources = install.Sources(self.home)
-        self.matting = matting_tool.MattingTool(self.home, matting, url=matting_url)
+        self.matting = web_tools.WebTool(self.home, matting, url=matting_url)
+        self.cadence_tool = web_tools.WebTool(self.home, cadence_tool, kind=web_tools.CADENCE, url=cadence_url)
         self.updates = updates.UpdateCheck(self.home, update_url)
         self.job_progress = None
         self.stop = threading.Event()
@@ -657,6 +658,7 @@ class Studio:
                     models=models, model_groups=self.models.groups(), h3=self.current_h3(location, models),
                     setup_progress=self.setup_progress,
                     sources=self.sources.get(), export_progress=self.export_progress, matting=self.matting.status(),
+                    cadence_tool=self.cadence_tool.status(),
                     native_active=native_active, engine=dict(self.engine.get(), tela=self.tela.status(), api=self.api_status(),
                                                              vram_budgets=install.VRAM_BUDGETS, ram_budgets=list(install.RAM_BUDGETS),
                                                              tela_samplers=tela.SAMPLERS, tela_schedulers=tela.SCHEDULERS),
@@ -864,15 +866,15 @@ class Studio:
                 raise Notice("error.setupBusy", "A setup operation is already running")
             self.sources.set(args.get("models"), args.get("runtime"))
             return self.current()
-        if method == "matting.path":
-            tool = self.matting.current()
+        if method in ("matting.path", "cadence.path"):
+            tool = (self.matting if method == "matting.path" else self.cadence_tool).current()
             if not tool:
-                raise Notice("matting.missing", "The matting workshop is not installed yet")
+                raise Notice("matting.missing", "The workshop is not installed yet")
             return {key: tool[key] for key in ("path", "version", "name")}
-        if method == "matting.update":
+        if method in ("matting.update", "cadence.update"):
             max_age = args.get("max_age")
             try:
-                self.matting.update(max_age=max_age if type(max_age) is int and max_age >= 0 else None)
+                (self.matting if method == "matting.update" else self.cadence_tool).update(max_age=max_age if type(max_age) is int and max_age >= 0 else None)
             except Notice:
                 # A quiet check before opening may fail offline; the cached workshop still opens.
                 if not args.get("quiet"):
@@ -928,13 +930,14 @@ class Studio:
                     result = offline.install(self.models, self.pack, self.update_setup, tela=self.tela,
                                              mode=args.get("mode", "copy"), expected_target=args.get("expected_target"),
                                              cancelled=cancelled)
-                    # The workshop is optional. Its result cannot invalidate or skip starting the imported H3 setup.
+                    # The workshops are optional. Its result cannot invalidate or skip starting the imported H3 setup.
                     self.update_setup({"key": "progress.finishBundle", "cancellable": False})
                     self.request_h3_preparation()
-                    try:
-                        self.matting.install_from(offline.folder / "matting", optional=True)
-                    except Notice as error:
-                        result["warning"] = {"key": error.key, "values": error.values, "detail": str(error)[:650]}
+                    for tool in (self.matting, self.cadence_tool):
+                        try:
+                            tool.install_from(offline.folder / tool.kind.folder, optional=True)
+                        except Notice as error:
+                            result["warning"] = {"key": error.key, "values": error.values, "detail": str(error)[:650]}
                     return result
                 elif method == "h3.prepare":
                     result = self.prepare_online(cancelled)
@@ -982,6 +985,10 @@ class Studio:
             cadence.edit(p, args["render"], args.get("frames"), args.get("copy"))
         elif method == "cadence.scores":
             return cadence.score(p, args)
+        elif method == "cadence.export":
+            return {"zip": cadence_exchange.export_clip(p, args["render"], args.get("size"), args["folder"], self.post.exporter(p))}
+        elif method == "cadence.import":
+            cadence_exchange.import_clip(p, args["render"], args["path"])
         elif method in postprocess.PROJECT_OPS:
             result = self.post.call(method, args, p)
             if method not in postprocess.SAVES:
@@ -1691,7 +1698,9 @@ def main():
     parser.add_argument("--dev-runtime", type=Path)
     parser.add_argument("--owned-process-tree", action="store_true")
     parser.add_argument("--matting-tool", type=Path, help="Folder with the bundled studio-manifest.json and ZIP")
-    parser.add_argument("--matting-url", default=matting_tool.MANIFEST_URL)
+    parser.add_argument("--matting-url")
+    parser.add_argument("--cadence-tool", type=Path, help="The same for the timing editor")
+    parser.add_argument("--cadence-url")
     parser.add_argument("--no-online-library", action="store_true")
     parser.add_argument("--update-url", default=updates.UPDATE_URL)
     parser.add_argument("--open", type=Path, help="Project to open instead of the most recent one")
@@ -1714,7 +1723,8 @@ def main():
         lock.acquire()
         app = Studio(args.home, args.sample, manifest_sha256=pin, preset_folder=args.presets,
                      prepare_h3=not args.no_prepare_h3, checkout=checkout, dev_runtime=args.dev_runtime, matting=args.matting_tool,
-                     matting_url=args.matting_url, online_library=not args.no_online_library, update_url=args.update_url,
+                     matting_url=args.matting_url, cadence_tool=args.cadence_tool, cadence_url=args.cadence_url,
+                     online_library=not args.no_online_library, update_url=args.update_url,
                      open_root=args.open, queue=args.queue, strict_params=args.strict_params)
     except Exception as error:
         startup_failed(error)
