@@ -1,6 +1,6 @@
 import {useEffect, useRef, type ReactNode} from 'react';
 import {CheckIcon, CircleAlertIcon, EllipsisIcon, FilmIcon, HourglassIcon, ImagesIcon, LoaderCircleIcon, LocateFixedIcon, LockKeyholeIcon, PackageIcon,
-  PaletteIcon, ScissorsIcon} from 'lucide-react';
+  PaletteIcon, ScissorsIcon, TimerIcon} from 'lucide-react';
 import {DropdownMenu} from 'radix-ui';
 import {Background, Controls, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow,
   type Edge, type Node, type NodeProps, type XYPosition} from '@xyflow/react';
@@ -10,8 +10,8 @@ import {NativeSelect} from '@/components/ui/native-select';
 import {explain, translate, useI18n, type MessageKey} from './i18n';
 import type {Step, StepKind, StepStatus} from './steps';
 
-const icons={reference:ImagesIcon,motion:FilmIcon,pixels:ScissorsIcon,post:PaletteIcon,output:PackageIcon} satisfies Record<StepKind,unknown>;
-const labels={reference:'board.cardReference',motion:'board.cardMotion',pixels:'board.cardPixels',post:'board.cardPost',
+const icons={reference:ImagesIcon,motion:FilmIcon,pixels:ScissorsIcon,post:PaletteIcon,cadence:TimerIcon,output:PackageIcon} satisfies Record<StepKind,unknown>;
+const labels={reference:'board.cardReference',motion:'board.cardMotion',pixels:'board.cardPixels',post:'board.cardPost',cadence:'board.cardCadence',
   output:'board.cardExport'} as const satisfies Record<StepKind,MessageKey>;
 export const CARD_WIDTH=322;
 /** `waiting` names the card to finish first; `current` marks the card the guide points at. */

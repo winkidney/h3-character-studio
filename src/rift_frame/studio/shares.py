@@ -12,7 +12,7 @@ from PIL import Image
 
 from .. import core
 from ..motion_ref import fit
-from . import canvas, install, motion, pixels, project, reference_motion, references, runtime
+from . import cadence, canvas, install, motion, pixels, project, reference_motion, references, runtime
 from . import postprocess
 from .messages import Notice
 
@@ -27,7 +27,7 @@ DIGEST = re.compile(r"[a-f0-9]{64}")
 EXAMPLE_COVER_DIRECTIONS = ("S", "SE", "SW")
 PROJECT_FIELDS = ("name", "draft", "positions", "canvas_positions", "selected", "masters", "references",
                   "identity", "masters_by_design", "preset", "action_nodes", "global_prompt",
-                  "saved_templates", "canvas_draft", "pixel_draft", "postprocess")
+                  "saved_templates", "canvas_draft", "pixel_draft", "postprocess", "cadence")
 IMAGE_ORIGIN = ("provider", "preset", "asset_role", "direction", "design", "source", "source_sha256", "framing")
 SOURCE_ORIGIN = ("provider", "direction", "action", "action_id", "branch", "name", "loop", "background",
                  "derived_from", "tool", "master", "shared_recipe")
@@ -225,6 +225,7 @@ def definition(snapshot, store=None, *, include_video=False):
     workspace["pixel_draft"] = {k: v for k, v in workspace["pixel_draft"].items() if k in active}
     if workspace.get("postprocess"):
         workspace["postprocess"] = postprocess.shared(workspace["postprocess"])
+    workspace["cadence"] = cadence.shared(workspace.get("cadence"), groups=active)
     result = {"workspace": workspace, "images": [shared_image(row) for row in snapshot["images"]]}
     if store is not None and snapshot.get("reference_motions"):
         result["motions"] = shared_motions(store, snapshot, include_video)
@@ -283,7 +284,14 @@ def sample_result(store, snapshot, recipe_for):
              "recipes": {k: v for k, v in draft.get("recipes", {}).items() if k in active or k in included},
              "export_ids": [row["id"] for row in renders if row["id"] in explicit]}
     return {"sources": list(included.values()), "renders": renders, "canvas_draft": draft,
+            "cadence": cadence.shared(snapshot.get("cadence"), groups=take_owners(included.values(), active),
+                                      renders={row["id"]: row["frame_count"] for row in renders}),
             "pixel_draft": {k: v for k, v in snapshot["pixel_draft"].items() if k in active or k in included}}
+
+
+def take_owners(sources, actions):
+    """What a take group of these clips can be named after: a motion, or the clip's own branch."""
+    return {*actions, *(source["provenance"].get("branch") or source["id"] for source in sources)}
 
 
 def descriptor(path):
@@ -431,6 +439,7 @@ def populate(store, definition_path, result_path=None, *, definition_sha=None, c
         raise ValueError("Unknown project direction")
     if settings.get("postprocess") is not None:
         settings["postprocess"] = postprocess.shared(settings["postprocess"])
+    settings["cadence"] = cadence.shared(settings.get("cadence"), groups={row["id"] for row in settings["action_nodes"]})
     store.save_workspace(settings)
     # Before the cards: a card's motion source must find its reference to survive validation.
     restore_motions(store, base.get("motions", []))
@@ -464,6 +473,9 @@ def populate(store, definition_path, result_path=None, *, definition_sha=None, c
                                              "options", "variants", "finishing", "visual_approval")),
                       project.assert_id(render["id"]))
         settings["canvas_draft"], settings["pixel_draft"] = result["canvas_draft"], result["pixel_draft"]
+        if "cadence" in result:
+            store.set("cadence", cadence.shared(result["cadence"], groups=take_owners(result["sources"], {row["id"] for row in actions}),
+                                                renders={row["id"]: row["frame_count"] for row in result["renders"]}))
     store.save_workspace({"action_nodes": actions, "global_prompt": motion.prompt_layer(settings["global_prompt"]),
                           "template_traits": settings["global_prompt"].get("retention_analysis"),
                           "canvas_draft": canvas.workspace(store, settings["canvas_draft"], actions),

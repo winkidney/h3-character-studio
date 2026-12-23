@@ -100,6 +100,7 @@ def project(session):
             "finished": [render(session, row) for row in p["renders"]],
             "export": [pick(session, p, draft, row) for row in ops.export_picks(p, actions, draft)],
             "postprocess": {"enabled": bool((p.get("postprocess") or {}).get("enabled")), "issue": p["postprocess_issue"]},
+            "cadence": {key: p["cadence"][key] for key in ("enabled", "speed", "fps")},
             "tasks": [job(row) for row in p["jobs"] if row["state"] not in ("done", "cancelled")],
             "task_counts": p["job_counts"],
             "removed": [{k: row[k] for k in ("kind", "id", "label", "direction")} for row in p["removed"]]}

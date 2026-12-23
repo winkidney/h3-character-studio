@@ -67,6 +67,8 @@ work in the app afterwards, and you can continue theirs.
    Done when you would show it to the user, and have. Then generate the other directions.
 7. **Finish.** Trim with `pixels set CLIP --start A --stop B` and `pixels run CLIP`; both count raw frames from 0. For one palette across all clips:
    `post set --on`, and look at the sheet again.
+   For a stepped, classic pixel-art feel and smaller files: `cadence set --on` keeps 12 frames per second; `--speed 0.5`
+   holds each twice as long, which suits idles. `cadence set Idle --speed 0.5` changes one motion only. Offer it, do not decide it.
 8. **Export.** `export plan` (also the shortest list of finished versions), then `export run OUT`, which makes a dated folder
    inside OUT. `--sizes 128` and `--formats atlas` narrow it down; the default writes frames, sprite sheet and WebP.
    Done when `folder` holds the sprites, `character.json` and `SHA256SUMS.txt`. Tell the user where, what you checked by

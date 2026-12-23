@@ -23,7 +23,13 @@ export type FinishingMode = 'nearest'|'box-only'|'green-repair'|'magenta-repair'
 export type DarkEdgeParameter = 'dark_max_exclusive'|'neural_support'|'seed_alpha'|'seed_distance'
   |'minimum_alpha_bound'|'max_reconstruction_error';
 type NumberControl = {default:number; min:number; max:number; integer?:boolean};
-export type Render = {id: string; label: string; direction: Direction; source: string; variants: Variant[]; visual_approval: string;
+/** `fps` frames are kept per second of the clip; `speed` then stretches what is left. */
+export type Cadence = {enabled: boolean; speed: number; fps: number};
+/** The settings in force for one finished version, which of them are its own, and the frames to play when it is on:
+ * frame number, duration, start (exact seconds) and milliseconds. `custom` counts frames chosen by hand. */
+export type RenderCadence = Cadence & {group: string; own: Partial<Cadence>; custom: number; reuse: string|null;
+  frames: [number, string, string, number][]|null};
+export type Render = {cadence: RenderCadence; id: string; label: string; direction: Direction; source: string; variants: Variant[]; visual_approval: string;
   version: Version; options: {loop?: boolean; foot_contact?: unknown; tail_sway?: unknown; motion_regions?: unknown}; frame_count: number; finishing?: {mode:FinishingMode; repaired_pixels?:number}};
 export type JobState = 'queued'|'running'|'reconcile'|'cancelling'|'unknown'|'done'|'failed'|'cancelled'|'interrupted';
 export type Job = {id: string; label: string; state: JobState; kind: 'image' | 'h3' | 'pixels' | 'motion-preview' | 'motion-extract';
@@ -112,7 +118,7 @@ export type Project = {id: string; root: string; name: string; sample?: string|n
   identity: string|null; preset: string|null; action_nodes: ActionNode[]; global_prompt:PromptLayer; pixel_draft: PixelDraft; canvas_draft: Partial<CanvasDraft>;
   masters: Partial<Record<Direction,string>>; references: string[]; images: Image[]; sources: Source[]; renders: Render[];
   canvas_positions: Partial<Record<string,{x:number;y:number}>>; saved_templates: Template[]; jobs: Job[];
-  job_counts:Partial<Record<JobState,number>>; postprocess?: PostSettings|null;
+  job_counts:Partial<Record<JobState,number>>; postprocess?: PostSettings|null; cadence: Cadence;
   /** Width and height of the character in each direction picture the motions may send. */
   figure_sizes: Record<string, [number, number]>;
   /** What still shows the template's character: reference cells, and its description while nobody rewrote it. */

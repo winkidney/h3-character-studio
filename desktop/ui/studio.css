@@ -967,3 +967,25 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .leftover-list {display:grid;gap:10px}
 .leftover-list .toggle {align-items:flex-start}
 .leftover-list small {display:block;color:var(--muted-ink);margin-top:2px}
+
+/* Cadence: fewer frames held longer */
+.cadence-card, .cadence-clip, .cadence-edit {display:grid; gap:7px; min-width:0}
+.cadence-clip {padding:6px 7px; border:1px solid var(--border); border-radius:6px}
+.cadence-clip[data-changed] {border-color:var(--accent-ink)}
+.cadence-fields {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; align-items:start}
+.cadence-edit .cadence-fields .field-label {min-height:32px}
+.cadence-line {display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px}
+.cadence-line>[data-slot=button] {margin-left:auto}
+.cadence-enable span {display:flex; flex-direction:column}
+.cadence-title {font-size:.77rem; font-weight:630}
+.cadence-tags {display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px}
+.editor-tag.cadence-changed {border-color:var(--accent-ink); color:var(--accent-ink); font-weight:650}
+.cadence-changes {display:grid; gap:2px; margin:0; padding:0; list-style:none; font-size:.77rem}
+.cadence-changes li {display:flex; align-items:center; justify-content:space-between; gap:6px}
+.cadence-changes b {color:var(--accent-ink)}
+.cadence-list {display:grid; gap:3px; font-size:.77rem}
+.cadence-list>div {display:flex; align-items:center; gap:6px; min-width:0}
+.cadence-list>div>span:first-child {flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.cadence-badge {display:inline-block; padding:0 5px; border-radius:3px; background:var(--quiet); border:1px solid var(--border);
+  color:var(--muted-ink); font-size:.68rem}
+.clip-badges {display:flex; flex-wrap:wrap; gap:2px}

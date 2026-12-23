@@ -10,7 +10,7 @@ import {isDirectionalMotion, type ActionNode, type Direction, type ExportOptions
   type Source, type State} from './types';
 
 export type StepStatus='waiting'|'todo'|'running'|'failed'|'done'|'off';
-export type StepKind='reference'|'motion'|'pixels'|'post'|'output';
+export type StepKind='reference'|'motion'|'pixels'|'post'|'cadence'|'output';
 /** `waitingFor` is the card to finish first; `reason` says why the card's action is blocked or failed (a `todo` card
  * without one can run now). */
 /** `progress` is the running task's own report (H3 step, finishing stage) for the card's running banner. */
@@ -105,6 +105,12 @@ export function postStep(project:Project, firstPixel?:string):Step {
   return {status:'done'};
 }
 
+/** Optional too, and never the next step: it has nothing to run. */
+export function cadenceStep(project:Project, firstPixel?:string):Step {
+  if(!project.cadence.enabled&&!project.renders.some(r=>r.cadence.enabled))return {status:'off'};
+  return project.renders.length?{status:'done'}:{status:'waiting',waitingFor:firstPixel,reason:{key:'post.waitRenders'}};
+}
+
 /** Why the export card cannot export the chosen finished versions now; undefined when it can. */
 export function exportBlocker(sizes:ExportSize[], options:ExportOptions, chosen:Render[]):Problem|undefined {
   // Following with nothing in common: name a size the first version has that another version lacks.
@@ -130,8 +136,8 @@ export function exportStep(project:Project, blocker:Problem|undefined, firstPixe
 
 /** The card to work on next, in flow order: the first that failed or can run now, else the first that needs the user
  * but is blocked (H3 not ready, say), so a sample with finished versions points at export, not at generating.
- * Post-processing is optional, so it only counts when it failed. Undefined while everything left runs or waits. */
+ * Post-processing and cadence are optional, so they only count when they failed. Undefined while everything left runs or waits. */
 export function currentStep<T extends {kind:StepKind;step:Step}>(order:T[]):T|undefined {
-  const open=order.filter(row=>row.kind==='post'?row.step.status==='failed':row.step.status==='todo'||row.step.status==='failed');
+  const open=order.filter(row=>row.kind==='post'||row.kind==='cadence'?row.step.status==='failed':row.step.status==='todo'||row.step.status==='failed');
   return open.find(row=>row.step.status==='failed'||!row.step.reason)??open[0];
 }

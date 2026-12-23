@@ -186,7 +186,7 @@ def forget(p, db, going):
     for table, ids in (("job", going.tasks), ("artifact", going.artifacts)):
         db.executemany(f"DELETE FROM {table} WHERE id=?", ((id,) for id in ids))
     # The version numbers stay taken: "v3" never comes to mean another clip.
-    hidden, draft = p.get("hidden"), p.get("canvas_draft")
+    hidden, draft, cadence = p.get("hidden"), p.get("canvas_draft"), p.get("cadence")
     gone = going.sources | going.renders
     for key, pick in (("inputs", lambda k, v: v), ("recipes", lambda k, v: k)):
         if key in draft:
@@ -196,7 +196,9 @@ def forget(p, db, going):
             draft[key] = [value for value in draft[key] if value.split("/")[0] not in gone]
     p.store_workspace(db, {
         "hidden": {kind: [id for id in ids if id not in gone] for kind, ids in hidden.items()}, "canvas_draft": draft,
-        "pixel_draft": {k: v for k, v in p.get("pixel_draft").items() if k not in gone}})
+        "pixel_draft": {k: v for k, v in p.get("pixel_draft").items() if k not in gone},
+        **({"cadence": {**cadence, "overrides": {k: v for k, v in cadence["overrides"].items() if k not in gone},
+                        "edits": {k: v for k, v in cadence["edits"].items() if k not in gone}}} if cadence else {})})
 
 
 def resume(p):

@@ -7,6 +7,7 @@ import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {NativeSelect} from '@/components/ui/native-select';
 import {Textarea} from '@/components/ui/textarea';
+import {CadenceTags, ClipCadence} from './cadence';
 import {InlinePreview} from './clip-preview';
 import {ProgressLine} from './setup-guide';
 import {Field, Need, openWhen} from './field';
@@ -281,6 +282,7 @@ export function FinishingCard({project,state,branch,actions,sources,current,pinn
         </NativeSelect></Field>
       {pick?.skipped&&<small className="muted">{t('board.exportSkipped')}</small>}
       <InlinePreview project={project} picked={shown.id} player={branch+'/result'}/>
+      <ClipCadence key={shown.id} project={project} actions={actions} render={shown} run={run} busy={busy}/>
     </>}
   </div>;
 }
@@ -366,7 +368,9 @@ export function ExportCard({project,actions,draft,edit,local,run,background,prog
           return <div className="export-row" key={p.group} data-group={p.group}><Label className="toggle">
             <Checkbox checked={!p.skipped} onCheckedChange={value=>skip(p.group,value!==true)}/>
             <span>{renderTitle(t,project,p.render)} · {versionDate(locale,p.render.version)}
-              <small>{t(p.pinned?'export.pinned':'export.auto')}</small>
+              <small>{t(p.pinned?'export.pinned':'export.auto')}{p.render.cadence.frames&&
+                ' · '+t('cadence.badge',{count:p.render.cadence.frames.length})}</small>
+              <CadenceTags render={p.render}/>
               {reason&&<small className="export-stale" data-testid="export-stale">{t(reason,{version:cropNumber(t,p.render.version)})}</small>}</span>
           </Label>
           <RemoveButton label={`${t('remove.exportRow')} · ${renderTitle(t,project,p.render)}`} disabled={busy||exporting}

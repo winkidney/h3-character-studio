@@ -2755,6 +2755,132 @@ test('palette post-processing is off by default, edits rules live, keeps profile
   }
 });
 
+test('cadence is off by default, single animations override it visibly and previews and exports play the result',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-cadence-'));
+  const data=path.join(root,'studio'), target=path.join(root,'project'), out=path.join(root,'exports');
+  for(const folder of [target,out])await mkdir(folder);
+  await preset(data);
+  let app;
+  try {
+    app=await launch(data);
+    const page=await app.firstWindow();
+    const errors=[];
+    page.on('pageerror',error=>errors.push(String(error)));
+    // The smallest screen the app is checked on.
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1024,700));
+    await pickFolder(app,target);
+    await page.getByLabel('Motion template',{exact:true}).selectOption('original');
+    await page.getByRole('button',{name:'New project (your own character)'}).click();
+    await expect(card(page,'design')).toBeVisible();
+    const files=[];
+    for(let i=0;i<9;i++){
+      files.push(path.join(root,`f${i}.png`));
+      await writeFile(files[i],png(256,256,(x,y)=>x>60+i*4&&x<150+i*4&&y>30&&y<220?[200,60+i*15,40,255]:[0,0,0,0],true));
+    }
+    const clips=[];
+    for(const name of ['Idle','Wave']){
+      await picks(app,files);
+      await page.getByRole('button',{name:'Import original PNG frames',exact:true}).click();
+      await page.getByRole('dialog').getByLabel('Clip name').fill(name);
+      await page.getByRole('dialog').getByRole('button',{name:'Choose ordered PNG files'}).click();
+      await expect.poll(async()=>(await state(page)).project.sources.length).toBe(clips.length+1);
+      clips.push((await state(page)).project.sources.find(row=>row.label===name).id);
+      const finishing=card(page,'pixel-'+clips.at(-1));
+      await jump(page,'pixel-'+clips.at(-1));
+      await finishing.getByRole('button',{name:'Render pixel version'}).click();
+      await expect.poll(async()=>(await state(page)).project.renders.length).toBe(clips.length);
+    }
+    const cadence=card(page,'cadence'), idle=card(page,'pixel-'+clips[0]), wave=card(page,'pixel-'+clips[1]);
+    const settings=async()=>(await state(page)).project.cadence;
+    const own=node=>node.getByTestId('clip-cadence');
+    await expect(cadence).toHaveAttribute('data-state','off');
+    await expect(cadence.getByTestId('cadence-enabled')).not.toBeChecked();
+    await expect(cadence.getByTestId('cadence-fps')).toHaveValue('12');
+    await expect(cadence.getByTestId('cadence-speed')).toHaveValue('1');
+    await expect(own(idle).getByTestId('cadence-follows')).toHaveText('Follows the project · Off');
+    await expect(page.getByTestId('cadence-badge')).toHaveCount(0);
+
+    await jump(page,'cadence');
+    await cadence.getByTestId('cadence-enabled').click();
+    await expect(cadence).toHaveAttribute('data-state','done');
+    await expect(cadence.getByTestId('cadence-total')).toContainText('18 → 10');
+    await expect(own(idle).getByTestId('cadence-follows')).toHaveText('Follows the project · 12 FPS · 1×');
+    await expect(own(idle).getByTestId('cadence-result')).toHaveText('9 → 5 frames · 0.4 s');
+
+    await jump(page,'pixel-'+clips[0]);
+    await own(idle).getByRole('button',{name:'Adjust'}).click();
+    const speed=own(idle).getByTestId('cadence-speed');
+    await speed.fill('9');
+    await expect(own(idle).getByRole('alert')).toBeVisible();
+    await speed.fill('0.5');
+    await speed.press('Enter');
+    await expect(own(idle).getByTestId('cadence-changed')).toHaveText('Changed');
+    await expect(own(idle).getByTestId('cadence-result')).toHaveText('9 → 5 frames · 0.8 s');
+    expect(Object.values((await settings()).overrides)).toEqual([{speed:.5}]);
+    // The reset button beside one label does not push its field below the other.
+    const top=async name=>(await own(idle).getByTestId('cadence-'+name).boundingBox()).y;
+    expect(Math.abs(await top('fps')-await top('speed'))).toBeLessThan(1);
+    await own(idle).getByRole('button',{name:'Adjust'}).click();
+    await expect(own(idle).getByTestId('cadence-changes')).toContainText('Speed 0.5× Project: 1×');
+    await idle.screenshot({path:testInfo.outputPath('cadence-clip.png')});
+
+    // The project's other values still reach it; the changed one stays, and the other clip follows everything.
+    await jump(page,'cadence');
+    await cadence.getByTestId('cadence-fps').fill('8');
+    // Leaving the field right after Enter does not save a second time, which would report a busy worker.
+    await cadence.getByTestId('cadence-fps').evaluate(input=>{
+      input.focus();
+      input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+      input.blur();
+    });
+    await expect(own(idle).getByTestId('cadence-result')).toHaveText('9 → 3 frames · 0.8 s');
+    await expect(own(wave).getByTestId('cadence-follows')).toHaveText('Follows the project · 8 FPS · 1×');
+    await expect(cadence.getByRole('alert')).toHaveCount(0);
+    await expect(cadence.getByTestId('cadence-list')).toContainText('Idle');
+    await expect(cadence.getByTestId('cadence-list')).not.toContainText('Wave');
+    await cadence.screenshot({path:testInfo.outputPath('cadence-card.png')});
+    const rows=card(page,'export').locator('.export-row');
+    await card(page,'export').locator('.export-picks summary').evaluate(node=>node.click());
+    await expect(rows.filter({hasText:'Idle'}).getByTestId('cadence-changed')).toHaveCount(1);
+    await expect(rows.filter({hasText:'Wave'}).getByTestId('cadence-changed')).toHaveCount(0);
+
+    await jump(page,'pixel-'+clips[0]);
+    await idle.getByRole('button',{name:'Enlarge'}).last().click();
+    const large=page.getByRole('dialog');
+    await expect(large.locator('.transport output')).toContainText('1/3');
+    await large.getByTestId('preview-whole').click();
+    await expect(large.locator('.transport output')).toContainText('1/9');
+    await page.keyboard.press('Escape');
+
+    await pickFolder(app,out);
+    await jump(page,'export');
+    await card(page,'export').getByRole('button',{name:/^Export finished versions/}).click();
+    await expect.poll(async()=>(await readdir(out)).filter(name=>!name.startsWith('.')).length).toBe(1);
+    const [folder]=(await readdir(out)).filter(name=>!name.startsWith('.'));
+    const character=JSON.parse(await readFile(path.join(out,folder,'character.json'),'utf8'));
+    const times=Object.fromEntries(character.clips.map(clip=>[clip.label,clip.variants[0].durations_ms]));
+    expect(times).toEqual({Idle:[250,250,250],Wave:[125,125,125]});
+
+    await jump(page,'pixel-'+clips[0]);
+    await own(idle).getByRole('button',{name:/Follow the project again/}).click();
+    await expect(own(idle).getByTestId('cadence-follows')).toBeVisible();
+    expect((await settings()).overrides).toEqual({});
+    // One animation may use it while the project does not.
+    await jump(page,'cadence');
+    await cadence.getByTestId('cadence-enabled').click();
+    await expect(cadence).toHaveAttribute('data-state','off');
+    await jump(page,'pixel-'+clips[1]);
+    await own(wave).getByRole('button',{name:'Adjust'}).click();
+    await own(wave).getByTestId('cadence-own-enabled').selectOption('true');
+    await expect(own(wave).getByTestId('cadence-result')).toBeVisible();
+    await expect(own(idle).getByTestId('cadence-result')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
 test('a reference video becomes a project card, drives a motion card and needs its optional models',async({},testInfo)=>{
   const root=await mkdtemp(path.join(tmpdir(),'h3-reference-motion-'));
   const profile=path.join(root,'studio'), target=path.join(root,'project'), output=path.join(root,'exports');

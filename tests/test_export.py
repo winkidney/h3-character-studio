@@ -96,7 +96,10 @@ class ExportTests(unittest.TestCase):
                 self.assertEqual(("atlas" in info, "preview_sha256" in info), ("atlas" in formats, "webp" in formats))
                 self.assertIn(f"{core.digest(folder / 'animation.json')}  Walk-S/128/animation.json",
                               (target / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines())
-                self.assertEqual((folder / "animation.json").read_bytes() == (self.p.root / whole).read_bytes(), len(formats) == 3)
+                # Only the PNG digests differ from the project's own file: exported PNGs are compressed.
+                own = json.loads((self.p.root / whole).read_text(encoding="utf-8"))
+                self.assertEqual(info.keys() == own.keys(), len(formats) == 3)
+                self.assertEqual("preview_sha256" in info and info["preview_sha256"] == own["preview_sha256"], "webp" in formats)
 
     def test_unknown_format_is_refused_before_writing(self):
         with self.assertRaisesRegex(ValueError, "PNG frames"):

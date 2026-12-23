@@ -8,7 +8,7 @@ import type {CardSpec} from './canvas';
 import type {StepKind} from './steps';
 import type {Project, State} from './types';
 
-const kinds:StepKind[]=['reference','motion','pixels','post','output'];
+const kinds:StepKind[]=['reference','motion','pixels','post','cadence','output'];
 const hiddenKey=(project:string)=>'h3.guide.hidden.'+project;
 
 /** The canvas's step strip and what to do next. Everything comes from the cards' own steps (see steps.ts). */
@@ -22,7 +22,7 @@ export function NextStep({project,state,cards,current,onJump,onH3Settings,onImpo
   const stage=(kind:StepKind)=>{
     const rows=cards.filter(card=>card.kind===kind);
     if(current?.kind===kind)return 'current';
-    if(kind==='post'&&rows.every(card=>card.step.status==='off'))return 'optional';
+    if((kind==='post'||kind==='cadence')&&rows.every(card=>card.step.status==='off'))return 'optional';
     if(rows.some(card=>card.step.status==='running'))return 'running';
     return rows.length&&rows.every(card=>card.step.status==='done')?'done':'todo';
   };

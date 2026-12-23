@@ -67,6 +67,17 @@ Every command beside what it does in the desktop app. Options: `rift-frame <comm
 | `post profile list`, `post profile save`, `post profile delete` | Profile library | |
 | `post profile import`, `post profile export` | Profile files | |
 
+## Cadence
+
+Applied after the palette, to previews and exports only. Off by default.
+
+| Command | Desktop app | Notes |
+| --- | --- | --- |
+| `cadence show` | Cadence card | With a version: each frame it plays and for how long |
+| `cadence set` | The card, or "Adjust" under a finished version | Without a target: the project. With a motion or version: only that clip; `--reset` makes it follow the project again |
+| `cadence frames` | Own frames | Hand-picked frame numbers and times. Belongs to one version; `--copy` takes them over to a newer one |
+| `cadence scores` | | How much each frame changes. A hint only; watch the clip before dropping frames |
+
 ## Export
 
 | Command | Desktop app | Notes |
