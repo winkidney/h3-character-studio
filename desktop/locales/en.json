@@ -1283,6 +1283,7 @@
   "cadence.editHelp": "Remove, repeat and re-time single frames in SG-06 Beat Cel, or repair pixels.",
   "cadence.editSize": "Size to edit",
   "cadence.editSizeHelp": "Frame order and times apply to every size; repaired pixels only to this one.",
+  "cadence.editSizeFixed": "This clip has pictures repaired at {size} px. Clear its custom frames to edit another size.",
   "cadence.files": "Edit on the website",
   "cadence.filesHelp": "Export a .beatcel file, edit it at slassgear.com/apps/cadence, save it there as a project file, then import it.",
   "cadence.download": "The editor window downloads on first use (about 320 KB).",
@@ -1292,6 +1293,7 @@
   "cadence.painted": "Repaired pictures: {count}, used at {size} px only.",
   "cadence.oldColours": "Palette post-processing changed after the repair, so the repaired pictures keep the old colours. Repair them again, or clear the custom frames.",
   "cadence.badFile": "This file is not a usable edited clip.",
+  "cadence.otherSize": "This clip has frames repaired at {size} px. Edit it at that size, or clear its custom frames first.",
   "cadence.otherClip": "This file was made from another clip or version.",
   "cadence.paintChanged": "A repaired picture is missing or was changed on disk. Edit the frames again, or clear the custom frames."
 }

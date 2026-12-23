@@ -37,12 +37,23 @@ def variant_of(render, size):
     return row
 
 
+def check_size(custom, size):
+    """The editor takes one size, and its result replaces the whole frame list, so repairs of another size would be lost."""
+    other = next((row["paint"]["size"] for row in custom or () if "paint" in row and row["paint"]["size"] != size), None)
+    if other:
+        raise Notice("cadence.otherSize", f"This clip has frames repaired at {other} px; edit it at that size, "
+                     "or clear its custom frames first", {"size": other})
+
+
 def export_clip(p, id, size, folder, post=None):
     """Write `<clip>-<size>-<time>.beatcel` into `folder`; return its path."""
     render, folder = p.visible("render", id), Path(folder).resolve(strict=True)
-    variant = variant_of(render, size)
     # Durations at normal speed: the editor changes frames, and the clip's speed still applies afterwards.
     custom = cadence.settings(p.get("cadence"))["edits"].get(id)
+    if size is None:
+        size = next((row["paint"]["size"] for row in custom or () if "paint" in row), None)
+    variant = variant_of(render, size)
+    check_size(custom, variant["size"])
     value = cadence.resolved(p, id)
     own = tuple(row["duration"] for row in variant["frames"])
     chosen = tuple((row["index"], row["duration"]) for row in custom) if custom else None
@@ -119,6 +130,10 @@ def import_clip(p, id, path):
             variant = variant_of(render, size)
             width, height = json.loads(core.contained(p.root, variant["manifest"]).read_text(encoding="utf-8"))["size"]
             colour = source.get("colour") if isinstance(source.get("colour"), str) else ""
+            custom = cadence.settings(p.get("cadence"))["edits"].get(id)
+            check_size(custom, size)
+            # A repair that comes back untouched keeps the colours it was drawn on.
+            drawn = {row["paint"]["sha256"]: row["paint"]["colour"] for row in custom or () if "paint" in row}
             rows, pictures, edit = [], {}, project.uid().removeprefix("r-")
             for step in info["steps"]:
                 cel, ms = step["cel"], step["ms"]
@@ -133,18 +148,23 @@ def import_clip(p, id, path):
                             data = core.canonical_png(image.convert("RGBA"))
                         pictures[cel] = (f"{edit}/{len(pictures):05d}.png", data)
                     file, data = pictures[cel]
-                    row["paint"] = {"size": size, "file": file, "sha256": hashlib.sha256(data).hexdigest(), "colour": colour}
+                    digest = hashlib.sha256(data).hexdigest()
+                    row["paint"] = {"size": size, "file": file, "sha256": digest, "colour": drawn.get(digest, colour)}
                 rows.append(row)
-    except (zipfile.BadZipFile, KeyError, TypeError, AttributeError, OSError, json.JSONDecodeError, UnicodeDecodeError,
-            RuntimeError, Image.DecompressionBombError) as error:
+            rows = cadence.steps(rows, count, sizes=[size])
+    except Notice:
+        raise
+    except (zipfile.BadZipFile, KeyError, IndexError, TypeError, AttributeError, OSError, ValueError, RuntimeError,
+            Image.DecompressionBombError) as error:
         raise refuse(f"The edited clip cannot be read: {error}") from error
     if not pictures and unchanged(p, id, rows):
         return
-    for file, data in pictures.values():
-        target = cadence.paint_root(p, id) / file
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
-    cadence.store(p, render, rows)
+    with p.lock:
+        for file, data in pictures.values():
+            target = cadence.paint_root(p, id) / file
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        cadence.store(p, render, rows)
 
 
 def unchanged(p, id, rows):

@@ -1,5 +1,6 @@
 """Frame thinning: settings, sampling, sharing and export."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 import json
 from pathlib import Path
@@ -204,6 +205,51 @@ class SettingsTests(ProjectCase):
             with self.subTest(bad), self.assertRaises(ValueError):
                 self.call("cadence.frames", render=first["id"], frames=bad)
 
+    def test_the_pass_goes_back_when_the_last_custom_frames_go(self):
+        source = self.clip()
+        first, second = self.finish(source), self.finish(source)
+        group, steps = self.row(first)["group"], [{"index": 0, "duration": "1/4"}]
+        own = lambda: self.row(first)["own"]
+        self.call("cadence.override", groups=[group], settings={"speed": 2})
+        for render in (first, second):
+            self.call("cadence.frames", render=render["id"], frames=steps)
+        self.call("cadence.frames", render=first["id"], frames=None)
+        self.assertEqual(own(), {"speed": 2, "enabled": True})
+        self.call("take.delete", renders=[second["id"]])
+        self.assertEqual(own(), {"speed": 2})
+        # Off by the user's own choice before, off again after.
+        self.call("cadence.set", settings={"enabled": True})
+        self.call("cadence.override", groups=[group], settings={"enabled": False})
+        self.call("cadence.frames", render=first["id"], frames=steps)
+        self.assertIsNotNone(self.row(first)["frames"])
+        self.call("cadence.frames", render=first["id"], frames=None)
+        self.assertEqual(own(), {"speed": 2, "enabled": False})
+        # Switched on by the user afterwards, it stays on.
+        self.call("cadence.set", settings={"enabled": False})
+        self.call("cadence.override", groups=[group], settings=None)
+        self.call("cadence.frames", render=first["id"], frames=steps)
+        self.call("cadence.override", groups=[group], settings={"enabled": True})
+        self.call("cadence.frames", render=first["id"], frames=None)
+        self.assertEqual(own(), {"enabled": True})
+
+    def test_changes_at_the_same_time_are_all_kept(self):
+        renders = [self.finish(self.clip()) for _ in range(6)]
+        groups = [self.row(render)["group"] for render in renders]
+        with ThreadPoolExecutor(12) as pool:
+            work = [pool.submit(cadence.override, self.p, [group], {"fps": fps}) for fps, group in enumerate(groups, 2)]
+            work += [pool.submit(cadence.edit, self.p, render["id"], [{"index": 0, "duration": "1"}]) for render in renders]
+            for row in work:
+                row.result()
+        value = self.p.get("cadence")
+        self.assertEqual([value["overrides"][group] for group in groups], [{"fps": fps, "enabled": True} for fps in range(2, 8)])
+        self.assertEqual(set(value["edits"]), {render["id"] for render in renders})
+
+    def test_the_fixed_cards_keep_where_they_were_put(self):
+        cards = ("design", "motion-refs", "actions", "postprocess", "cadence", "export")
+        for x, card in enumerate(cards):
+            self.call("project.position", id=card, x=x, y=1, canvas=True)
+        self.assertEqual(self.p.get("canvas_positions"), {card: {"x": x, "y": 1} for x, card in enumerate(cards)})
+
     def test_clips_of_a_removed_motion_keep_its_settings(self):
         node = next(row for row in self.studio.current()["project"]["action_nodes"] if row["common"]["action"] == "walk")
         renders = [self.finish(self.clip(direction, action="walk", action_id=node["id"])) for direction in "SE"]
@@ -312,6 +358,38 @@ class ExchangeTests(ProjectCase):
             self.export([render])
         self.assertEqual(caught.exception.key, "cadence.paintChanged")
 
+    def test_an_untouched_repair_keeps_the_colours_it_was_drawn_on(self):
+        render = self.finish(self.clip())
+        self.call("cadence.import", render=render["id"], path=str(self.change(self.send(render), self.paint())))
+        self.call("post.save", settings={"enabled": True})
+        again = self.send(render)
+        self.call("cadence.import", render=render["id"], path=str(self.change(again, lambda info, files: info["steps"].pop())))
+        self.assertTrue(self.row(render)["painted"]["old_colours"])
+
+        def repaint(info, files):
+            picture = self.temp / "again.png"
+            Image.new("RGBA", (128, 128), (9, 9, 9, 255)).save(picture)
+            files[info["cels"][9]["path"]] = picture.read_bytes()
+        self.call("cadence.import", render=render["id"], path=str(self.change(self.send(render), repaint)))
+        self.assertFalse(self.row(render)["painted"]["old_colours"])
+
+    def test_repairs_of_another_size_are_not_dropped(self):
+        render = self.finish(self.clip())
+        small = self.send(render, size=64)
+        self.call("cadence.import", render=render["id"], path=str(self.change(self.send(render), self.paint())))
+        before = self.p.get("cadence")
+        for act in (lambda: self.send(render, size=64),
+                    lambda: self.call("cadence.import", render=render["id"], path=str(self.change(small, self.paint())))):
+            with self.assertRaises(Notice) as caught:
+                act()
+            self.assertEqual((caught.exception.key, caught.exception.values), ("cadence.otherSize", {"size": 128}))
+        self.assertEqual(self.p.get("cadence"), before)
+        with zipfile.ZipFile(self.send(render)) as bundle:
+            self.assertEqual(json.loads(bundle.read("beatcel.json"))["source"]["size"], 128)
+        self.call("cadence.frames", render=render["id"], frames=None)
+        self.call("cadence.import", render=render["id"], path=str(self.change(small, self.paint())))
+        self.assertEqual(self.row(render)["painted"]["size"], 64)
+
     def test_a_shared_example_carries_repaired_frames(self):
         render = self.finish(self.clip())
         self.call("cadence.import", render=render["id"], path=str(self.change(self.send(render), self.paint())))
@@ -337,16 +415,27 @@ class ExchangeTests(ProjectCase):
             self.paint()(info, files)
             files["cels/new.png"] = small.read_bytes()
 
+        def origin(index):
+            def edit(info, files):
+                self.paint()(info, files)
+                info["cels"][-1]["origin"] = index
+            return edit
+
         for target, file, key in (
                 (other, path, "cadence.otherClip"), (render, plain, "cadence.badFile"),
                 (render, self.change(path, lambda info, files: info.update(source=None)), "cadence.otherClip"),
                 (render, self.change(path, lambda info, files: info["steps"].append({"cel": 99, "ms": 1})), "cadence.badFile"),
                 (render, self.change(path, lambda info, files: info.pop("durations")), "cadence.badFile"),
-                (render, self.change(path, wrong_size), "cadence.badFile")):
+                (render, self.change(path, wrong_size), "cadence.badFile"),
+                (render, self.change(path, origin(-1)), "cadence.badFile"), (render, self.change(path, origin(99)), "cadence.badFile"),
+                (render, self.change(path, lambda info, files: info.update(steps=[])), "cadence.badFile"),
+                (render, self.change(path, lambda info, files: info["steps"][0].update(ms=0)), "cadence.badFile"),
+                (render, self.change(path, lambda info, files: info["steps"][0].update(ms=10**9)), "cadence.badFile")):
             with self.subTest(key, file=file.name), self.assertRaises(Notice) as caught:
                 self.call("cadence.import", render=target["id"], path=str(file))
             self.assertEqual(caught.exception.key, key)
         self.assertIsNone(self.p.get("cadence"))
+        self.assertFalse((self.p.root / f"assets/{render['id']}/cadence").exists())
 
 
 class ExportTests(ProjectCase):

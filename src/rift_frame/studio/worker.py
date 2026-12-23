@@ -1061,7 +1061,7 @@ class Studio:
             if args.get("canvas") is True:
                 if not isinstance(id, str):
                     raise ValueError("Invalid canvas card")
-                if id not in {"design", "actions", "export"}:
+                if id not in {"design", "motion-refs", "actions", "postprocess", "cadence", "export"}:
                     project.assert_id(id.removeprefix("pixel-"))
                 if not (-250000 < x < 250000 and -250000 < y < 250000):
                     raise ValueError("Invalid canvas position")
