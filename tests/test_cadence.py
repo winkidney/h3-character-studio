@@ -1,4 +1,5 @@
 """Frame thinning: settings, sampling, sharing and export."""
+import base64
 from fractions import Fraction
 import json
 from pathlib import Path
@@ -82,6 +83,20 @@ class ScoreTests(unittest.TestCase):
         rows = cadence.scores([self.dot(4), self.dot(6), self.dot(8)], loop=False)
         self.assertIsNone(rows[0]["change"])
         self.assertEqual([row["without"] is None for row in rows], [True, False, True])
+
+
+class SharedCases(unittest.TestCase):
+    """The web editor (SG-06) runs the same file, so scores and sampling mean the same in both tools."""
+
+    def test_shared_cases(self):
+        cases = json.loads((Path(__file__).parent / "fixtures/cadence-cases.json").read_text(encoding="utf-8"))
+        for case in cases["scores"]:
+            frames = [np.frombuffer(base64.b64decode(row), np.uint8).reshape(case["height"], case["width"], 4) for row in case["frames"]]
+            with self.subTest(case["name"], loop=case["loop"]):
+                self.assertEqual(cadence.scores(frames, case["loop"]), case["expect"])
+        for case in cases["timing"]:
+            with self.subTest(case["name"]):
+                self.assertEqual([[row[0], row[3]] for row in cadence.timing(tuple(case["durations"]), case["fps"], case["speed"])], case["expect"])
 
 
 class ProjectCase(unittest.TestCase):

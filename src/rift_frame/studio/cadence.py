@@ -206,7 +206,7 @@ def premultiplied(frame):
 
 def difference(a, b, area):
     """Root mean square over the figure, in hundredths of a colour step. Integers only: the web editor
-    has the same function and must give the same number."""
+    (SG-06) has the same function, and tests/fixtures/cadence-cases.json keeps the numbers equal."""
     return isqrt(int(((a - b) ** 2).sum()) * 10000 // area)
 
 
