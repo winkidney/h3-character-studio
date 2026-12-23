@@ -19,7 +19,8 @@ Rift Frame 自 v0.12.0 起采用 [SlassGear Source-Available License](LICENSE)�
 | Asset Workbench、shadcn/ui 源码 | MIT | 主程序 |
 | Electron、React 等前端依赖 | 见 `desktop/package-lock.json`，Electron 和 Chromium 的许可文件在安装目录 | 主程序 |
 | Studio Han、Z Labs Pixel 12px 字体 | SIL OFL 1.1 | 主程序、视频示例 |
-| SG-02 Null Matte 编译版 | SlassGear 闭源许可，不含源码 | 联网下载、安装包或离线包 |
+| SG-02 Null Matte 编译版 | v0.5.1 起为 SlassGear 闭源许可，v0.5.0 及更早为 MIT；不含源码 | 联网下载、安装包或离线包 |
+| SG-06 Beat Cel 编译版 | v0.2.1 起为 SlassGear 闭源许可，v0.2.0 为 MIT；不含源码 | 联网下载、安装包或离线包 |
 
 ## 主程序和 GPL 组件的边界
 
