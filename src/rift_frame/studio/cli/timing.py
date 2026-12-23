@@ -3,7 +3,7 @@ from fractions import Fraction
 
 from .. import pixels, workspace_ops as ops
 from ..cadence import FIELDS
-from .base import command, group, listed, switch
+from .base import command, group, listed, path, switch
 
 
 def described(render, *, frames=False):
@@ -13,6 +13,7 @@ def described(render, *, frames=False):
             **{key: row[key] for key in FIELDS}, "own_settings": row["own"], "custom_frames": bool(row["custom"]),
             "source_frames": render["frame_count"], "frames": len(played) if played else render["frame_count"],
             **({"steps": [{"frame": step[0], "milliseconds": step[3]} for step in played or []]} if frames else {}),
+            **({"repaired": row["painted"]} if row["painted"] else {}),
             **({"custom_frames_of": row["reuse"]} if row["reuse"] else {})}
 
 
@@ -50,6 +51,27 @@ def set_cadence(args, session):
     session.call("cadence.override", groups=groups, settings={**{key: None for key in args.reset or ()}, **given})
     result = overview(session)
     return {**result, "clips": [row for row in result["clips"] if row["group"] in groups]}
+
+
+def export_clip(args, session):
+    args.folder.mkdir(parents=True, exist_ok=True)
+    return session.call("cadence.export", render=session.render(args.version)["id"], folder=str(args.folder),
+                        **({"size": args.size} if args.size else {}))
+
+
+def import_clip(args, session):
+    render = session.render(args.version)["id"]
+    session.call("cadence.import", render=render, path=str(args.file))
+    return described(session.render(render), frames=True)
+
+
+def tool(args, session):
+    return session.call("cadence.path")
+
+
+def update_tool(args, session):
+    session.call("cadence.update")
+    return session.state["cadence_tool"]
 
 
 def step(text):
@@ -96,3 +118,16 @@ def add_commands(sub):
                 "cadence scores r-0f3a")
     q.add_argument("version", help="Finished version id")
     q.add_argument("--size", type=int, choices=pixels.SIZES, help="Sprite size")
+    q = command(g, "export", export_clip, "Write a finished version as a .beatcel file for the timing editor",
+                "cadence export r-0f3a ./timing",
+                description="Edit the file at https://slassgear.com/apps/cadence/, save it there as a .beatcel project, then "
+                "bring it back with `cadence import`.")
+    q.add_argument("version", help="Finished version id")
+    q.add_argument("folder", type=path, help="Folder for the file")
+    q.add_argument("--size", type=int, choices=pixels.SIZES, help="Sprite size to show and repair (default 128 when there is one)")
+    q = command(g, "import", import_clip, "Use the frames, times and repaired pixels of an edited .beatcel file",
+                "cadence import r-0f3a ./timing/Idle-S.beatcel")
+    q.add_argument("version", help="The finished version it was exported from")
+    q.add_argument("file", type=path, help="The .beatcel file")
+    command(g, "tool", tool, "Show the folder and version of the timing editor's web page", "cadence tool", project=False)
+    command(g, "tool-update", update_tool, "Update the timing editor", "cadence tool-update", project=False)

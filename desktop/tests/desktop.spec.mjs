@@ -2,7 +2,7 @@ import { test, expect, _electron as electron } from '@playwright/test';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { once } from 'node:events';
 import { tmpdir, userInfo } from 'node:os';
@@ -1956,8 +1956,9 @@ test('matting update stays pending when Settings is closed and reopened',async()
   await withSetupReplies('light',async({header,settings,initial,update,calls,reply})=>{
     const general=settings.getByRole('tab',{name:'General',exact:true});
     await general.click();
-    const check=settings.getByRole('button',{name:'Check for updates',exact:true});
-    const checking=settings.getByRole('button',{name:'Checking…',exact:true});
+    const workshop=settings.getByRole('region',{name:'Matting workshop'});
+    const check=workshop.getByRole('button',{name:'Check for updates',exact:true});
+    const checking=workshop.getByRole('button',{name:'Checking…',exact:true});
     await check.click();
     await expect.poll(async()=>(await calls('matting.update')).length).toBe(1);
     await expect(checking).toBeDisabled();
@@ -2598,6 +2599,163 @@ test('the embedded matting workshop gets the raw frames and its result becomes a
   }
 });
 
+// Stands in for Beat Cel: gets a .beatcel project, holds the first frame, repairs the third, and sends that back.
+const fakeEditor=`<!doctype html><meta charset="utf-8"><title>Fake editor</title><p id="state">waiting</p><script>
+const P='h3studio.cadence/1';
+window.h3studioHost.onMessage(m=>{if(m.type==='load'){window.job=m;document.getElementById('state').textContent='loaded '+m.label+' '+m.rate;}});
+window.received=()=>Array.from(new Uint8Array(window.job.zip));
+window.sendBack=bytes=>window.h3studioHost.send({protocol:P,type:'result',job_id:window.job.job_id,zip:new Uint8Array(bytes).buffer});
+window.h3studioHost.send({protocol:P,type:'hello',tool:{name:'fake',version:'9.9.9'}});
+</script>`;
+
+/** One imported and finished nine-frame clip, with the timing editor in `tool` (a build folder) or the stand-in above. */
+async function clipWithEditor(root, tool) {
+  const data=path.join(root,'studio'), target=path.join(root,'project'), out=path.join(root,'exports');
+  for(const folder of [target,out])await mkdir(folder);
+  await preset(data);
+  if(!tool){
+    tool=path.join(root,'tool');
+    await mkdir(tool);
+    const zip=storedZip({'index.html':fakeEditor});
+    await writeFile(path.join(tool,'cadence-web-9.9.9.zip'),zip);
+    await writeFile(path.join(tool,'studio-manifest.json'),JSON.stringify({schema:'h3studio.cadence-tool',schema_version:1,
+      name:'fake-editor',version:'9.9.9',protocol:'h3studio.cadence/1',entry:'index.html',zip:'cadence-web-9.9.9.zip',
+      size:zip.length,sha256:createHash('sha256').update(zip).digest('hex')}));
+  }
+  const app=await launch(data,{...process.env,RIFT_FRAME_DEV_RUNTIME:'',RIFT_FRAME_CADENCE_TOOL:tool,
+    RIFT_FRAME_CADENCE_URL:'https://127.0.0.1:9/studio-manifest.json'});
+  const page=await app.firstWindow();
+  await pickFolder(app,target);
+  await page.getByLabel('Motion template',{exact:true}).selectOption('original');
+  await page.getByRole('button',{name:'New project (your own character)'}).click();
+  await expect(card(page,'design')).toBeVisible();
+  const files=[];
+  for(let i=0;i<9;i++){
+    files.push(path.join(root,`f${i}.png`));
+    await writeFile(files[i],png(256,256,(x,y)=>x>60+i*4&&x<150+i*4&&y>30&&y<220?[200,60+i*15,40,255]:[0,0,0,0],true));
+  }
+  await picks(app,files);
+  await page.getByRole('button',{name:'Import original PNG frames',exact:true}).click();
+  await page.getByRole('dialog').getByLabel('Clip name').fill('Idle');
+  await page.getByRole('dialog').getByRole('button',{name:'Choose ordered PNG files'}).click();
+  await expect.poll(async()=>(await state(page)).project.sources.length).toBe(1);
+  const id='pixel-'+(await state(page)).project.sources[0].id;
+  await jump(page,id);
+  await card(page,id).getByRole('button',{name:'Render pixel version'}).click();
+  await expect.poll(async()=>(await state(page)).project.renders.length).toBe(1);
+  await app.evaluate(({dialog})=>{globalThis.toolErrors=[];
+    dialog.showMessageBox=async(_,options)=>{globalThis.toolErrors.push(`${options.message} ${options.detail??''}`);return {response:0};};});
+  const own=card(page,id).getByTestId('clip-cadence');
+  const open=async()=>{
+    const opened=app.waitForEvent('window');
+    await own.getByRole('button',{name:'Edit frames…'}).click();
+    return opened;
+  };
+  return {app,page,own,open,out,cadence:async()=>(await state(page)).project.renders[0].cadence,errors:()=>app.evaluate(()=>globalThis.toolErrors)};
+}
+
+test('frames edited in the timing editor come back, play and are exported', async ({},testInfo) => {
+  const root=await mkdtemp(path.join(tmpdir(),'h3-editor-'));
+  let app;
+  try {
+    const run=await clipWithEditor(root);
+    app=run.app;
+    const {page,own,open,out,cadence,errors}=run;
+    let editor=await open();
+    await expect(editor.locator('#state')).toHaveText(/^loaded Idle.* 1$/);
+    expect(await editor.evaluate(()=>typeof window.studio)).toBe('undefined');
+    await expect(own.getByRole('button',{name:'Editor is open…'})).toBeDisabled();
+    // A result that is not a project is refused in the editor window, which stays open.
+    await editor.evaluate(()=>window.sendBack([1,2,3]));
+    await expect.poll(async()=>(await errors()).length).toBe(1);
+    expect((await errors())[0]).toContain('This file is not a usable edited clip.');
+    await editor.close();
+    await expect(own.getByRole('button',{name:'Edit frames…'})).toBeEnabled();
+    await expect(own.getByTestId('cadence-follows')).toBeVisible();
+
+    const received=path.join(root,'received.beatcel');
+    editor=await open();
+    await expect(editor.locator('#state')).toHaveText(/^loaded/);
+    await writeFile(received,Buffer.from(await editor.evaluate(()=>window.received())));
+    // The stand-in answers with a file built from what it was given: frame 1 held, frame 3 repaired, frame 1 again.
+    const built=path.join(root,'edited.beatcel');
+    execFileSync(process.env.RIFT_FRAME_PYTHON||'python',['-c',`
+import io,json,sys,zipfile
+from PIL import Image
+with zipfile.ZipFile(sys.argv[1]) as z: files={n:z.read(n) for n in z.namelist()}
+info=json.loads(files['beatcel.json']); assert len(info['durations'])==9
+image=Image.open(io.BytesIO(files['cels/00002.png'])).convert('RGBA'); image.paste((1,2,3,255),(0,0,4,4))
+out=io.BytesIO(); image.save(out,'PNG'); files['cels/00009.png']=out.getvalue()
+info['cels'].append({'path':'cels/00009.png','origin':2,'edited':True})
+info['steps']=[{'cel':0,'ms':300},{'cel':9,'ms':100},{'cel':0,'ms':100}]; files['beatcel.json']=json.dumps(info)
+with zipfile.ZipFile(sys.argv[2],'w') as z: [z.writestr(n,d) for n,d in files.items()]
+`,received,built]);
+    await editor.evaluate(bytes=>window.sendBack(bytes),Array.from(await readFile(built)));
+    await expect(own.getByTestId('cadence-custom')).toHaveText('Own frames · 3');
+    await expect(own.getByTestId('cadence-painted')).toHaveText('Repaired pictures: 1, used at 128 px only.');
+    await expect(own.getByTestId('cadence-old-colours')).toHaveCount(0);
+    expect((await cadence()).frames.map(row=>[row[0],row[3]])).toEqual([[0,300],[2,100],[0,100]]);
+    expect(await errors()).toHaveLength(1);
+    await own.screenshot({path:testInfo.outputPath('custom-frames.png')});
+
+    // The large preview shows the repaired picture itself.
+    await card(page,'pixel-'+(await state(page)).project.sources[0].id).getByRole('button',{name:'Enlarge'}).last().click();
+    const large=page.getByRole('dialog');
+    await large.getByRole('button',{name:'Next frame'}).click();
+    await expect(large.getByAltText('Rendered sprite frame')).toHaveAttribute('src',/cadence%2F/);
+    await expect.poll(()=>large.getByAltText('Rendered sprite frame').evaluate(image=>image.naturalWidth)).toBe(128);
+    await page.keyboard.press('Escape');
+
+    await pickFolder(app,out);
+    await jump(page,'export');
+    await card(page,'export').getByRole('button',{name:/^Export finished versions/}).click();
+    await expect.poll(async()=>(await readdir(out)).filter(name=>!name.startsWith('.')).length).toBe(1);
+    const [folder]=(await readdir(out)).filter(name=>!name.startsWith('.'));
+    const [clip]=JSON.parse(await readFile(path.join(out,folder,'character.json'),'utf8')).clips;
+    expect(clip.variants.map(row=>row.durations_ms)).toEqual(clip.variants.map(()=>[300,100,100]));
+    expect(clip.cadence).toMatchObject({custom_frames:true,repaired:{size:128,frames:1}});
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+// With a build of github.com/SlassGear/beat-cel (`pnpm build:studio`), the two programs are checked against each other.
+test('the real timing editor round-trips a clip', async ({},testInfo) => {
+  test.skip(!process.env.RIFT_FRAME_TEST_BEATCEL,'set RIFT_FRAME_TEST_BEATCEL to its output/studio folder');
+  const root=await mkdtemp(path.join(tmpdir(),'h3-beatcel-'));
+  let app;
+  try {
+    const run=await clipWithEditor(root,process.env.RIFT_FRAME_TEST_BEATCEL);
+    app=run.app;
+    const {own,open,cadence,errors}=run;
+    let editor=await open();
+    const steps=editor.getByRole('listbox',{name:'结果'}).getByRole('option');
+    await expect(steps).toHaveCount(9);
+    await editor.getByRole('button',{name:'铺帧'}).click();
+    await expect(steps).toHaveCount(5);
+    await steps.nth(1).click();
+    await editor.getByRole('button',{name:'修像素'}).click();
+    await editor.getByTestId('paint-area').click({position:{x:20,y:20}});
+    await editor.getByRole('button',{name:'完成'}).click();
+    await editor.screenshot({path:testInfo.outputPath('editor.png')});
+    await editor.getByRole('button',{name:'用于 Rift Frame'}).click();
+    await expect(own.getByTestId('cadence-painted')).toBeVisible();
+    expect(await errors()).toEqual([]);
+    const row=await cadence();
+    expect(row.frames.map(step=>step[0])).toEqual([0,2,4,6,8]);
+    expect(row.frames.map(step=>step.length)).toEqual([4,5,4,4,4]);
+    editor=await open();
+    await expect(editor.getByRole('listbox',{name:'结果'}).getByRole('option').nth(1)).toHaveAttribute('title',/已修补/);
+    await editor.getByRole('button',{name:'取消'}).click();
+    await expect(own.getByRole('button',{name:'Edit frames…'})).toBeEnabled();
+    expect(await cadence()).toEqual(row);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
 test('palette post-processing is off by default, edits rules live, keeps profiles and only changes previews when applied',async()=>{
   const root=await mkdtemp(path.join(tmpdir(),'h3-post-'));
   const data=path.join(root,'studio');
@@ -3115,7 +3273,7 @@ test('SG-01 VI header lockup, About nameplate, Plan A loading, SG-02 badge, and 
     const sprite=about.locator('img.about-unit-sprite');
     await expect.poll(()=>sprite.evaluate(img=>[img.naturalWidth,img.naturalHeight,img.width,img.height])).toEqual([64,64,128,128]);
     expect(await sprite.evaluate(img=>getComputedStyle(img).imageRendering)).toBe('pixelated');
-    await expect(about.locator('.about-unit-chip')).toHaveCount(4);
+    await expect(about.locator('.about-unit-chip')).toHaveCount(5);
     await expect(about.locator('.about-unit-chip.current')).toContainText('SG-01');
     await page.screenshot({path:testInfo.outputPath('vi-about-nameplate.png'),animations:'disabled'});
     await about.getByRole('button',{name:/SG-02/}).click();

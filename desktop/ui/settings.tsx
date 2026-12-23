@@ -7,7 +7,7 @@ import {Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, Dia
 import {Label} from '@/components/ui/label';
 import {RadioGroup, RadioGroupItem} from '@/components/ui/radio-group';
 import {translate, useI18n, type Issue, type Locale, type Message, type Preferences, type Theme} from './i18n';
-import type {H3Readiness, Invoke, SetupNotice, State} from './types';
+import type {H3Readiness, Invoke, MattingStatus, SetupNotice, State} from './types';
 import {h3DisplayPhase, SetupGuide} from './setup-guide';
 import {EngineSection, engineName} from './engine-settings';
 import {PreviewBackgroundSwitch} from './preview-background';
@@ -38,10 +38,10 @@ export function H3Status({state,setupPending,onOpen}:{state?:State;setupPending:
   </div>;
 }
 
-export function Settings({trigger,preferences,setPreferences,state,run,background,setupNotice,mattingIssue,setupPending,mattingPending,
+export function Settings({trigger,preferences,setPreferences,state,run,background,setupNotice,toolIssues,setupPending,toolPending,
   section,onSectionChange,update}: {trigger:ReactElement; preferences:Preferences; update:ReturnType<typeof useUpdateCheck>;
   setPreferences:(change:Partial<Preferences>)=>void; state?:State; run:Invoke; background:Invoke; section?:'appearance'|'h3';
-  setupNotice?:SetupNotice; mattingIssue?:Issue; setupPending:boolean; mattingPending:boolean;
+  setupNotice?:SetupNotice; toolIssues:Record<WebTool,Issue|undefined>; setupPending:boolean; toolPending:Record<WebTool,boolean>;
   onSectionChange:(section?:'appearance'|'h3')=>void}) {
   const {t} = useI18n();
   return <Dialog open={!!section} onOpenChange={open=>onSectionChange(open?'appearance':undefined)}>
@@ -80,7 +80,8 @@ export function Settings({trigger,preferences,setPreferences,state,run,backgroun
           </section>
           <UpdateSection preferences={preferences} setPreferences={setPreferences} release={state?.release}
             info={update.info} checking={update.checking} check={()=>void update.check()}/>
-          {state&&<MattingSection state={state} background={background} pending={mattingPending} issue={mattingIssue}/>}
+          {state&&(['matting','cadence'] as const).map(name=><ToolSection key={name} name={name} tool={name==='matting'?state.matting:state.cadence_tool}
+            background={background} pending={toolPending[name]} issue={toolIssues[name]}/>)}
           <CommandLineSection/>
         </Tabs.Content>
         <Tabs.Content className="settings-body" value="h3">
@@ -97,20 +98,22 @@ export function Settings({trigger,preferences,setPreferences,state,run,backgroun
   </Dialog>;
 }
 
-function MattingSection({state,background,pending,issue}:{state:State;background:Invoke;pending:boolean;issue?:Issue}) {
+type WebTool='matting'|'cadence';
+
+/** A tool that runs in its own window and is updated apart from Studio: its version and a manual update check. */
+function ToolSection({name,tool,background,pending,issue}:{name:WebTool;tool?:MattingStatus;background:Invoke;pending:boolean;issue?:Issue}) {
   const {t,locale}=useI18n();
-  const tool=state.matting;
   if(!tool)return null;
   const checking=pending||tool.checking;
   const error=issue??(tool.error?{key:tool.error}:undefined);
   const checked=tool.checked_at?new Date(tool.checked_at*1000).toLocaleString(locale):null;
-  return <section><div className="eyebrow">{t('matte.title')}</div>
-    <h3>{t('matting.windowTitle')} <Badge variant="secondary">{tool.version?`v${tool.version}`:t('settings.notInstalled')}</Badge></h3>
+  return <section aria-label={t(`${name}.windowTitle`)}><div className="eyebrow">{t(name==='matting'?'matte.title':'cadence.title')}</div>
+    <h3>{t(`${name}.windowTitle`)} <Badge variant="secondary">{tool.version?`v${tool.version}`:t('settings.notInstalled')}</Badge></h3>
     <p>{t('matting.description')}</p>
     {tool.origin&&<p>{t(`matting.origin.${tool.origin}`)}</p>}
     {checked&&!error&&!checking&&<p role="status">{t('matting.checked',{time:checked,version:tool.latest??tool.version??'—'})}</p>}
     {error&&!checking&&<p className="notice">{translate(t,error)}</p>}
     <div className="inline wrap"><Button variant="outline" disabled={checking}
-      onClick={()=>void background('matting.update')}>{t(checking?'matting.checking':'matting.check')}</Button></div>
+      onClick={()=>void background(`${name}.update`)}>{t(checking?'matting.checking':'matting.check')}</Button></div>
   </section>;
 }

@@ -1,6 +1,6 @@
 """Where the files that ship beside the code are, for every way Rift Frame is installed.
 
-- desktop: `<bundle>/source` next to `sample`, `presets`, `skills`, `matting` and `runtime-pin.txt`;
+- desktop: `<bundle>/source` next to `sample`, `presets`, `skills`, `matting`, `cadence` and `runtime-pin.txt`;
 - checkout: `src` next to `examples` and `skills`;
 - wheel: `<prefix>/share/rift-frame/` with `examples` and `skills`, put there by pip or uv.
 """
@@ -22,7 +22,7 @@ class Resources:
     presets: Path
     skills: Path
     pin: Path | None = None
-    matting: Path | None = None
+    tools: Path | None = None  # holds `matting` and `cadence`
     checkout: Path | None = None
 
 
@@ -31,7 +31,7 @@ def locate(source=None, prefix=None):
     root = source.parent
     if (root / "runtime-pin.txt").is_file():
         return Resources("desktop", source, root / "sample", root / "presets", root / "skills",
-                         root / "runtime-pin.txt", root / "matting")
+                         root / "runtime-pin.txt", root)
     if source.name == "src" and (root / "examples/desktop").is_dir():
         return Resources("checkout", source, root / "examples/desktop", root / "examples/presets", root / "skills", checkout=root)
     share = Path(prefix or sys.prefix) / "share/rift-frame"

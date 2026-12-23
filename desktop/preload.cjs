@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('studio', Object.freeze({
   openOfflineDownloads: () => ipcRenderer.invoke('studio:offline-downloads'),
   openSlassgear: (pathSuffix = '') => ipcRenderer.invoke('studio:open-slassgear', pathSuffix),
   matting: (project, source, label) => ipcRenderer.invoke('studio:matting', {project, source, label}),
+  cadence: request => ipcRenderer.invoke('studio:cadence', request),
   commandLine: action => ipcRenderer.invoke('studio:cli', action),
   preferences: change => ipcRenderer.invoke('studio:preferences', change),
   confirmEdits: () => ipcRenderer.invoke('studio:confirm-edits'),

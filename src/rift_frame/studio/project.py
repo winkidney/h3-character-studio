@@ -676,8 +676,8 @@ class Project:
                 names.add(folder_name)
                 clip["folder"], clip["variants"] = folder_name, []
 
-                def thin(path, scratch):
-                    return cadence.variant(render, path, scratch) if cadence else path
+                def thin(path, scratch, size=None):
+                    return cadence.variant(render, path, scratch, size) if cadence else path
 
                 if cadence and cadence.summary(render):
                     clip["cadence"] = cadence.summary(render)
@@ -693,7 +693,7 @@ class Project:
                                      {"label": f'{render["label"]} · {render["direction"]}'})
                     if post:
                         path = post.variant(render, variant, stage / ".post" / folder_name / str(variant["size"]))
-                    path = thin(path, stage / ".cadence" / folder_name / str(variant["size"]))
+                    path = thin(path, stage / ".cadence" / folder_name / str(variant["size"]), variant["size"])
                     clip["variants"].append({"size": variant["size"],
                                              **copy_variant(path, stage / folder_name / str(variant["size"]))})
                 if inputs:

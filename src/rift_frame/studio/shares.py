@@ -210,6 +210,8 @@ def result_files(root, data):
     for render in data["renders"]:
         for variant in render["variants"]:
             files.update(render_files(root, variant))
+    for render, steps in (data.get("cadence") or {}).get("edits", {}).items():
+        files.update({cadence.painted_path(render, row["paint"]): row["paint"]["sha256"] for row in steps if row.get("paint")})
     return files
 
 
@@ -285,7 +287,7 @@ def sample_result(store, snapshot, recipe_for):
              "export_ids": [row["id"] for row in renders if row["id"] in explicit]}
     return {"sources": list(included.values()), "renders": renders, "canvas_draft": draft,
             "cadence": cadence.shared(snapshot.get("cadence"), groups=take_owners(included.values(), active),
-                                      renders={row["id"]: row["frame_count"] for row in renders}),
+                                      renders=renders),
             "pixel_draft": {k: v for k, v in snapshot["pixel_draft"].items() if k in active or k in included}}
 
 
@@ -475,7 +477,7 @@ def populate(store, definition_path, result_path=None, *, definition_sha=None, c
         settings["canvas_draft"], settings["pixel_draft"] = result["canvas_draft"], result["pixel_draft"]
         if "cadence" in result:
             store.set("cadence", cadence.shared(result["cadence"], groups=take_owners(result["sources"], {row["id"] for row in actions}),
-                                                renders={row["id"]: row["frame_count"] for row in result["renders"]}))
+                                                renders=result["renders"]))
     store.save_workspace({"action_nodes": actions, "global_prompt": motion.prompt_layer(settings["global_prompt"]),
                           "template_traits": settings["global_prompt"].get("retention_analysis"),
                           "canvas_draft": canvas.workspace(store, settings["canvas_draft"], actions),

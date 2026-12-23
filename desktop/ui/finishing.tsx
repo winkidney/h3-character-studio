@@ -282,7 +282,7 @@ export function FinishingCard({project,state,branch,actions,sources,current,pinn
         </NativeSelect></Field>
       {pick?.skipped&&<small className="muted">{t('board.exportSkipped')}</small>}
       <InlinePreview project={project} picked={shown.id} player={branch+'/result'}/>
-      <ClipCadence key={shown.id} project={project} actions={actions} render={shown} run={run} busy={busy}/>
+      <ClipCadence key={shown.id} project={project} state={state} actions={actions} render={shown} run={run} busy={busy}/>
     </>}
   </div>;
 }

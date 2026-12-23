@@ -126,6 +126,10 @@ WORKER = {
     "cadence.override": CliCommand("cadence set", {"groups": "targets", "settings": "=one option per setting, or --reset"}),
     "cadence.frames": CliCommand("cadence frames", {"render": "version", "frames": "frames", "copy": "copy"}),
     "cadence.scores": CliCommand("cadence scores", {"render": "version", "size": "size"}),
+    "cadence.export": CliCommand("cadence export", {"render": "version", "size": "size", "folder": "folder"}),
+    "cadence.import": CliCommand("cadence import", {"render": "version", "path": "file"}),
+    "cadence.path": CliCommand("cadence tool"),
+    "cadence.update": CliCommand("cadence tool-update", {"quiet": "=a command always reports", "max_age": "=always asks again"}),
     "asset.path": PATHS,
     "preset.asset": PATHS,
     "sample.asset": PATHS,
@@ -147,6 +151,8 @@ DESKTOP = {
     "studio:read": GuiOnly("Carries the worker requests above"),
     "studio:matting": GuiOnly("Opens the matting workshop, which needs a person at the brush. `source matte-export` and "
                               "`source matte-import` exchange the same files"),
+    "studio:cadence": GuiOnly("Opens the timing editor, which needs a person looking at the clip. `cadence frames`, `cadence export` "
+                              "and `cadence import` do the same from files"),
     "studio:reveal": GuiOnly("Shows a file in the file manager; commands print its path"),
     "studio:offline-downloads": GuiOnly("Opens a web page in the browser"),
     "studio:open-slassgear": GuiOnly("Opens a web page in the browser"),

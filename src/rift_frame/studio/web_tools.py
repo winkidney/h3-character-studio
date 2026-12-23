@@ -1,11 +1,13 @@
-"""The matting workshop, versioned and updated apart from Studio (ADR 0007).
+"""Web pages opened in a window of their own: the matting workshop (SG-02) and the timing editor (SG-06). They are
+versioned and updated apart from Studio (ADR 0007).
 
-The website publishes ``studio-manifest.json`` beside ``matting-web-<version>.zip``.
-Studio keeps verified copies under ``<home>/tools/matting/<version>/`` and opens the
+The website publishes ``studio-manifest.json`` beside ``<tool>-web-<version>.zip``.
+Studio keeps verified copies under ``<home>/tools/<tool>/<version>/`` and opens the
 newest one whose protocol it speaks. Copies come from the website, the copy shipped
-with the app, or an offline bundle's ``matting/`` folder.
+with the app, or an offline bundle's ``<tool>/`` folder.
 """
 from concurrent.futures import Future
+from dataclasses import dataclass
 import hashlib
 import io
 import json
@@ -28,9 +30,24 @@ try:
 except ImportError:
     LZMAError = RuntimeError  # zipfile reports an unavailable codec as RuntimeError.
 
-MANIFEST_URL = "https://slassgear.com/apps/matting/studio-manifest.json"
-SCHEMA = "h3studio.matting-tool"
-PROTOCOL = "h3studio.matting/1"
+
+
+@dataclass(frozen=True)
+class Kind:
+    folder: str
+    protocol: str
+
+    @property
+    def url(self):
+        return f"https://slassgear.com/apps/{self.folder}/studio-manifest.json"
+
+    @property
+    def schema(self):
+        return f"h3studio.{self.folder}-tool"
+
+
+MATTING = Kind("matting", "h3studio.matting/1")
+CADENCE = Kind("cadence", "h3studio.cadence/1")
 MAX_MANIFEST = 64 * 1024
 MAX_ZIP = 64 * 1024**2
 MAX_UNPACKED = 256 * 1024**2
@@ -49,20 +66,20 @@ def version_key(version):
     return tuple(int(part) for part in match.groups())
 
 
-def validate(manifest):
+def validate(manifest, kind):
     """Return the manifest if Studio can use it; raise Notice otherwise."""
-    if not (isinstance(manifest, dict) and manifest.get("schema") == SCHEMA and manifest.get("schema_version") == 1
+    if not (isinstance(manifest, dict) and manifest.get("schema") == kind.schema and manifest.get("schema_version") == 1
             and isinstance(manifest.get("name"), str) and 0 < len(manifest["name"]) <= 80
             and isinstance(manifest.get("zip"), str) and ZIP_NAME.fullmatch(manifest["zip"])
             and type(manifest.get("size")) is int and 0 < manifest["size"] <= MAX_ZIP
             and re.fullmatch(r"[0-9a-f]{64}", str(manifest.get("sha256", "")))
             and manifest.get("entry", "index.html") == "index.html"):
-        raise Notice("matting.badManifest", "The matting workshop manifest is not valid")
+        raise Notice("matting.badManifest", "The workshop manifest is not valid")
     try:
         version_key(manifest.get("version"))
     except ValueError as error:
         raise Notice("matting.badManifest", str(error)) from error
-    if manifest.get("protocol") != PROTOCOL:
+    if manifest.get("protocol") != kind.protocol:
         raise Notice("matting.protocol", f"This workshop speaks {manifest.get('protocol')}; update Studio to use it",
                      {"protocol": str(manifest.get("protocol"))[:40]})
     return manifest
@@ -73,7 +90,7 @@ def unpack(data, target):
     with zipfile.ZipFile(io.BytesIO(data)) as bundle:
         members = [m for m in bundle.infolist() if not m.is_dir()]
         if len(members) > MAX_FILES or sum(m.file_size for m in members) > MAX_UNPACKED:
-            raise Notice("matting.badManifest", "The matting workshop package is too large")
+            raise Notice("matting.badManifest", "The workshop package is too large")
         for member in members:
             pure = PurePosixPath(member.filename)
             if pure.is_absolute() or not pure.parts or any(p in ("", ".", "..") for p in pure.parts) or "\\" in member.filename:
@@ -107,11 +124,11 @@ def read_local(path, limit):
         return stream.read(limit + 1)
 
 
-class MattingTool:
-    def __init__(self, home, bundled=None, *, url=MANIFEST_URL, opener=urllib.request.urlopen):
-        self.root = Path(home) / "tools" / "matting"
+class WebTool:
+    def __init__(self, home, bundled=None, *, kind=MATTING, url=None, opener=urllib.request.urlopen):
+        self.kind, self.root = kind, Path(home) / "tools" / kind.folder
         self.bundled = Path(bundled) if bundled else None
-        self.url, self.opener = url, opener
+        self.url, self.opener = url or kind.url, opener
         self.checked = None
         self._update_lock = threading.Lock()
         self._checking = None
@@ -124,7 +141,7 @@ class MattingTool:
         for folder in self.root.iterdir():
             try:
                 manifest = json.loads((folder / "tool.json").read_text(encoding="utf-8"))
-                validate(manifest)
+                validate(manifest, self.kind)
             except (OSError, ValueError):
                 continue  # half-written or foreign folders are ignored, never opened
             if folder.name == manifest["version"] and (folder / "index.html").is_file():
@@ -151,7 +168,7 @@ class MattingTool:
         return info
 
     def install(self, manifest, data, origin):
-        validate(manifest)
+        validate(manifest, self.kind)
         if len(data) != manifest["size"] or hashlib.sha256(data).hexdigest() != manifest["sha256"]:
             raise Notice("matting.checksum", "The downloaded workshop does not match its manifest")
         target = self.root / manifest["version"]
@@ -167,7 +184,7 @@ class MattingTool:
                 try:
                     unpack(data, staging)
                 except (zipfile.BadZipFile, EOFError, RuntimeError, zlib.error, LZMAError) as error:
-                    raise Notice("matting.badManifest", f"Could not read the matting workshop archive: {error}") from error
+                    raise Notice("matting.badManifest", f"Could not read the workshop archive: {error}") from error
                 # tool.json last: a folder without it is never treated as installed.
                 (staging / "tool.json").write_text(json.dumps(dict(manifest, origin=origin, installed_at=int(time.time())),
                                                               indent=2, ensure_ascii=False), encoding="utf-8")
@@ -199,8 +216,8 @@ class MattingTool:
                     return None
                 raise
             if len(data) > MAX_MANIFEST:
-                raise Notice("matting.badManifest", "The matting workshop manifest is too large")
-            manifest = validate(json.loads(data))
+                raise Notice("matting.badManifest", "The workshop manifest is too large")
+            manifest = validate(json.loads(data), self.kind)
             current = self.installed()
             if current and version_key(current[0]["version"]) >= version_key(manifest["version"]):
                 return Path(current[0]["path"])
@@ -208,7 +225,7 @@ class MattingTool:
         except Notice:
             raise
         except (OSError, ValueError) as error:
-            raise Notice("matting.badManifest", f"Could not install the local matting workshop: {error}") from error
+            raise Notice("matting.badManifest", f"Could not install the local workshop: {error}") from error
 
     def read(self, url, limit):
         parsed = urllib.parse.urlsplit(url)
@@ -223,7 +240,7 @@ class MattingTool:
         return data
 
     def update(self, *, max_age=None):
-        """Fetch the website manifest and install a newer workshop. Returns status()."""
+        """Fetch the website manifest and install a newer copy. Returns status()."""
         with self._update_lock:
             checking = self._checking
             recent = max_age is not None and self.checked and time.time() - self.checked["at"] < max_age
@@ -251,7 +268,7 @@ class MattingTool:
 
     def _check_website(self):
         try:
-            manifest = validate(json.loads(self.read(self.url, MAX_MANIFEST)))
+            manifest = validate(json.loads(self.read(self.url, MAX_MANIFEST)), self.kind)
             current = self.current()
             if not current or version_key(manifest["version"]) > version_key(current["version"]):
                 self.install(manifest, self.read(urllib.parse.urljoin(self.url, manifest["zip"]), manifest["size"]), "online")

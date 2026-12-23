@@ -10,7 +10,8 @@ export type Template = {id: string; title: string} & Record<typeof fields[number
 export type Fit = 'canvas' | 'original';
 export type Image = {id: string; path: string; label: string; sha256: string; size?: [number, number]; fit?: Fit;
   provenance: {provider: string; direction?: Direction; design?: string; job?: string; source?:string}};
-export type Frame = {path: string; duration: string; pts: string; source_index?: number; source_pts?: string};
+/** `painted`: repaired in the timing editor, with its colours already in place. */
+export type Frame = {painted?: boolean; path: string; duration: string; pts: string; source_index?: number; source_pts?: string};
 export type Version = {number: number; created: number};
 export type Source = {id: string; label: string; size: [number, number]; direction: Direction; frames: Frame[];
   version: Version;
@@ -26,9 +27,11 @@ type NumberControl = {default:number; min:number; max:number; integer?:boolean};
 /** `fps` frames are kept per second of the clip; `speed` then stretches what is left. */
 export type Cadence = {enabled: boolean; speed: number; fps: number};
 /** The settings in force for one finished version, which of them are its own, and the frames to play when it is on:
- * frame number, duration, start (exact seconds) and milliseconds. `custom` counts frames chosen by hand. */
+ * frame number, duration, start (exact seconds), milliseconds and, for a frame repaired in the timing editor, the
+ * picture that replaces it at one size. `custom` counts frames chosen by hand. */
 export type RenderCadence = Cadence & {group: string; own: Partial<Cadence>; custom: number; reuse: string|null;
-  frames: [number, string, string, number][]|null};
+  frames: [number, string, string, number, {size:number; path:string}?][]|null;
+  painted: {size:number; frames:number; old_colours:boolean}|null};
 export type Render = {cadence: RenderCadence; id: string; label: string; direction: Direction; source: string; variants: Variant[]; visual_approval: string;
   version: Version; options: {loop?: boolean; foot_contact?: unknown; tail_sway?: unknown; motion_regions?: unknown}; frame_count: number; finishing?: {mode:FinishingMode; repaired_pixels?:number}};
 export type JobState = 'queued'|'running'|'reconcile'|'cancelling'|'unknown'|'done'|'failed'|'cancelled'|'interrupted';
@@ -151,7 +154,7 @@ export type State = {project: Project | null; recent: string[]; release: string;
   model_groups: Record<ModelGroupName, ModelGroup>;
   sources: {models:string|null; runtime:string|null; default_models:string; default_runtime:string};
   export_progress?: SetupProgress|null;
-  matting?: MattingStatus;
+  matting?: MattingStatus; cadence_tool?: MattingStatus;
   h3: H3Readiness | null; setup_progress: SetupProgress | null; native_active:boolean; legacy_shutdown_failed?:boolean;
   engine?:EngineState};
 export type Engine = 'comfyui'|'tela'|'api';
@@ -176,12 +179,14 @@ declare global {
   interface Window {
     studio: {
       call: <T=State>(method: string, params?: Record<string,unknown>) => Promise<Reply<T>>;
-      choose: (kind: 'folder'|'png'|'frames'|'graph'|'runtime'|'bundle'|'matte'|'video'|'weights') => Promise<string[]>;
+      choose: (kind: 'folder'|'png'|'frames'|'graph'|'runtime'|'bundle'|'matte'|'beatcel'|'video'|'weights') => Promise<string[]>;
       reveal: (path: string) => Promise<boolean>;
       openOfflineDownloads: () => Promise<boolean>;
       openSlassgear: (pathSuffix?: string) => Promise<boolean>;
       matting: (project: string, source: string, label: string) =>
         Promise<{ok: true; result: {status: 'imported'|'cancelled'|'busy'; source?: string}} | {ok: false; issue: Issue}>;
+      cadence: (request: {project: string; render: string; size: number; rate: number; label: string}) =>
+        Promise<Reply<{status: 'imported'|'cancelled'|'busy'}>>;
       commandLine: (action: 'status'|'install'|'remove') => Promise<Reply<CommandLineTool>>;
       preferences: (change?: Partial<Preferences>) => Promise<Preferences>;
       onClosing: (callback: () => void) => () => void;

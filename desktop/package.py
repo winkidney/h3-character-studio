@@ -118,21 +118,25 @@ def make_desktop(args, stage, scratch, seed):
         shutil.copyfile(REPO / file, stage / "licenses" / file)
     if args.runtime_manifest:
         (stage / "runtime-pin.txt").write_text(sha256(args.runtime_manifest) + "\n", encoding="utf-8")
-    if args.matting_tool:
-        copy_matting_tool(args.matting_tool, stage / "matting")
+    for name, folder in web_tools(args):
+        copy_web_tool(folder, stage / name)
 
 
-def copy_matting_tool(folder, target):
-    """Copy a verified studio-manifest.json and its ZIP: the first-run copy of the matting workshop."""
+def web_tools(args):
+    return [(name, folder) for name, folder in (("matting", args.matting_tool), ("cadence", args.cadence_tool)) if folder]
+
+
+def copy_web_tool(folder, target):
+    """Copy a verified studio-manifest.json and its ZIP: the first-run copy of a tool that runs in its own window."""
     manifest = json.loads((folder / "studio-manifest.json").read_text(encoding="utf-8"))
     zip_path = folder / Path(manifest["zip"]).name
     if zip_path.stat().st_size != manifest["size"] or sha256(zip_path) != manifest["sha256"]:
-        raise SystemExit("The matting workshop ZIP does not match studio-manifest.json")
+        raise SystemExit(f"The ZIP in {folder} does not match studio-manifest.json")
     target.mkdir(parents=True)
     shutil.copyfile(folder / "studio-manifest.json", target / "studio-manifest.json")
     shutil.copyfile(zip_path, target / zip_path.name)
-    return [("matting/studio-manifest.json", sha256(target / "studio-manifest.json")),
-            ("matting/" + zip_path.name, manifest["sha256"])]
+    return [(f"{target.name}/studio-manifest.json", sha256(target / "studio-manifest.json")),
+            (f"{target.name}/{zip_path.name}", manifest["sha256"])]
 
 
 def make_runtime(args, stage, scratch, seed):
@@ -229,8 +233,8 @@ def make_bundle(args):
         place(source, out / tools["name"])
         info["tela"]["ffmpeg"] = dict(tools, version=lock["ffmpeg"]["version"])
         sums[tools["name"]] = tools["sha256"]
-    if args.matting_tool:
-        sums.update(copy_matting_tool(args.matting_tool, out / "matting"))
+    for name, folder in web_tools(args):
+        sums.update(copy_web_tool(folder, out / name))
     name = f"rift-frame-offline-{VERSION}-{platform}.json"
     (out / name).write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
     sums[name] = sha256(out / name)
@@ -256,7 +260,9 @@ def main():
     parser.add_argument("--tela-archive", type=lambda p: Path(p).resolve(strict=True),
                         help="The pinned tela release archive; the bundle then also serves the tela engine")
     parser.add_argument("--matting-tool", type=lambda p: Path(p).resolve(strict=True),
-                        help="Folder from chroma-key-workbench-web `pnpm build:studio` (output/studio)")
+                        help="Folder from Null Matte `pnpm build:studio` (output/studio)")
+    parser.add_argument("--cadence-tool", type=lambda p: Path(p).resolve(strict=True),
+                        help="Folder from Beat Cel `pnpm build:studio` (output/studio)")
     args = parser.parse_args()
     if args.kind == "offline-bundle":
         return make_bundle(args)

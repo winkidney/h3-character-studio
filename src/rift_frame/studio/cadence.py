@@ -10,6 +10,8 @@ from functools import lru_cache
 from math import isqrt
 from pathlib import Path
 import json
+import re
+import shutil
 
 import numpy as np
 from PIL import Image
@@ -22,6 +24,8 @@ from .pixels import finish_manifest, read_png
 FIELDS = {"enabled": False, "speed": 1, "fps": 12}
 LIMITS = {"speed": (.1, 4), "fps": (1, 60)}
 MAX_STEPS = 1024
+PAINT_FILE = re.compile(r"[0-9a-f]{32}/\d{5}\.png")
+DIGEST = re.compile(r"[0-9a-f]{64}")
 
 
 # ---------------------------------------------------------------- settings
@@ -40,8 +44,9 @@ def field(name, value):
     return int(value) if value == int(value) else value
 
 
-def steps(value, count):
-    """A custom frame list: `[{index, duration}]`, durations in exact seconds at normal speed."""
+def steps(value, count, *, sizes=()):
+    """A custom frame list: `[{index, duration}]`, durations in exact seconds at normal speed. With `sizes`, frames
+    repaired in the timing editor keep `paint`: the picture that stands in for the frame at one size."""
     if not isinstance(value, list) or not 1 <= len(value) <= MAX_STEPS:
         raise ValueError(f"Give 1–{MAX_STEPS} frames")
     rows = []
@@ -52,6 +57,12 @@ def steps(value, count):
         if not Fraction(1, 1000) <= duration <= 60:
             raise ValueError("Frame durations must be 1 ms to 60 seconds")
         rows.append({"index": index, "duration": str(duration)})
+        paint = row.get("paint") if sizes else None
+        if paint:
+            if not (paint["size"] in sizes and PAINT_FILE.fullmatch(paint["file"]) and DIGEST.fullmatch(paint["sha256"])
+                    and isinstance(paint["colour"], str) and len(paint["colour"]) <= 80):
+                raise ValueError("Invalid repaired frame")
+            rows[-1]["paint"] = {key: paint[key] for key in ("size", "file", "sha256", "colour")}
     return rows
 
 
@@ -64,14 +75,14 @@ def settings(value):
 
 def shared(value, *, groups=(), renders=None):
     """What a shared project carries, cleaned: overrides of `groups` (the part before the direction) and the frame
-    lists of `renders`, a map of finished version id to frame count."""
+    lists of `renders`, the finished versions that travel with it."""
     if value is not None and not isinstance(value, dict):
         raise ValueError("Invalid frame thinning settings")
-    value, renders = settings(value), renders or {}
+    value, renders = settings(value), {row["id"]: row for row in renders or ()}
     return {**{key: field(key, value[key]) for key in FIELDS},
             "overrides": {group: {key: field(key, row) for key, row in own.items()}
                           for group, own in value["overrides"].items() if group.split("/")[0] in groups},
-            "edits": {id: steps(row, renders[id]) for id, row in value["edits"].items() if id in renders}}
+            "edits": {id: steps(row, renders[id]["frame_count"], sizes=[v["size"] for v in renders[id]["variants"]]) for id, row in value["edits"].items() if id in renders}}
 
 
 def set_global(p, changes):
@@ -105,16 +116,48 @@ def edit(p, render, frames=None, source=None):
     if source is not None:
         if source not in value["edits"]:
             raise ValueError("That version has no custom frames")
+        # Without its repaired pixels: they were drawn over the pictures of that version.
         frames = value["edits"][source]
-    if frames is None:
+    store(p, record, None if frames is None else steps(frames, record["frame_count"]))
+
+
+def store(p, record, rows):
+    value, render = settings(p.get("cadence")), record["id"]
+    if rows is None:
         value["edits"].pop(render, None)
     else:
-        value["edits"][render] = steps(frames, record["frame_count"])
+        value["edits"][render] = rows
         group = ops.render_group(record, {record["source"]: p.artifact(record["source"], "source")}, p.get("action_nodes") or [])
         own = value["overrides"].get(group, {})
         if not {**value, **own}["enabled"]:
             value["overrides"][group] = {**own, "enabled": True}
     p.set("cadence", value)
+    used, folder = {row["paint"]["file"].split("/")[0] for row in rows or () if "paint" in row}, paint_root(p, render)
+    for old in folder.iterdir() if folder.is_dir() else ():
+        if old.name not in used:
+            shutil.rmtree(old, ignore_errors=True)
+
+
+def paint_root(p, render):
+    """Repaired pictures live with the version, so deleting it removes them."""
+    return p.owned("assets", render) / "cadence"
+
+
+def painted_path(render, paint):
+    return f"assets/{render}/cadence/{paint['file']}"
+
+
+def painted_file(root, render, paint):
+    file = core.contained(root, painted_path(render, paint))
+    if not file.is_file() or core.digest(file) != paint["sha256"]:
+        raise Notice("cadence.paintChanged", "A repaired frame is missing or changed on disk; edit the clip's frames again, "
+                     "or clear its custom frames")
+    return file
+
+
+def colour(post):
+    """Which palette post-processing a picture carries: repaired pixels were drawn on those colours."""
+    return post.get("digest") or "" if post and post.get("enabled") else ""
 
 
 def regroup(p, before):
@@ -169,24 +212,37 @@ def timing(durations, fps, speed, custom=None):
     return tuple(out)
 
 
-def resolve(render, group, value):
-    """Everything about one finished version: its own fields, the values in force and, when on, the frames to play."""
+def resolve(render, group, value, colours=""):
+    """Everything about one finished version: its own fields, the values in force and, when on, the frames to play.
+    A repaired frame carries a fifth item, `{size, path}` of the picture that replaces it."""
     own, custom = value["overrides"].get(group, {}), value["edits"].get(render["id"])
     used = {key: own.get(key, value[key]) for key in FIELDS}
-    row = {"group": group, **used, "own": own, "custom": len(custom) if custom else 0, "frames": None}
+    paints = [step["paint"] for step in custom or () if "paint" in step]
+    row = {"group": group, **used, "own": own, "custom": len(custom) if custom else 0, "frames": None,
+           "painted": {"size": paints[0]["size"], "frames": len({paint["file"] for paint in paints}),
+                       "old_colours": any(paint["colour"] != colours for paint in paints)} if paints else None}
     if used["enabled"]:
         row["frames"] = timing(tuple(frame["duration"] for frame in render["variants"][0]["frames"]), used["fps"], used["speed"],
                                tuple((step["index"], step["duration"]) for step in custom) if custom else None)
+        if paints:
+            row["frames"] = tuple((*played, {"size": step["paint"]["size"], "path": painted_path(render["id"], step["paint"])})
+                                  if "paint" in step else played for played, step in zip(row["frames"], custom, strict=True))
     return row
+
+
+def resolved(p, render):
+    snapshot = p.snapshot()
+    describe(snapshot)
+    return next(row["cadence"] for row in snapshot["renders"] if row["id"] == render)
 
 
 def describe(snapshot):
     """Add `cadence` to a project snapshot and to each finished version in it, for the app and the command line."""
     value = snapshot["cadence"] = settings(snapshot.get("cadence"))
     sources = {row["id"]: row for row in snapshot["sources"]}
-    groups = {}
+    groups, colours = {}, colour(snapshot.get("postprocess"))
     for render in snapshot["renders"]:
-        render["cadence"] = resolve(render, ops.render_group(render, sources, snapshot["action_nodes"] or []), value)
+        render["cadence"] = resolve(render, ops.render_group(render, sources, snapshot["action_nodes"] or []), value, colours)
         groups.setdefault(render["cadence"]["group"], []).append(render)
     for rows in groups.values():
         edited = [row for row in ops.newest_first(rows) if row["cadence"]["custom"]]
@@ -243,26 +299,39 @@ class Exporter:
     def __init__(self, p):
         snapshot = p.snapshot()
         describe(snapshot)
+        self.root, self.edits = p.root, snapshot["cadence"]["edits"]
         self.rows = {row["id"]: row["cadence"] for row in snapshot["renders"]}
 
     def summary(self, render):
         """The entry in `character.json`, or None when the clip is exported whole."""
         row = self.rows[render["id"]]
         return {"fps": None if row["custom"] else row["fps"], "speed": row["speed"], "custom_frames": bool(row["custom"]),
+                **({"repaired": {"size": row["painted"]["size"], "frames": row["painted"]["frames"]}} if row["painted"] else {}),
                 "source_frames": render["frame_count"], "frames": len(row["frames"])} if row["enabled"] else None
 
-    def variant(self, render, path, directory):
-        """Write the thinned copy of the variant folder whose manifest is `path`; return the new manifest's path."""
+    def variant(self, render, path, directory, size=None):
+        """Write the thinned copy of the variant folder whose manifest is `path`; return the new manifest's path.
+        `size` None stands for the frames before pixel processing, which repaired pixels do not fit."""
         summary = self.summary(render)
-        return write(Path(path), self.rows[render["id"]]["frames"], summary, Path(directory)) if summary else path
+        if not summary:
+            return path
+        paints = [step.get("paint") for step in self.edits.get(render["id"], ())]
+        painted = {i: painted_file(self.root, render["id"], paint) for i, paint in enumerate(paints) if paint and paint["size"] == size}
+        return write(Path(path), self.rows[render["id"]]["frames"], summary, Path(directory), painted)
 
 
-def write(path, rows, summary, directory):
-    """Like `export_frames`, but a frame shown several times takes one place in the atlas."""
+def write(path, rows, summary, directory, painted):
+    """Like `export_frames`, but a picture shown several times takes one place in the atlas. `painted` maps a step to
+    the repaired picture it shows."""
     manifest = json.loads(path.read_text(encoding="utf-8"))
     images = {}
-    for index, *_ in rows:
-        if index not in images:
+    keys = [str(painted[i]) if i in painted else row[0] for i, row in enumerate(rows)]
+    for key, (index, *_) in zip(keys, rows, strict=True):
+        if key in images:
+            continue
+        if isinstance(key, str):
+            images[key] = read_png(Path(key)).convert("RGBA")
+        else:
             entry = manifest["frames"][index]
             file = core.contained(path.parent, entry["path"])
             if core.digest(file) != entry["sha256"]:
@@ -271,19 +340,19 @@ def write(path, rows, summary, directory):
             images[index] = read_png(file).convert("RGBA")
     width, height = manifest["size"]
     columns = min(8, len(images))
-    places = {index: ((i % columns) * (width + 2) + 1, (i // columns) * (height + 2) + 1) for i, index in enumerate(images)}
+    places = {key: ((i % columns) * (width + 2) + 1, (i // columns) * (height + 2) + 1) for i, key in enumerate(images)}
     atlas = Image.new("RGBA", (columns * (width + 2), -(-len(images) // columns) * (height + 2)))
-    for index, place in places.items():
-        atlas.paste(images[index], place)
+    for key, place in places.items():
+        atlas.paste(images[key], place)
     (directory / "frames").mkdir(parents=True)
     entries = []
-    for i, (index, duration, pts, ms) in enumerate(rows):
+    for i, (key, (index, duration, pts, ms, *_)) in enumerate(zip(keys, rows, strict=True)):
         name = f"frames/{i:05}.png"
-        (directory / name).write_bytes(core.canonical_png(images[index]))
+        (directory / name).write_bytes(core.canonical_png(images[key]))
         entries.append({**manifest["frames"][index], "path": name, "sha256": core.digest(directory / name),
-                        "region": [*places[index], width, height], "duration_ms": ms, "duration": duration, "pts": pts})
+                        "region": [*places[key], width, height], "duration_ms": ms, "duration": duration, "pts": pts})
     (directory / "atlas.png").write_bytes(core.canonical_png(atlas))
-    first, *rest = (images[index] for index, *_ in rows)
+    first, *rest = (images[key] for key in keys)
     first.save(directory / "preview.webp", format="WEBP", save_all=True, append_images=rest, duration=[row[3] for row in rows],
                loop=0 if manifest["loop"] else 1, lossless=True, exact=True)
     core.write_json(directory / "animation.json", {**manifest, "atlas": "atlas.png", "frames": entries, "cadence": summary})

@@ -1,15 +1,28 @@
-// The matting workshop runs in its own sandboxed window and session (ADR 0007).
-// Studio serves the verified tool folder at h3tool://matting/, hands it one PNG sequence
-// ZIP over the h3studio.matting/1 protocol, and imports the ZIP it sends back.
+// The matting workshop (SG-02) and the timing editor (SG-06) each run in a sandboxed window and session of their own
+// (ADR 0007). Studio serves the verified tool folder at h3tool://<name>/, hands it one ZIP over the tool's protocol,
+// and imports the ZIP it sends back.
 const { BrowserWindow, dialog, ipcMain, session, shell } = require('electron');
 const { randomUUID } = require('node:crypto');
 const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 
-const PROTOCOL = 'h3studio.matting/1';
-const PARTITION = 'persist:h3-matting';
-const ORIGIN = 'h3tool://matting/';
+// `extra` goes to the page with the ZIP; `take` imports its result and returns what the renderer should know.
+const TOOLS = {
+  matting: {
+    window: 'matting.windowTitle', dialog: 'matte.title',
+    give: (call, job, folder) => call('source.matte_export', {project: job.project, source: job.source, folder}),
+    // The tool name and version come from the verified tool.json, not from the page.
+    take: async (call, job, file, tool) => ({source: (await call('source.matte_import', {project: job.project, source: job.source,
+      path: file, tool: {name: tool.name, version: tool.version}})).source}),
+  },
+  cadence: {
+    window: 'cadence.windowTitle', dialog: 'cadence.windowTitle',
+    give: (call, job, folder) => call('cadence.export', {project: job.project, render: job.render, size: job.size, folder}),
+    take: async (call, job, file) => {await call('cadence.import', {project: job.project, render: job.render, path: file}); return {};},
+    extra: job => ({rate: job.rate}),
+  },
+};
 const MAX_RESULT = 512 * 1024 * 1024;
 const RECHECK_SECONDS = 6 * 60 * 60;
 const TYPES = {
@@ -24,14 +37,18 @@ function asBuffer(value) {
   return null;
 }
 
-function mattingTool({call, text, preload}) {
+function webTool(name, {call, text, preload}) {
+  const kind = TOOLS[name];
+  const PROTOCOL = `h3studio.${name}/1`;
+  const ORIGIN = `h3tool://${name}/`;
+  const PARTITION = `persist:h3-${name}`;
   let active;
   let root;
   const tools = session.fromPartition(PARTITION);
   tools.protocol.handle('h3tool', async request => {
     try {
       const url = new URL(request.url);
-      if (request.method !== 'GET' || url.host !== 'matting' || !root) return new Response(null, {status: 404});
+      if (request.method !== 'GET' || url.host !== name || !root) return new Response(null, {status: 404});
       const file = path.resolve(root, decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'index.html');
       if (!file.startsWith(root + path.sep)) return new Response(null, {status: 403});
       const type = TYPES[path.extname(file).toLowerCase()];
@@ -60,26 +77,23 @@ function mattingTool({call, text, preload}) {
     try {
       const file = path.join(current.folder, 'result.zip');
       await writeFile(file, zip);
-      // The tool name and version come from the verified tool.json, not from the page.
-      const reply = await call('source.matte_import', {project: current.project, source: current.source, path: file,
-        tool: {name: current.tool.name, version: current.tool.version}});
-      finish({status: 'imported', source: reply.source});
+      finish({status: 'imported', ...await kind.take(call, current.request, file, current.tool)});
     } catch (error) {
       current.importing = false;
       if (current.window.isDestroyed()) return;
       const issue = error.issue ?? {key: 'error.operation', detail: error.message};
-      await dialog.showMessageBox(current.window, {type: 'error', title: text('matte.title'),
+      await dialog.showMessageBox(current.window, {type: 'error', title: text(kind.dialog),
         message: text(issue.key) ?? text('error.operation'), detail: issue.detail ?? ''});
     }
   }
 
-  ipcMain.on('matting:message', (event, message) => {
+  ipcMain.on('tool:message', (event, message) => {
     const current = active;
     if (!current || current.window.isDestroyed() || event.sender !== current.window.webContents ||
         event.senderFrame !== current.window.webContents.mainFrame || !message || message.protocol !== PROTOCOL) return;
     if (message.type === 'hello') {
       // Also after a reload of the tool page.
-      current.window.webContents.send('matting:message', {protocol: PROTOCOL, type: 'load', job_id: current.job,
+      current.window.webContents.send('tool:message', {protocol: PROTOCOL, type: 'load', job_id: current.job, ...kind.extra?.(current.request),
         label: current.label, zip: current.zip.buffer.slice(current.zip.byteOffset, current.zip.byteOffset + current.zip.byteLength)});
     } else if (message.job_id !== current.job || current.importing) {
       return;
@@ -90,22 +104,22 @@ function mattingTool({call, text, preload}) {
     }
   });
 
-  async function open({project, source, label}) {
+  async function open(request) {
     if (active) {
       active.window.focus();
       return {status: 'busy'};
     }
     // Keep to the newest workshop; offline the cached copy still opens.
-    await call('matting.update', {quiet: true, max_age: RECHECK_SECONDS}).catch(() => {});
-    const tool = await call('matting.path', {});
-    const folder = await mkdtemp(path.join(tmpdir(), 'h3-matting-'));
+    await call(`${name}.update`, {quiet: true, max_age: RECHECK_SECONDS}).catch(() => {});
+    const tool = await call(`${name}.path`, {});
+    const folder = await mkdtemp(path.join(tmpdir(), `h3-${name}-`));
     let window;
     try {
-      const exported = await call('source.matte_export', {project, source, folder});
+      const exported = await kind.give(call, request, folder);
       const zip = await readFile(exported.zip);
       root = path.resolve(tool.path);
       window = new BrowserWindow({width: 1360, height: 900, minWidth: 900, minHeight: 640, show: false,
-        title: `${text('matting.windowTitle')} · ${tool.version}`, autoHideMenuBar: true,
+        title: `${text(kind.window)} · ${tool.version}`, autoHideMenuBar: true,
         webPreferences: {preload, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true,
           partition: PARTITION}});
       window.webContents.setWindowOpenHandler(({url}) => {
@@ -115,7 +129,7 @@ function mattingTool({call, text, preload}) {
       window.webContents.on('will-navigate', (event, url) => {if (!url.startsWith(ORIGIN)) event.preventDefault();});
       window.once('ready-to-show', () => window.show());
       const done = new Promise(resolve => {
-        active = {window, folder, zip, tool, project, source, label: String(label ?? '').slice(0, 120),
+        active = {window, folder, zip, tool, request, label: String(request.label ?? '').slice(0, 120),
           job: randomUUID(), resolve, finished: false, importing: false};
       });
       window.on('closed', () => finish({status: 'cancelled'}));
@@ -134,4 +148,4 @@ function mattingTool({call, text, preload}) {
   return {open, close: () => active && finish({status: 'cancelled'})};
 }
 
-module.exports = {mattingTool, PROTOCOL};
+module.exports = {webTool};

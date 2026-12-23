@@ -61,7 +61,7 @@ function Desktop({initial}:{initial:Preferences}) {
     preferenceError={preferenceError} dismissPreferenceError={()=>setPreferenceError(false)} dark={dark}/></PreviewBackgroundProvider></Language>;
 }
 
-type Feedback = SetupNotice & {scope?:'setup'|'matting'|'library';reveal?:string};
+type Feedback = SetupNotice & {scope?:'setup'|'matting'|'cadence'|'library';reveal?:string};
 
 function App({preferences,updatePreferences,preferenceError,dismissPreferenceError,dark}:{
   preferences:Preferences;updatePreferences:(change:Partial<Preferences>)=>void;
@@ -82,7 +82,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   const libraryFlight=useRef(false);
   const [settingsSection,setSettingsSection]=useState<'appearance'|'h3'>();
   const [aboutOpen,setAboutOpen]=useState(false);
-  const [pendingBackground,setPendingBackground]=useState({setup:false,matting:false});
+  const [pendingBackground,setPendingBackground]=useState({setup:false,matting:false,cadence:false});
   const activeBackground=useRef(pendingBackground);
   const currentCommand=useRef(false);
   const epoch=useRef(0);
@@ -142,9 +142,9 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
         if(updated.ok)setState(updated.result);
       }
       if(method==='sprites.export')setNotice({error:false,issue:{key:'shell.saved',values:{path:String(value)}}});
-      if(method==='source.matte_export'&&value&&typeof value==='object'){
+      if((method==='source.matte_export'||method==='cadence.export')&&value&&typeof value==='object'){
         const {zip}=value as {zip:string};
-        setNotice({error:false,issue:{key:'matte.exported',values:{path:zip}},reveal:zip});
+        setNotice({error:false,issue:{key:method==='cadence.export'?'cadence.exported':'matte.exported',values:{path:zip}},reveal:zip});
       }
       if(method==='take.delete'&&value&&typeof value==='object'&&'deleted' in value){
         const {bytes,left}=value.deleted as {bytes:number;left:number};
@@ -168,7 +168,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   const background:Invoke=async(method,params={})=>{
     if(closing)return;
     const preparesH3=method==='bundle.install'||method==='h3.prepare'||method==='pack.install'||method==='tela.install';
-    const pendingKind=preparesH3?'setup':method==='matting.update'?'matting':undefined;
+    const pendingKind=preparesH3?'setup':method==='matting.update'?'matting':method==='cadence.update'?'cadence':undefined;
     if(pendingKind&&activeBackground.current[pendingKind])return;
     const markPending=(active:boolean)=>{
       if(!pendingKind)return;
@@ -293,8 +293,9 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
         {project&&<TaskCounter project={project} open={tasks} toggle={toggleTasks}/>}
         <H3Status state={state} setupPending={pendingBackground.setup} onOpen={openH3Settings}/>
         <Settings preferences={preferences} setPreferences={updatePreferences} state={state} run={run} background={background}
-          setupNotice={notice?.scope==='setup'?notice:undefined} mattingIssue={notice?.scope==='matting'?notice.issue:undefined}
-          setupPending={pendingBackground.setup} mattingPending={pendingBackground.matting}
+          setupNotice={notice?.scope==='setup'?notice:undefined} toolIssues={{matting:notice?.scope==='matting'?notice.issue:undefined,
+            cadence:notice?.scope==='cadence'?notice.issue:undefined}}
+          setupPending={pendingBackground.setup} toolPending={pendingBackground}
           section={settingsSection} onSectionChange={setSettingsSection} update={releaseCheck}
           trigger={<Button variant="outline" size="sm"><Settings2Icon/>{t('shell.settings')}</Button>}/>
       </nav>

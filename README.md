@@ -39,7 +39,7 @@ An open-source, offline-first desktop workshop (Windows & Linux) for authoring c
 - **双本地推理引擎，一套权重**：支持标准 **ComfyUI** 与原生 CUDA **tela**（支持显存／内存上限配置，低至 6 GB 显存可运行），均复用同一套本地权重；没有合适的显卡时，也可以填自己的 key 使用 MiniMax 官方或魔搭的 **H3 API**。
 - **内置 ToonOut + SG-02 宿主无缝抠图**：GPU 环境下可自动 ToonOut 去背并做暗边保护修复；也可一键以宿主模式唤起 [**SG-02 Null Matte**](https://github.com/SlassGear/null-matte) 序列帧抠图工坊，手动取色后无缝回传为新版本（无需 GPU）。
 - **参考视频动作驱动**：支持从参考视频提取骨骼（SDPose / RT-DETR / FunControlNet）或使用参考视频直驱，并支持半速去拖影。
-- **真像素加工与色板后处理**：统一锚点与支点，支持 64×64 / 128×128 / 256×256 输出与原裁切尺寸导出；可选抽帧，以更少的帧做出传统像素动画的停顿感；内置纯 NumPy 色板归并、吸管保留规则与实时前后对比。
+- **真像素加工与色板后处理**：统一锚点与支点，支持 64×64 / 128×128 / 256×256 输出与原裁切尺寸导出；可选抽帧，以更少的帧做出传统像素动画的停顿感，并可在内嵌的 **SG-06 Beat Cel** 像素动画节拍台里逐帧调整；内置纯 NumPy 色板归并、吸管保留规则与实时前后对比。
 - **离线优先**：内置五套可离线体验的角色预设与示例（无需 GPU 即可预览、加工与导出）；从 H3 Character Studio 0.8.0 及更早版本升级时，首次启动把旧的数据文件夹整体搬到 Rift Frame 名下，偏好、约 50 GB 模型权重的目录设置和 tela 都保留，权重无需重新下载；GPU 运行包按版本固定，需要按提示重新下载或导入新版离线包。
 - **可选 SlassGear 暗色主题**：默认明暗主题保持不变，设置内可选深炭底 `#14171D` + 板岩面板 `#252A34` + 绯红 `#F43F5E` 的 SlassGear 工业暗色主题。
 
@@ -161,5 +161,6 @@ make wheel
 - **[SG-01 Rift Frame](https://github.com/SlassGear/rift-frame)** *(this repo)* — 像素角色工坊 · Pixel character animation workshop (`#F43F5E`)
 - **[SG-02 Null Matte](https://github.com/SlassGear/null-matte)** — 序列帧抠图工坊 · Browser-native sprite sheet chroma-key workbench (`#22D3EE`)
 - **[SG-03 Tape Deck](https://github.com/SlassGear/tape-deck)** — 本地作曲工坊 · Offline local AI music studio (`#4ADE80`)
+- **SG-06 Beat Cel** — 像素动画节拍台 · Browser-native timing editor for pixel animation (`#F472B6`)
 
 <sub>Tool hangar & downloads: <a href="https://slassgear.com">slassgear.com</a> · Made by <b>winkidney</b></sub>

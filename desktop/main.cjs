@@ -9,7 +9,7 @@ const { pathToFileURL } = require('node:url');
 const { preferences, textFor } = require('./preferences.cjs');
 const { PROBE_CHILD, moveUserData } = require('./legacy-migration.cjs');
 const { commandLineTool } = require('./cli-install.cjs');
-const { mattingTool } = require('./matting-window.cjs');
+const { webTool } = require('./tool-window.cjs');
 const postprocess = require('./postprocess-host.cjs');
 
 // The downloads anchor slassgear.com publishes for SG-01; links to it are already out in the wild.
@@ -24,8 +24,8 @@ const ops = new Set([
   'pixels.enqueue', 'pixels.edge_failure', 'sprites.export', 'queue.pause', 'queue.cancel', 'queue.retry', 'queue.restart', 'queue.history', 'queue.archive', 'project.hide', 'take.delete',
   'native.open', 'native.resume', 'models.select', 'models.download', 'pack.install', 'runtime.select', 'runtime.auto',
   'bundle.inspect', 'bundle.install', 'h3.prepare', 'engine.select', 'tela.install', 'api.key', 'api.tools', 'setup.cancel', 'setup.sources', 'source.matte_export', 'source.matte_import',
-  'matting.update', 'update.check',
-  'cadence.set', 'cadence.override', 'cadence.frames',
+  'matting.update', 'cadence.update', 'update.check',
+  'cadence.set', 'cadence.override', 'cadence.frames', 'cadence.export', 'cadence.import',
   'library.refresh', 'library.open', 'library.export', 'library.cancel',
   'motionRef.import', 'motionRef.update', 'motionRef.extract', 'motionRef.approve', 'motionRef.remove', 'motionRef.retryPreview',
   'models.groups', 'models.optionalDownload', 'models.optionalChoose',
@@ -34,10 +34,10 @@ const ops = new Set([
 
 // `stream` lets <video> seek in clip previews; see videoResponse.
 protocol.registerSchemesAsPrivileged([{scheme: 'studio-asset', privileges: {standard: true, secure: true, stream: true}},
-  // The matting workshop needs fetch, module workers and WASM from its own origin.
+  // The matting workshop and the timing editor need fetch, module workers and WASM from its own origin.
   {scheme: 'h3tool', privileges: {standard: true, secure: true, supportFetchAPI: true, stream: true}}]);
 app.setName('Rift Frame');
-let win, worker, prefs, exitFlow, matting, commandLine;
+let win, worker, prefs, exitFlow, matting, timing, commandLine;
 
 // net.fetch of a file: URL ignores Range, and a video element cannot seek without it.
 function videoResponse(file, request) {
@@ -92,9 +92,12 @@ function launchWorker() {
     '--presets', app.isPackaged ? path.join(bundle, 'presets') : path.join(repo, 'examples', 'presets')];
   // Tests (also of the installed binary) supply their own workshop copy and keep the update check local.
   // Either way the workshop is only used after its SHA-256 matches its manifest.
-  const tool = process.env.RIFT_FRAME_MATTING_TOOL || (app.isPackaged ? path.join(bundle, 'matting') : '');
-  if (tool && existsSync(path.join(tool, 'studio-manifest.json'))) args.push('--matting-tool', tool);
-  if (process.env.RIFT_FRAME_MATTING_URL) args.push('--matting-url', process.env.RIFT_FRAME_MATTING_URL);
+  for (const name of ['matting', 'cadence']) {
+    const tool = process.env[`RIFT_FRAME_${name.toUpperCase()}_TOOL`] || (app.isPackaged ? path.join(bundle, name) : '');
+    if (tool && existsSync(path.join(tool, 'studio-manifest.json'))) args.push(`--${name}-tool`, tool);
+    const url = process.env[`RIFT_FRAME_${name.toUpperCase()}_URL`];
+    if (url) args.push(`--${name}-url`, url);
+  }
   if (process.env.RIFT_FRAME_UPDATE_URL) args.push('--update-url', process.env.RIFT_FRAME_UPDATE_URL);
   if (process.env.RIFT_FRAME_NO_ONLINE_LIBRARY === '1') args.push('--no-online-library');
   if (app.isPackaged) args.push('--runtime-pin', path.join(bundle, 'runtime-pin.txt'));
@@ -191,7 +194,7 @@ async function call(method, params, controlTimeout = 0) {
   if (Buffer.byteLength(request) > maxRequest) return Promise.reject(new StudioError('error.requestTooLarge'));
   const timeout = controlTimeout || (/^(models\.|pack\.|bundle\.install$|h3\.prepare$)/.test(method) ? 12 * 60 * 60 * 1000 :
     ['sprites.export','library.open','library.export'].includes(method) ? 60 * 60 * 1000 :
-    method.startsWith('source.matte_') ? 10 * 60 * 1000 : 1000 * 150);
+    /^(source\.matte_|cadence\.(export|import)$)/.test(method) ? 10 * 60 * 1000 : 1000 * 150);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
@@ -226,6 +229,7 @@ function waitForWorker(milliseconds) {
 
 async function stopWorker(unresponsive, confirmed) {
   matting?.close();
+  timing?.close();
   if (win && !win.isDestroyed()) win.webContents.send('studio:closing');
   if (alive()) {
     if (unresponsive) {
@@ -360,7 +364,7 @@ function startApp() {
       if (method === 'sprites.export' && result) {
         for (const item of [result.folder, result.zip]) if (typeof item === 'string') revealable.add(item);
       }
-      if (method === 'source.matte_export' && typeof result?.zip === 'string') revealable.add(result.zip);
+      if ((method === 'source.matte_export' || method === 'cadence.export') && typeof result?.zip === 'string') revealable.add(result.zip);
       if (method === 'library.export' && typeof result === 'string') revealable.add(result);
       if (method === 'native.open') {
         const url = new URL(result);
@@ -374,13 +378,28 @@ function startApp() {
       return {ok: false, issue: error.issue ?? {key: 'error.operation', detail: error.message}};
     }
   });
-  matting = mattingTool({call, text: key => prefs.text(key), preload: path.join(__dirname, 'matting-preload.cjs')});
+  const toolHost = {call, text: key => prefs.text(key), preload: path.join(__dirname, 'tool-preload.cjs')};
+  matting = webTool('matting', toolHost);
+  timing = webTool('cadence', toolHost);
   ipcMain.handle('studio:matting', async (event, args) => {
     checkSender(event);
     if (exitFlow) return {ok: false, issue: {key: 'exit.wait'}};
     if (!args || typeof args.project !== 'string' || typeof args.source !== 'string') throw new Error('Invalid matting request');
     try {
       return {ok: true, result: await matting.open({project: args.project, source: args.source, label: args.label})};
+    } catch (error) {
+      return {ok: false, issue: error.issue ?? {key: 'error.operation', detail: error.message}};
+    }
+  });
+  ipcMain.handle('studio:cadence', async (event, args) => {
+    checkSender(event);
+    if (exitFlow) return {ok: false, issue: {key: 'exit.wait'}};
+    if (!args || typeof args.project !== 'string' || typeof args.render !== 'string' || !Number.isInteger(args.size)) {
+      throw new Error('Invalid timing editor request');
+    }
+    try {
+      return {ok: true, result: await timing.open({project: args.project, render: args.render, size: args.size,
+        rate: args.rate, label: args.label})};
     } catch (error) {
       return {ok: false, issue: error.issue ?? {key: 'error.operation', detail: error.message}};
     }
@@ -454,6 +473,7 @@ function startApp() {
       graph: {properties: ['openFile'], filters: [{name: prefs.text('picker.graph'), extensions: ['json']}]},
       runtime: {properties: ['openFile'], filters: [{name: prefs.text('picker.runtime'), extensions: ['json']}]},
       bundle: {properties: ['openFile'], filters: [{name: prefs.text('picker.bundle'), extensions: ['json']}]},
+      beatcel: {properties: ['openFile'], filters: [{name: 'Beat Cel', extensions: ['beatcel', 'zip']}]},
       matte: {properties: ['openFile'], filters: [{name: prefs.text('picker.matte'), extensions: ['zip']}]},
       video: {properties: ['openFile'], filters: [{name: prefs.text('picker.video'), extensions: ['mp4', 'mov', 'webm', 'mkv', 'm4v']}]},
       weights: {properties: ['openFile'], filters: [{name: prefs.text('picker.weights'), extensions: ['safetensors']}]},

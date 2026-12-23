@@ -33,7 +33,7 @@ export function Preview({project,picked}: {project:Project;picked:string}) {
   const [comparison,setComparison] = useState('');
   const variant = render?.variants.find(v=>v.size===requestedSize)??render?.variants[0];
   const size=variant?.size??requestedSize;
-  const frames = raw?.frames ?? playedFrames(render,variant?.frames,whole);
+  const frames = raw?.frames ?? playedFrames(render,variant,whole);
   const timingKey = frames?.map(f=>f.duration).join(',') || '';
   const times = useMemo(() => timingKey ? timingKey.split(',').map(seconds) : [], [timingKey]);
   const loop=render?.options.loop??raw?.provenance.loop??true;
@@ -97,7 +97,7 @@ export function Preview({project,picked}: {project:Project;picked:string}) {
           <img alt={t('preview.sourceFrame')} src={asset(project.id,original.path)}/>
         </div><figcaption>{t('preview.sourceCaption',{frame:(chosen.source_index ?? index)+1})}</figcaption></figure>}
         {variant&&<figure><div className="checker pixel-screen" style={{width:size*zoom,height:size*zoom}}>
-          <img alt={t('preview.spriteFrame')} src={frameAsset(project,chosen.path)}/>
+          <img alt={t('preview.spriteFrame')} src={chosen.painted?asset(project.id,chosen.path):frameAsset(project,chosen.path)}/>
           {anchor && <i className="pivot" title={t('preview.footPivot')} style={{left:variant.pivot[0]*zoom,top:variant.pivot[1]*zoom}}/>}
         </div><figcaption>{t('preview.spriteCaption',{size:t('unit.px',{size}),approval:t(knownMessage(approval)?approval:'preview.unreviewed')})}
           {render&&<> · {t(`pixel.finish.${render.finishing?.mode??'nearest'}`)}</>} <PostBadge project={project}/>{!whole&&<CadenceBadge render={render}/>}</figcaption></figure>}

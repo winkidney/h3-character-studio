@@ -19,7 +19,7 @@ Rift Frame 从 0.9.0 起使用新名字，0.8.0 及更早的版本叫 H3 Charact
 
 ## 界面设置
 
-在 **设置 → 常规** 切换主题（跟随系统、明亮、暗黑与可选 **SlassGear** 暗色主题）、`English` / `简体中文` 和预览背景，也可检查抠图工坊更新。点击顶栏 `[SG-01]` 徽标可查看 About 机体铭牌卡。预览背景默认棋盘格，也可选灰色、纯黑、纯白。动画预览、参考图大图、导入检查和色板后处理里也有同一组色块；在任一处切换，所有透明底预览和缩略图一起变，重启后保留。切换不重置画布、播放位置或未保存的输入。运行环境和模型权重在 **H3 生成** 页签管理。
+在 **设置 → 常规** 切换主题（跟随系统、明亮、暗黑与可选 **SlassGear** 暗色主题）、`English` / `简体中文` 和预览背景，也可检查抠图工坊和像素动画节拍台的更新。点击顶栏 `[SG-01]` 徽标可查看 About 机体铭牌卡。预览背景默认棋盘格，也可选灰色、纯黑、纯白。动画预览、参考图大图、导入检查和色板后处理里也有同一组色块；在任一处切换，所有透明底预览和缩略图一起变，重启后保留。切换不重置画布、播放位置或未保存的输入。运行环境和模型权重在 **H3 生成** 页签管理。
 
 ### 新版本提示
 
@@ -79,7 +79,8 @@ Studio 启动时向 `https://slassgear.com/downloads/h3-character-studio/latest.
 
 - **全局参数**：**取帧帧率**（1–60，默认 12 FPS）决定每秒取几帧，**倍速**（0.1–4，默认 1×）在取帧之后调整快慢，不改变帧数。73 帧、24 fps 的待机在 12 FPS、1× 下是 37 帧、3 秒；0.5× 仍是 37 帧，每帧停两倍时间，共 6 秒。取帧帧率不低于原动画时保留全部原帧。
 - **单个动画**：加工卡的成品预览下方有 **抽帧** 一栏。没改过时显示「跟随全局」和当前全局值；点 **调整** 可单独改开关、帧率或倍速，改过后边框高亮，显示「已修改」，逐项列出当前值和全局值，可逐项或全部恢复默认。没改的字段继续跟随全局。设置属于导出列表里的那一行，重新加工出新版本后仍然有效；行走和跑步可以一键用到其他方向。抽帧卡列出所有有单独设置的动画，导出列表也有同样的标签。全局关闭时，也可以只为某个动画开启。
-- **自定义帧**：用命令 `rift-frame cadence frames` 指定帧序号和停留时间，可以重复或倒序。它只属于那一个加工版本；新版本帧数相同时，界面提供 **沿用**。`rift-frame cadence scores` 给出相邻帧的差异分数，仅供参考。
+- **自定义帧**：点 **自定义帧…** 打开内嵌的 SG-06 像素动画节拍台。在时间轴上删除、复制、排序、把原帧放回任意位置、调整停留时间，也可以修补像素，点 **用于 Rift Frame** 即带回。帧的顺序和时间用于所有尺寸，倍速仍然生效；修补的像素只用于正在编辑的尺寸，在 **调整 → 编辑尺寸** 里选。修补的图带着当时的颜色，之后改了颜色后处理会有提示。没有改动就带回，仍算跟随全局。
+  自定义帧只属于那一个加工版本；新版本帧数相同时，界面提供 **沿用**，不带修补的像素。也可以在 **调整 → 用网页版编辑** 里导出 `.beatcel` 文件，在网页版编辑后导入；或用命令 `rift-frame cadence frames` 直接指定帧序号和停留时间。差异分数仅供参考。节拍台和抠图工坊一样独立发版、打开前自动更新，见 [ADR 0007](adr/0007-external-matting-tool.md)。
 - **预览和导出**：缩略图和放大预览按抽帧结果播放，并标明「抽帧后 N 帧」，放大预览可切回全部原帧。各尺寸和原尺寸导出使用同一份取帧结果；重复的帧在图集里只占一格。`animation.json` 和 `character.json` 里的 `cadence` 记录所用参数。
 
 导出的 PNG 会无损压缩，`animation.json` 里的 SHA-256 对应导出的文件；项目内部的文件保持不压缩，以便在各平台得到相同的哈希。
@@ -121,7 +122,7 @@ Studio 启动时向 `https://slassgear.com/downloads/h3-character-studio/latest.
 点击顶部 H3 状态会直接打开 **设置 → H3 生成**。准备资源期间可以关闭设置继续使用画布，重新打开会显示当前进度。导入完成只表示资源已生效，顶部显示 **就绪** 后才可以生成。若启动失败，可在同一页重试。
 
 - **选择离线包**。点 **获取离线包** 打开官方下载页。在有网络的设备下载匹配 Studio 版本和平台的整包，原样拷贝目录，再选其中的 `rift-frame-offline-<版本>-<平台>.json`。运行包清单和 `.partNN` 分卷以及 `models/`（如有）须留在旁边。找不到匹配整包时可联网补齐，或展开页面上的制作说明。
-- **审阅离线包**。先看将导入和仍需补齐的资源，逐项内容可展开查看。带权重时默认 **复制到模型目录**，不覆盖已有文件。完整权重也可 **原地使用**，此后不要移动离线包。重选当前正在原地使用的包时会显示实际方式。若换了模型目录、补了缺失文件或腾出了空间，点 **重新审阅**。包内抠图工坊损坏不会阻止有效的 H3 资源导入。格式见 [ADR 0006](adr/0006-offline-bundle.md)。
+- **审阅离线包**。先看将导入和仍需补齐的资源，逐项内容可展开查看。带权重时默认 **复制到模型目录**，不覆盖已有文件。完整权重也可 **原地使用**，此后不要移动离线包。重选当前正在原地使用的包时会显示实际方式。若换了模型目录、补了缺失文件或腾出了空间，点 **重新审阅**。包内抠图工坊或节拍台损坏不会阻止有效的 H3 资源导入。格式见 [ADR 0006](adr/0006-offline-bundle.md)。
 - **联网补齐缺项**。页面显示预估大小。按固定 SHA-256 校验运行包和缺少的权重，可取消，之后可续传。NVIDIA 驱动由系统提供，不需要 CUDA Toolkit。
 - **高级设置**默认折叠，里面可以选本地运行环境、导入旧式运行包清单、选择模型文件夹、准备参考动作的两组可选模型和配置下载源。下载源可选默认（Hugging Face）、ModelScope（国内通常快很多）或自定义的 Hugging Face 兼容地址；ModelScope 按 `master` 取文件，内容仍按固定 SHA-256 校验。镜像上没有的文件（例如 ModelScope 没有 ToonOut）改从默认来源下载。首次使用的模型目录为 `~/Models/shared`，文件结构为 `diffusion_models/`、`text_encoders/`、`vae/` 和 `toonout/toonout.pth`。四份权重约 51.8 GB。直接引用已有权重时仅检查预期文件是否存在，导入与下载仍校验内容。
 
@@ -187,7 +188,7 @@ Studio 启动时向 `https://slassgear.com/downloads/h3-character-studio/latest.
 
 没有找到时，在 **设置 → H3 生成 → 高级设置** 选择已解包的运行包目录（含 `python/` 和 `sources/`）、由 `prepare-runtime` 准备的环境目录，或本地运行配置 JSON。自定义 JSON 的 `python`、`comfy`、`birefnet` 分别指向带 GPU 依赖的解释器、ComfyUI 源目录和 BiRefNet 源目录，可用绝对路径或相对该配置的路径。Studio 自己的开发 `.venv` 不等于 H3 运行环境。选择后无需重启，点「改用自动发现」可清除手动位置。
 
-在目标平台先执行 `python desktop/package.py runtime --output desktop/release --cache BUILD_CACHE`，再执行 `python desktop/package.py desktop --output desktop/resources --cache BUILD_CACHE --runtime-manifest MANIFEST` 和 `npm --prefix desktop run pack`。`MANIFEST` 指前一步生成的平台 JSON，安装包内固定其 SHA-256。加 `--matting-tool DIR`（抠图工坊 `pnpm build:studio` 的 `output/studio`）会内置一份抠图工坊，首次离线也能打开；`offline-bundle` 同样接受这个参数，把工坊放进离线包的 `matting/`。开发时可用 `RIFT_FRAME_MATTING_TOOL=DIR npm --prefix desktop start` 试用本地构建的工坊。运行包构建复用检查过的依赖锁和固定 ComfyUI/BiRefNet 源码。Windows CI 的运行包验证使用 CPU 启动并检查真实节点，不是 CUDA 推理。
+在目标平台先执行 `python desktop/package.py runtime --output desktop/release --cache BUILD_CACHE`，再执行 `python desktop/package.py desktop --output desktop/resources --cache BUILD_CACHE --runtime-manifest MANIFEST` 和 `npm --prefix desktop run pack`。`MANIFEST` 指前一步生成的平台 JSON，安装包内固定其 SHA-256。加 `--matting-tool DIR`（抠图工坊 `pnpm build:studio` 的 `output/studio`）会内置一份抠图工坊，首次离线也能打开；`offline-bundle` 同样接受这个参数，把工坊放进离线包的 `matting/`。`--cadence-tool DIR` 同样内置像素动画节拍台（beat-cel 的 `output/studio`，离线包里放在 `cadence/`），开发时用 `RIFT_FRAME_CADENCE_TOOL`。开发时可用 `RIFT_FRAME_MATTING_TOOL=DIR npm --prefix desktop start` 试用本地构建的工坊。运行包构建复用检查过的依赖锁和固定 ComfyUI/BiRefNet 源码。Windows CI 的运行包验证使用 CPU 启动并检查真实节点，不是 CUDA 推理。
 
 发布前核对 [ADR 的验证门槛](adr/0001-desktop-studio.md)、各平台 Release `SHA256SUMS` 及真实样品。大肥鱼的 [制作与质检记录](../examples/authoring/whale-girl/README.md) 说明了母版来源、动作选择和逐帧验证。输出报告不代表视觉批准，不覆盖其他工程的正式美术资源。
 
