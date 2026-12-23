@@ -1,0 +1,134 @@
+/* Generated from slassgear-vi-motion-lab by tools/export-app.mjs. Do not edit by hand.
+   Each element rests in its finished pose, so stopping the animations leaves a complete picture. */
+.sgvi { display: block; overflow: visible; flex: none; }
+.sgvi * { transform-box: view-box; }
+.sgvi g, .sgvi path, .sgvi rect { transform-origin: 0 0; }
+.sg-led { animation: sg-led 4.2s steps(1, end) infinite; animation-delay: calc(var(--i) * 1.4s - 4.2s); }
+.sg-halo { opacity: .78; animation: sg-halo 1.4s ease-out infinite; }
+.sg-glint { opacity: .15; animation: sg-glint 7s cubic-bezier(.45, 0, .2, 1) infinite; }
+.sg-cog { animation: sg-ratchet 1.4s infinite; }
+@keyframes sg-led { 0% { fill: var(--h); } 33.4%, 100% { fill: var(--c); } }
+@keyframes sg-halo { 0% { opacity: .7; } 20% { opacity: 1; } 100% { opacity: .7; } }
+@keyframes sg-glint { 0%, 62% { transform: translate(0, 0); } 88%, 100% { transform: translate(64px, 64px); } }
+@keyframes sg-ratchet { 0% { transform: rotate(0); animation-timing-function: cubic-bezier(.2, .7, .3, 1); } 28% { transform: rotate(50deg); animation-timing-function: ease-in-out; } 40%, 100% { transform: rotate(45deg); } }
+@keyframes sg-eight { to { transform: rotate(360deg); } }
+[class*="-kick"] { transition: transform .7s cubic-bezier(.3, 1.5, .5, 1); }
+.c00-seat { animation: c00-seat 4.2s infinite; animation-delay: calc(var(--i) * 1.4s); }
+.c00-lamp { opacity: 0; animation: c00-lamp 4.2s ease-out infinite; animation-delay: calc(var(--i) * 1.4s); }
+.c00-cursor { opacity: 0; animation: c00-cursor 4.2s steps(1, end) infinite; }
+@keyframes c00-seat { 0% { transform: translateY(0); animation-timing-function: cubic-bezier(.2, .7, .3, 1); } 6% { transform: translateY(-3.6px); animation-timing-function: cubic-bezier(.6, 0, .9, .5); } 11% { transform: translateY(1px); animation-timing-function: ease-out; } 14.5%, 100% { transform: translateY(0); } }
+@keyframes c00-lamp { 0%, 9% { opacity: 0; } 11% { opacity: 1; } 34%, 100% { opacity: 0; } }
+@keyframes c00-cursor { 0%, 44% { opacity: 0; } 45% { opacity: 1; } 51% { opacity: 0; } 57% { opacity: 1; } 63%, 100% { opacity: 0; } }
+.sg-logo:hover .c00-kick, .sg-host:hover .c00-kick, .sg-host:focus-visible .c00-kick { transform: translateY(-2.6px); transition-delay: calc(var(--i) * 70ms); }
+.c01-step { animation: sg-eight 11.2s steps(8, end) infinite; }
+.c01-tick { animation: sg-ratchet 1.4s infinite; }
+.c01-ghost { animation: c01-ghost 5.6s infinite; }
+@keyframes c01-ghost { 0%, 50% { transform: translate(0, 0); animation-timing-function: cubic-bezier(.2, .7, .3, 1); } 56% { transform: translate(4.6px, 4.2px); animation-timing-function: ease-in-out; } 59%, 75% { transform: translate(4px, 3.6px); animation-timing-function: cubic-bezier(.2, .7, .3, 1); } 81% { transform: translate(-.8px, -.7px); animation-timing-function: ease-in-out; } 84%, 100% { transform: translate(0, 0); } }
+.sg-logo:hover .c01-kick, .sg-host:hover .c01-kick, .sg-host:focus-visible .c01-kick { transform: rotate(45deg); }
+.sg-logo:hover .c01-ghost-kick, .sg-host:hover .c01-ghost-kick, .sg-host:focus-visible .c01-ghost-kick { transform: translate(-1.6px, -1.6px); }
+.c02-wipe { animation: c02-wipe 4.2s infinite; }
+.c02-hot { opacity: 0; animation: c02-hot 4.2s infinite; }
+@keyframes c02-wipe { 0%, 100% { transform: translate(0, 0); animation-timing-function: cubic-bezier(.3, .1, .2, 1); } 17% { transform: translate(-8px, -8px); animation-timing-function: linear; } 33.3% { transform: translate(-8px, -8px); animation-timing-function: cubic-bezier(.2, .7, .3, 1); } 43% { transform: translate(1.2px, 1.2px); animation-timing-function: ease-in-out; } 47%, 99.9% { transform: translate(0, 0); } }
+@keyframes c02-hot { 0% { opacity: 0; } 5%, 14% { opacity: .9; } 22%, 33% { opacity: 0; } 38% { opacity: .9; } 56%, 100% { opacity: 0; } }
+.sg-logo:hover .c02-kick, .sg-host:hover .c02-kick, .sg-host:focus-visible .c02-kick { transform: translate(4px, 4px); }
+.c03-reel { animation: sg-ratchet 1.4s infinite; animation-delay: calc(var(--i) * 60ms); }
+.c03-bar { animation: c03-bar 2.8s cubic-bezier(.2, .7, .3, 1) infinite; animation-delay: calc(var(--i) * -.93s); }
+@keyframes c03-bar { 0% { transform: scaleY(.4); } 9% { transform: scaleY(1); } 24% { transform: scaleY(.72); } 50% { transform: scaleY(.55); } 58% { transform: scaleY(.86); } 82%, 100% { transform: scaleY(.4); } }
+.sg-logo:hover .c03-kick, .sg-host:hover .c03-kick, .sg-host:focus-visible .c03-kick { transform: rotate(45deg); }
+.c04-ride { animation: c04-ride 5.6s infinite; }
+.c04-gear { animation: c04-gear 5.6s infinite; }
+.c04-flash { opacity: 0; animation: c04-flash 5.6s ease-out infinite; }
+@keyframes c04-ride {
+  0%, 25% { transform: translateX(0); opacity: 1; animation-timing-function: cubic-bezier(.2, .7, .3, 1); }
+  30% { transform: translateX(14.6px); animation-timing-function: ease-in-out; } 33%, 50% { transform: translateX(13.4px); animation-timing-function: cubic-bezier(.2, .7, .3, 1); }
+  55% { transform: translateX(28px); animation-timing-function: ease-in-out; } 58%, 86% { transform: translateX(26.8px); opacity: 1; animation-timing-function: ease-in; }
+  90% { transform: translateX(26.8px); opacity: 0; animation-timing-function: steps(1, end); } 91% { transform: translateX(0); opacity: 0; animation-timing-function: ease-out; } 97%, 100% { transform: translateX(0); opacity: 1; } }
+@keyframes c04-gear { 0%, 25% { transform: rotate(0); animation-timing-function: cubic-bezier(.2, .7, .3, 1); } 30% { transform: rotate(50deg); } 33%, 50% { transform: rotate(45deg); animation-timing-function: cubic-bezier(.2, .7, .3, 1); } 55% { transform: rotate(95deg); } 58%, 100% { transform: rotate(90deg); } }
+@keyframes c04-flash { 0%, 54% { opacity: 0; } 56% { opacity: .95; } 74%, 100% { opacity: 0; } }
+.sg-logo:hover .c04-ride-kick, .sg-host:hover .c04-ride-kick, .sg-host:focus-visible .c04-ride-kick { transform: translateY(-2.4px); }
+.sg-logo:hover .c04-kick, .sg-host:hover .c04-kick, .sg-host:focus-visible .c04-kick { transform: rotate(45deg); }
+.c05-in { stroke-dasharray: 1 1; stroke-dashoffset: 1; animation: c05-in 4.2s infinite; }
+.c05-ray { stroke-dasharray: 1 1; animation: c05-ray 4.2s infinite; animation-delay: calc(var(--i) * .12s); }
+.c05-core { opacity: .16; animation: c05-core 4.2s ease-out infinite; }
+.c05-gear { animation: sg-ratchet 1.4s infinite; }
+@keyframes c05-in { 0% { stroke-dashoffset: 1; animation-timing-function: ease-in; } 9% { stroke-dashoffset: 0; } 20% { stroke-dashoffset: -1; } 100% { stroke-dashoffset: -1; } }
+@keyframes c05-core { 0%, 8% { opacity: .1; } 13% { opacity: .62; } 45%, 100% { opacity: .1; } }
+@keyframes c05-ray { 0%, 11% { stroke-dashoffset: 1; animation-timing-function: cubic-bezier(.2, .7, .3, 1); } 24%, 66% { stroke-dashoffset: 0; animation-timing-function: ease-in; } 80%, 100% { stroke-dashoffset: -1; } }
+.c05-kick { transform-origin: -3px 2px !important; }
+.sg-logo:hover .c05-kick, .sg-host:hover .c05-kick, .sg-host:focus-visible .c05-kick { transform: scale(1.1) translateY(-.6px); }
+.c06-lit { opacity: 0; animation: 5.6s steps(1, end) infinite; }
+.c06-l0 { animation-name: c06-l0; }
+.c06-l1 { animation-name: c06-l1; }
+.c06-l2 { animation-name: c06-l2; }
+.c06-l3 { animation-name: c06-l3; }
+.c06-bar { animation: 5.6s infinite; }
+.c06-b0 { animation-name: c06-b0; }
+.c06-b1 { animation-name: c06-b1; }
+.c06-b2 { animation-name: c06-b2; }
+.c06-b3 { animation-name: c06-b3; }
+.c06-head { animation: c06-head 5.6s steps(1, end) infinite; }
+@keyframes c06-l0 { 0% { opacity: .5; } 4%, 100% { opacity: 0; } }
+@keyframes c06-l1 { 0% { opacity: 0; } 37.5% { opacity: .5; } 41%, 100% { opacity: 0; } }
+@keyframes c06-l2 { 0% { opacity: 0; } 50% { opacity: .5; } 54%, 100% { opacity: 0; } }
+@keyframes c06-l3 { 0% { opacity: 0; } 87.5% { opacity: .5; } 91%, 100% { opacity: 0; } }
+@keyframes c06-b0 { 0% { transform: translateY(2.6px); animation-timing-function: cubic-bezier(.2, .7, .3, 1); } 5% { transform: translateY(-1px); } 8%, 100% { transform: translateY(0); } }
+@keyframes c06-b1 { 0%, 37.4% { transform: translateY(0); } 37.5% { transform: translateY(2.6px); animation-timing-function: cubic-bezier(.2, .7, .3, 1); } 42% { transform: translateY(-1px); } 45%, 62.5% { transform: translateY(0); animation-timing-function: cubic-bezier(.5, 0, .8, .4); } 67% { transform: translateY(-14px); animation-timing-function: linear; } 80% { transform: translateY(-14px); animation-timing-function: cubic-bezier(.6, 0, .9, .5); } 84% { transform: translateY(1px); } 87%, 100% { transform: translateY(0); } }
+@keyframes c06-b2 { 0%, 49.9% { transform: translateY(0); } 50% { transform: translateY(2.6px); animation-timing-function: cubic-bezier(.2, .7, .3, 1); } 55% { transform: translateY(-1px); } 58%, 100% { transform: translateY(0); } }
+@keyframes c06-b3 { 0%, 87.4% { transform: translateY(0); } 87.5% { transform: translateY(2.6px); animation-timing-function: cubic-bezier(.2, .7, .3, 1); } 92% { transform: translateY(-1px); } 95%, 100% { transform: translateY(0); } }
+@keyframes c06-head { 0% { transform: translateX(0); } 37.5% { transform: translateX(11px); } 50% { transform: translateX(22px); } 87.5%, 100% { transform: translateX(33px); } }
+.sg-logo:hover .c06-kick, .sg-host:hover .c06-kick, .sg-host:focus-visible .c06-kick { transform: translateY(-2.4px); transition-delay: calc(var(--i) * 55ms); }
+.sg-lockup { display: inline-flex; align-items: center; gap: 9px; color: inherit; text-decoration: none; white-space: nowrap; }
+.sg-word { display: block; overflow: visible; }
+.sg-l-cart { animation: sg-l-insert .85s both; }
+@keyframes sg-l-insert { 0% { transform: translateY(-30px); animation-timing-function: cubic-bezier(.3, 0, .8, .5); } 34% { transform: translateY(-13px); animation-timing-function: linear; } 58% { transform: translateY(-13px); animation-timing-function: cubic-bezier(.6, 0, .9, .4); } 78% { transform: translateY(2.4px); animation-timing-function: ease-out; } 100% { transform: translateY(0); } }
+.sg-l-spark { opacity: 0; animation: sg-l-spark .4s .64s ease-out 1; }
+@keyframes sg-l-spark { 0% { opacity: 1; } 100% { opacity: 0; } }
+.sg-l-power { animation: sg-l-power .5s .68s cubic-bezier(.2, .7, .3, 1) both, sg-l-hum 2.8s 2.6s ease-in-out infinite; transform-origin: 27.4px 0 !important; }
+@keyframes sg-l-power { 0% { transform: scaleX(0); } 100% { transform: scaleX(1); } }
+@keyframes sg-l-hum { 0%, 100% { opacity: 1; } 50% { opacity: .62; } }
+.sg-l-led { animation: sg-l-led .3s calc(.9s + var(--i) * .25s) steps(1, end) both, sg-led 4.2s calc(3s + var(--i) * 1.4s) steps(1, end) infinite; }
+@keyframes sg-l-led { 0% { opacity: 0; } 20% { opacity: 1; fill: var(--h); } 100% { opacity: 1; } }
+.sg-l-red { opacity: 0; }
+.sg-l-core { animation: sg-l-core .5s 1.6s steps(1, end) both; transition: opacity .3s; }
+@keyframes sg-l-core { 0% { opacity: .12; } 20% { opacity: .75; } 40% { opacity: .3; } 70%, 100% { opacity: 1; } }
+.sg-l-halo { opacity: .8; animation: sg-halo 1.4s 2s ease-out infinite; }
+.sg-l-glint { opacity: .13; animation: sg-l-glint 7s 2s cubic-bezier(.45, 0, .2, 1) infinite; }
+@keyframes sg-l-glint { 0%, 62% { transform: translate(0, 0); } 88%, 100% { transform: translate(110px, 110px); } }
+.sg-l-tick { animation: sg-ratchet 1.4s 2s infinite; }
+.l-blink { opacity: 0; animation: l-blink 1.4s 2s steps(1, end) infinite; }
+@keyframes l-blink { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }
+.l01-step { animation: sg-eight 11.2s 2s steps(8, end) infinite; }
+.l01-pad { opacity: 0; animation: l01-pad 11.2s calc(2.28s + (var(--i) - 1) * 1.4s) infinite; }
+.l01-pad:nth-of-type(1) { opacity: 1; }
+@keyframes l01-pad { 0% { opacity: 1; } 11% { opacity: 1; } 32%, 100% { opacity: 0; } }
+.sg-loading.is-error * { animation: none; }
+.sg-loading.is-error .sg-l-cart { animation: sg-l-eject .7s both; }
+@keyframes sg-l-eject { 0% { transform: translateY(0); animation-timing-function: cubic-bezier(.2, .7, .3, 1); } 35% { transform: translateY(-18px); animation-timing-function: ease-in-out; } 60% { transform: translateY(-12.5px); } 100% { transform: translateY(-14px); } }
+.sg-loading.is-error .sg-l-core { opacity: .2; filter: grayscale(1); }
+.sg-loading.is-error .sg-l-led, .sg-loading.is-error .sg-l-power, .sg-loading.is-error .sg-l-halo { opacity: 0; }
+.sg-loading.is-error .sg-l-red { opacity: 1; animation: sg-l-red 2.8s .7s ease-in-out infinite; }
+@keyframes sg-l-red { 0%, 100% { opacity: 1; } 50% { opacity: .22; } }
+.sg-badge { width: 100%; height: auto; outline-offset: 4px; }
+.b-lock { animation: b-lock .55s both; }
+@keyframes b-lock { 0% { opacity: 0; transform: translate(calc(var(--x) * -16px), calc(var(--y) * -16px)); animation-timing-function: cubic-bezier(.2, .7, .3, 1); } 62% { opacity: 1; transform: translate(calc(var(--x) * 3px), calc(var(--y) * 3px)); animation-timing-function: ease-in-out; } 100% { transform: translate(0, 0); } }
+.b-row { animation: b-row .3s calc(.4s + var(--i) * .11s) steps(1, end) both; }
+@keyframes b-row { 0% { opacity: 0; } 25% { opacity: .9; } 50% { opacity: .3; } 75%, 100% { opacity: 1; } }
+.b-beat { stroke-dasharray: 1 1; animation: b-beat .7s .55s cubic-bezier(.3, .2, .3, 1) both; }
+@keyframes b-beat { 0% { stroke-dashoffset: 1; } 100% { stroke-dashoffset: 0; } }
+.b-pulse { opacity: 0; stroke-dasharray: 9 100; animation: b-pulse 5.6s 1.6s infinite; }
+@keyframes b-pulse { 0% { opacity: 1; stroke-dashoffset: 9; animation-timing-function: cubic-bezier(.4, .1, .5, 1); } 25% { opacity: 1; stroke-dashoffset: -100; } 26%, 100% { opacity: 0; stroke-dashoffset: -100; } }
+.b-bay { animation: b-bay .5s .25s both; }
+@keyframes b-bay { 0% { opacity: 0; } 100% { opacity: 1; } }
+.sg-badge.is-on .b-lock-kick { transform: translate(calc(var(--x) * 6px), calc(var(--y) * 6px)); }
+.b-swap { transition: transform .45s cubic-bezier(.3, 1.3, .5, 1); }
+.sg-badge.is-on .b-swap { transform: translateY(-22px); }
+.sg-mech { overflow: visible; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.sg-mech[role="button"] { cursor: grab; }
+.sg-mech.is-drag { cursor: grabbing; }
+.sg-mech:focus { outline: none; }
+.sg-mech:focus-visible { outline: 2px dashed currentColor; outline-offset: -2px; }
+.sg-loading.is-error .sg-l-cart { transform: translateY(-14px); }
+.sg-mark { display: inline-flex; flex: none; }
+.sg-plate { width: 100%; aspect-ratio: 460 / 250; }
+.sg-still .sgvi * { animation: none; }
+@media (prefers-reduced-motion: reduce) { .sgvi, .sgvi * { animation: none !important; transition: none !important; } }

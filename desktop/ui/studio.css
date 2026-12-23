@@ -72,16 +72,6 @@
   --overlay: #09090b55;
   --sg-crimson: #f43f5e;
   --sg-cyan: #0891b2;
-  --sg-cart-outline: #0b0d11;
-  --sg-cart-body: #252a34;
-  --sg-cart-hi: #4b5568;
-  --sg-cart-groove: #161920;
-  --sg-cart-recess: #0f1218;
-  --sg-cart-glass: #14171d;
-  --sg-cart-sheen: #64748b;
-  --sg-cart-pin: #94a3b8;
-  --sg-cart-stamp: #1a1f28;
-  --sg-slot-well: #0b0d11;
   font: 14px var(--font-sans);
   background: var(--background);
   color: var(--foreground);
@@ -165,23 +155,6 @@ textarea {resize:vertical}
 .topbar {min-height:54px; flex:none; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center;
   padding:0 14px; gap:10px; border-bottom:1px solid var(--border); background:var(--panel); z-index:5}
 .brand {display:flex; align-items:center; gap:8px; white-space:nowrap}
-.brand-mark-group {display:inline-flex; align-items:center; gap:8px; user-select:none}
-.brand-word {display:flex; flex-direction:column; justify-content:center; gap:2px}
-.brand small {display:block; color:var(--muted-ink); font:600 .66rem/1.2 var(--font-mono); letter-spacing:.06em}
-.pixel {display:block; shape-rendering:crispEdges; flex:none}
-.rf-wordmark-svg {color:var(--foreground)}
-.brand-mark-group:hover .rf-frame-back {animation:rf-hover-shift .36s steps(2,end) 1}
-.brand-mark-group:hover .rf-cart-led {animation:rf-led-pulse .36s steps(2,end) 1}
-@keyframes rf-hover-shift {
-  0% {transform:translate(0,0)}
-  50% {transform:translate(1px,1px)}
-  100% {transform:translate(0,0)}
-}
-@keyframes rf-led-pulse {
-  0% {opacity:1}
-  50% {opacity:.35}
-  100% {opacity:1}
-}
 .sg-unit-badge {border:1px solid var(--border); border-radius:4px; background:transparent; color:var(--muted-ink);
   font:600 .7rem/1.35 var(--font-mono); letter-spacing:.04em; padding:2px 5px; transition:color .12s, border-color .12s, background .12s}
 .sg-unit-badge:hover {color:var(--sg-crimson); border-color:var(--sg-crimson); background:color-mix(in oklch,var(--sg-crimson) 10%,transparent)}
@@ -697,7 +670,6 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .job-unknown, .job-failed {background:var(--error-fill); color:var(--error-ink)}
 .exit-screen {position:fixed; inset:0; z-index:100; background:var(--panel); display:grid; place-items:center; color:var(--foreground); font-weight:630}
 
-
 .frozen-summary,.frozen-values {display:flex;flex-wrap:wrap;gap:8px}
 .frozen-summary figure {margin:0}
 .frozen-summary img {height:75px;background:var(--quiet);border:1px solid var(--border);border-radius:4px;object-fit:contain}
@@ -843,7 +815,7 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
   color:#22d3ee; border-color:#22d3ee88; background:#0b1922cc
 }
 
-/* Plan A cartridge insertion loading animation */
+/* Cartridge loading */
 .boot-screen {flex:1; min-height:0; display:grid; place-items:center; padding:32px}
 .setup-loading-block {display:grid; gap:10px; margin:6px 0}
 .rf-loading {display:flex; flex-direction:column; align-items:center; gap:12px; text-align:center; padding:14px 16px;
@@ -852,88 +824,19 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .rf-loading-copy {display:grid; gap:3px; min-width:0}
 .rf-loading-copy strong {font-size:.86rem; font-weight:650; color:var(--foreground)}
 .rf-loading-copy small {color:var(--muted-ink); font-size:.77rem; line-height:1.4}
-.rf-loading[data-state=loading] .rf-load-cart {animation:rf-cart-insert 1.8s steps(4,end) infinite}
-.rf-loading[data-state=loading] .rf-led-1 {animation:rf-led-seq-1 1.8s steps(1,end) infinite}
-.rf-loading[data-state=loading] .rf-led-2 {animation:rf-led-seq-2 1.8s steps(1,end) infinite}
-.rf-loading[data-state=loading] .rf-led-3 {animation:rf-led-seq-3 1.8s steps(1,end) infinite}
-.rf-loading[data-state=loading] .rf-load-back {animation:rf-frame-step-back 1.8s steps(1,end) infinite}
-.rf-loading[data-state=loading] .rf-load-front {animation:rf-frame-step-front 1.8s steps(1,end) infinite}
 
-@keyframes rf-cart-insert {
-  0% {transform:translateY(-4px)}
-  25%, 100% {transform:translateY(0)}
-}
-@keyframes rf-led-seq-1 {
-  0%, 24% {opacity:.18}
-  25%, 100% {opacity:1}
-}
-@keyframes rf-led-seq-2 {
-  0%, 34% {opacity:.18}
-  35%, 100% {opacity:1}
-}
-@keyframes rf-led-seq-3 {
-  0%, 44% {opacity:.18}
-  45%, 100% {opacity:1}
-}
-@keyframes rf-frame-step-back {
-  0%, 49% {opacity:.3; transform:translate(0,0)}
-  50%, 62% {opacity:1; transform:translate(0,0)}
-  63%, 74% {opacity:1; transform:translate(-1px,-1px)}
-  75%, 87% {opacity:1; transform:translate(0,0)}
-  88%, 100% {opacity:1; transform:translate(1px,1px)}
-}
-@keyframes rf-frame-step-front {
-  0%, 49% {opacity:.3; transform:translate(0,0)}
-  50%, 62% {opacity:1; transform:translate(1px,1px)}
-  63%, 74% {opacity:1; transform:translate(0,0)}
-  75%, 87% {opacity:1; transform:translate(-1px,-1px)}
-  88%, 100% {opacity:1; transform:translate(0,0)}
-}
-
-/* Failed state: cartridge pops up half-notch and 3 LEDs slow-blink red */
 .rf-loading[data-state=failed] {border-color:color-mix(in oklch,var(--sg-crimson) 45%,var(--border))}
-.rf-loading[data-state=failed] .rf-load-cart {transform:translateY(-3px)}
-.rf-loading[data-state=failed] .rf-led {animation:rf-led-fail-blink 1.2s steps(2,end) infinite}
-.rf-loading[data-state=failed] .rf-load-back,
-.rf-loading[data-state=failed] .rf-load-front {opacity:.28}
-@keyframes rf-led-fail-blink {
-  0% {opacity:1}
-  50% {opacity:.15}
-  100% {opacity:1}
-}
 
 @media (prefers-reduced-motion:reduce) {
-  .brand-mark-group:hover .rf-frame-back,
-  .brand-mark-group:hover .rf-cart-led,
-  .h3-status .h3-status-dot,
-  .rf-loading .rf-load-cart,
-  .rf-loading .rf-led,
-  .rf-loading .rf-load-back,
-  .rf-loading .rf-load-front {animation:none!important}
-  .rf-loading[data-state=loading] .rf-load-cart {transform:translateY(0)}
-  .rf-loading[data-state=loading] .rf-led,
-  .rf-loading[data-state=loading] .rf-load-back,
-  .rf-loading[data-state=loading] .rf-load-front {opacity:1; transform:none}
-  .rf-loading[data-state=failed] .rf-load-cart {transform:translateY(-3px)}
-  .rf-loading[data-state=failed] .rf-led {opacity:1}
+  .h3-status .h3-status-dot {animation:none!important}
 }
 
 /* About unit nameplate dialog */
-.about-dialog {width:min(580px,calc(100vw - 32px)); max-width:none; padding:0; gap:0; overflow:hidden}
+.about-dialog {width:min(580px,calc(100vw - 32px)); max-width:none; padding:0; gap:0; max-height:calc(100vh - 32px); overflow:hidden auto}
 .about-head {display:flex; align-items:flex-start; justify-content:space-between; gap:10px}
 .about-head-meta {display:grid; gap:2px}
-.about-head-meta .eyebrow {font-size:.66rem; color:var(--sg-crimson)}
-.about-body {display:grid; grid-template-columns:164px minmax(0,1fr); gap:16px; padding:16px; align-items:start}
-.about-bay {position:relative; display:grid; place-items:center; width:164px; height:164px; border:1px solid #323946;
-  border-radius:8px; background:#14171d;
-  background-image:linear-gradient(#252a3444 1px,transparent 1px),linear-gradient(90deg,#252a3444 1px,transparent 1px);
-  background-size:16px 16px}
-.about-unit-sprite {display:block; width:128px; height:128px; image-rendering:pixelated}
-.about-bay-code {position:absolute; left:7px; top:5px; font:600 .66rem var(--font-mono); color:#f43f5e}
-.about-bay-spec {position:absolute; right:7px; bottom:5px; font:500 .62rem var(--font-mono); color:#6e7a8f}
+.about-body {display:grid; gap:16px; padding:16px; align-items:start}
 .about-dossier {display:grid; gap:6px; min-width:0}
-.about-title-row {display:flex; align-items:baseline; gap:8px; flex-wrap:wrap}
-.about-title-row strong {font-size:1.15rem; font-weight:720; letter-spacing:-.02em}
 .about-version {font-size:.75rem; padding:1px 6px; border-radius:4px; background:var(--quiet); border:1px solid var(--border); color:var(--muted-ink)}
 .about-engine {margin:0; font-size:.74rem; color:var(--accent-ink)}
 .about-archive {margin:4px 0; font-size:.85rem; line-height:1.5; color:var(--foreground)}
@@ -945,15 +848,14 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
   background:var(--panel); color:var(--foreground); text-align:left; min-width:0; transition:border-color .12s}
 .about-unit-chip:hover {border-color:var(--unit-color)}
 .about-unit-chip.current {border-color:var(--unit-color); background:color-mix(in oklch,var(--unit-color) 11%,var(--panel))}
-.about-unit-chip span {display:grid; min-width:0; flex:1}
-.about-unit-chip b {font-size:.7rem; line-height:1.2; color:var(--unit-color)}
-.about-unit-chip small {font-size:.69rem; color:var(--muted-ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.about-unit-name {display:grid; min-width:0; flex:1}
+.about-unit-name b {font-size:.7rem; line-height:1.2; color:var(--unit-color)}
+.about-unit-name small {font-size:.69rem; color:var(--muted-ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .about-unit-ext {width:11px; height:11px; color:var(--muted-ink); flex:none}
 .about-footer {display:flex; align-items:center; justify-content:space-between; font-size:.72rem; color:var(--muted-ink)}
 .about-site-link {border:0; background:none; padding:0; color:var(--muted-ink); font:inherit; text-decoration:underline; text-underline-offset:2px}
 .about-site-link:hover {color:var(--foreground)}
 @media (max-width:560px) {
-  .about-body {grid-template-columns:minmax(0,1fr); justify-items:center}
   .about-hangar-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 

@@ -313,7 +313,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       <Button size="icon-sm" variant="ghost" aria-label={t('shell.dismiss')} onClick={()=>{setNotice(undefined);dismissPreferenceError();}}><XIcon/></Button>
     </Alert>}
     {!state?<main className="boot-screen">
-      <CartridgeLoading state={notice?.error?'failed':'loading'} scale={3}
+      <CartridgeLoading state={notice?.error?'failed':'loading'}
         label={t(notice?.error?'loading.workerFailed':'loading.workerStarting')}
         detail={notice?.error?translate(t,notice.issue):t('loading.workerHint')}/>
     </main>:!project||!workspace?<main className="welcome">

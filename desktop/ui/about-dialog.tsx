@@ -2,16 +2,17 @@ import {ExternalLinkIcon, XIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {version as studioVersion} from '../package.json';
-import unitSprite from '../branding/sg-01-unit-64.png';
-import {MiniCartridge} from './brand';
+import {UnitLogo, UnitPlate} from './slassgear-vi';
 import {useI18n} from './i18n';
 
 const SLASSGEAR_UNITS = [
-  {code: 'SG-00', name: 'Magi Dock', zhName: '代理指挥台', color: '#F59E0B', path: '/'},
-  {code: 'SG-01', name: 'Rift Frame', zhName: '像素角色工坊', color: '#F43F5E', path: '/downloads/#h3-character-studio', current: true},
-  {code: 'SG-02', name: 'Null Matte', zhName: '序列帧抠图工坊', color: '#22D3EE', path: '/apps/matting/'},
-  {code: 'SG-03', name: 'Tape Deck', zhName: '本地作曲工坊', color: '#4ADE80', path: '/'},
-  {code: 'SG-06', name: 'Beat Cel', zhName: '像素动画节拍台', color: '#F472B6', path: '/apps/cadence/'},
+  {id: '00', name: 'Magi Dock', zhName: '代理指挥台', color: '#F59E0B', path: '/'},
+  {id: '01', name: 'Rift Frame', zhName: '像素角色工坊', color: '#F43F5E', path: '/downloads/#h3-character-studio', current: true},
+  {id: '02', name: 'Null Matte', zhName: '序列帧抠图工坊', color: '#22D3EE', path: '/apps/matting/'},
+  {id: '03', name: 'Tape Deck', zhName: '本地作曲工坊', color: '#4ADE80', path: '/'},
+  {id: '04', name: 'Shot Rail', zhName: '视频导演台', color: '#A855F7', path: '/tools/shot-rail/'},
+  {id: '05', name: 'The Silent Cartographer', zhName: '安静制图机', color: '#3B82F6', path: '/tools/silent-cartographer/'},
+  {id: '06', name: 'Beat Cel', zhName: '像素动画节拍台', color: '#F472B6', path: '/apps/cadence/'},
 ] as const;
 
 export function AboutDialog({
@@ -33,8 +34,9 @@ export function AboutDialog({
       <DialogContent className="about-dialog" data-testid="about-dialog" showCloseButton={false}>
         <DialogHeader className="dialog-head about-head">
           <div className="about-head-meta">
-            <span className="eyebrow">SLASSGEAR // UNIT NAMEPLATE</span>
-            <DialogTitle>SG-01 Rift Frame</DialogTitle>
+            <DialogTitle>
+              SG-01 Rift Frame <span className="about-version mono">v{ver}</span>
+            </DialogTitle>
             <DialogDescription>{t('about.subtitle')}</DialogDescription>
           </div>
           <DialogClose asChild>
@@ -44,28 +46,13 @@ export function AboutDialog({
           </DialogClose>
         </DialogHeader>
         <div className="about-body">
-          <div className="about-bay" aria-hidden="true">
-            <span className="about-bay-code">[SG-01]</span>
-            <img
-              src={unitSprite}
-              width={128}
-              height={128}
-              alt="SG-01 Rift Frame unit sprite"
-              className="about-unit-sprite"
-            />
-            <span className="about-bay-spec">64×64 · 2× NN</span>
-          </div>
+          <UnitPlate lang={locale === 'zh-CN' ? 'zh' : 'en'} />
           <div className="about-dossier">
-            <div className="about-title-row">
-              <strong>Rift Frame</strong>
-              <span className="about-version mono">v{ver}</span>
-            </div>
             <p className="about-engine mono">{t('about.engine')}</p>
             <p className="about-archive">{t('about.archive')}</p>
             <div className="about-tags mono">
               <span>MIT</span>
               <span>Offline-First</span>
-              <span>#F43F5E</span>
             </div>
           </div>
         </div>
@@ -76,14 +63,14 @@ export function AboutDialog({
               if ('current' in unit && unit.current) {
                 return (
                   <div
-                    key={unit.code}
-                    className="about-unit-chip current"
+                    key={unit.id}
+                    className="about-unit-chip sg-host current"
                     style={{'--unit-color': unit.color} as React.CSSProperties}
                     aria-current="true"
                   >
-                    <MiniCartridge color={unit.color} scale={2} />
-                    <span>
-                      <b className="mono">{unit.code}</b>
+                    <UnitLogo id={unit.id} size={24} still />
+                    <span className="about-unit-name">
+                      <b className="mono">SG-{unit.id}</b>
                       <small>{unit.name}</small>
                     </span>
                   </div>
@@ -91,16 +78,16 @@ export function AboutDialog({
               }
               return (
                 <button
-                  key={unit.code}
+                  key={unit.id}
                   type="button"
-                  className="about-unit-chip"
+                  className="about-unit-chip sg-host"
                   style={{'--unit-color': unit.color} as React.CSSProperties}
-                  title={`${unit.code} ${title} — slassgear.com`}
+                  title={`SG-${unit.id} ${title} — slassgear.com`}
                   onClick={() => openUnit(unit.path)}
                 >
-                  <MiniCartridge color={unit.color} scale={2} />
-                  <span>
-                    <b className="mono">{unit.code}</b>
+                  <UnitLogo id={unit.id} size={24} still />
+                  <span className="about-unit-name">
+                    <b className="mono">SG-{unit.id}</b>
                     <small>{unit.name}</small>
                   </span>
                   <ExternalLinkIcon className="about-unit-ext" aria-hidden="true" />

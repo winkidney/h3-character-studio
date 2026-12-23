@@ -102,7 +102,7 @@ export function SetupGuide({state,run,background,notice,pending=false}:{state:St
     {state.legacy_shutdown_failed&&<p className="notice" role="alert">{t('error.legacyBusy')}</p>}
     {!busy&&feedback&&<SetupFeedback feedback={feedback}/>}
     {busy?<div className="setup-loading-block">
-      <CartridgeLoading compact state="loading" scale={2} label={t('loading.enginePreparing')}/>
+      <CartridgeLoading compact state="loading" label={t('loading.enginePreparing')}/>
       <ProgressLine progress={progress??{key:'h3Setup.preparing',cancellable:false}}
         onCancel={()=>void window.studio.call('setup.cancel')}/>
     </div>:
@@ -111,7 +111,7 @@ export function SetupGuide({state,run,background,notice,pending=false}:{state:St
         onImport={()=>void importBundle()} onClose={()=>setReport(undefined)} onModelSettings={()=>openAdvanced('models')}/>:
         <SetupEntry state={state} phase={phase} inspecting={inspecting} onChoose={()=>void inspectBundle()}
           onOnline={()=>void background('h3.prepare')} onRetry={()=>void run('h3.check')} openAdvanced={openAdvanced}/>}
-    {inspecting&&<CartridgeLoading compact state="loading" scale={2} label={t('setup.inspecting')}/>}
+    {inspecting&&<CartridgeLoading compact state="loading" label={t('setup.inspecting')}/>}
     <details ref={advanced} className="setup-disclosure setup-advanced" hidden={busy}>
       <summary><Settings2Icon aria-hidden/>{t('setup.advanced')}</summary>
       <AdvancedResources state={state} run={run} background={background} busy={busy||inspecting}/>
@@ -151,9 +151,9 @@ function SetupEntry({state,phase,inspecting,onChoose,onOnline,onRetry,openAdvanc
   const engine=engineName(state.engine);
   if(phase==='ready'||phase==='failed'||phase==='starting'||readyFiles)return <div className="setup-compact">
     {phase==='ready'&&<p>{t('setup.readyBody')}</p>}
-    {phase==='starting'&&<CartridgeLoading compact state="loading" scale={2}
+    {phase==='starting'&&<CartridgeLoading compact state="loading"
       label={t('loading.engineStarting',{engine})} detail={t('setup.startingBody')}/>}
-    {phase==='failed'&&<CartridgeLoading compact state="failed" scale={2}
+    {phase==='failed'&&<CartridgeLoading compact state="failed"
       label={t('loading.engineFailed',{engine})}/>}
     {phase==='blocked'&&readyFiles&&<p>{t('h3Setup.resourcesFound')}</p>}
     <div className="inline wrap">

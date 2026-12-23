@@ -3317,11 +3317,10 @@ test('SG-01 VI header lockup, About nameplate, Plan A loading, SG-02 badge, and 
       globalThis.openedSlassgear=[];
       shell.openExternal=async location=>{globalThis.openedSlassgear.push(location);};
     });
-    // Header lockup: 20x18 cartridge SVG + 7-row pixel wordmark + [SG-01] trigger
+    // Header lockup: animated cartridge, pixel wordmark and the [SG-01] trigger
     const brand=page.getByTestId('brand-lockup');
     await expect(brand).toBeVisible();
-    await expect(brand.locator('svg.rf-cart-svg')).toHaveAttribute('viewBox','0 0 20 18');
-    await expect(brand.locator('svg.rf-wordmark-svg')).toBeVisible();
+    await expect(brand.getByRole('img',{name:'Rift Frame'})).toBeVisible();
     await expect(page.getByTestId('sg-about-trigger')).toHaveText('[SG-01]');
 
     // Switch to optional SlassGear dark theme without clobbering default light/dark
@@ -3343,10 +3342,8 @@ test('SG-01 VI header lockup, About nameplate, Plan A loading, SG-02 badge, and 
     await page.getByTestId('sg-about-trigger').click();
     const about=page.getByTestId('about-dialog');
     await expect(about).toBeVisible();
-    const sprite=about.locator('img.about-unit-sprite');
-    await expect.poll(()=>sprite.evaluate(img=>[img.naturalWidth,img.naturalHeight,img.width,img.height])).toEqual([64,64,128,128]);
-    expect(await sprite.evaluate(img=>getComputedStyle(img).imageRendering)).toBe('pixelated');
-    await expect(about.locator('.about-unit-chip')).toHaveCount(5);
+    await expect(about.getByTestId('about-unit-plate').locator('.sg-mech path').first()).toBeAttached();
+    await expect(about.locator('.about-unit-chip')).toHaveCount(7);
     await expect(about.locator('.about-unit-chip.current')).toContainText('SG-01');
     await page.screenshot({path:testInfo.outputPath('vi-about-nameplate.png'),animations:'disabled'});
     await about.getByRole('button',{name:/SG-02/}).click();
