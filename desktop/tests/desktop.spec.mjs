@@ -2736,6 +2736,33 @@ test('frames edited in the timing editor come back, play and are exported', asyn
     const {page,own,open,out,cadence,errors}=run;
     let editor=await open();
     await expect(editor.locator('#state')).toHaveText(/^loaded Idle.* 1$/);
+    await editor.close();
+    await expect(own.getByRole('button',{name:'Edit frames…'})).toBeEnabled();
+    // The clip's speed reaches the editor although the pass is still off, and a second request opens no second window.
+    await own.getByRole('button',{name:'Adjust'}).click();
+    await own.getByTestId('cadence-speed').fill('0.5');
+    await own.getByTestId('cadence-speed').press('Enter');
+    await expect.poll(async()=>(await cadence()).own).toEqual({speed:.5});
+    const {project:{id:project,renders:[{id:render}]}}=await state(page);
+    const opened=app.waitForEvent('window');
+    expect(await page.evaluate(async request=>{
+      window.firstEditor=window.studio.cadence(request);
+      return (await window.studio.cadence(request)).result;
+    },{project,render,size:128,label:'Twice',rate:.5})).toEqual({status:'busy'});
+    editor=await opened;
+    await expect(editor.locator('#state')).toHaveText('loaded Twice 0.5');
+    expect(app.windows()).toHaveLength(2);
+    await editor.close();
+    expect((await page.evaluate(()=>window.firstEditor)).result).toEqual({status:'cancelled'});
+    editor=await open();
+    await expect(editor.locator('#state')).toHaveText(/^loaded Idle.* 0\.5$/);
+    await editor.close();
+    await expect(own.getByRole('button',{name:'Edit frames…'})).toBeEnabled();
+    await own.getByTestId('cadence-speed').fill('1');
+    await own.getByTestId('cadence-speed').press('Enter');
+    await expect.poll(async()=>(await cadence()).own).toEqual({});
+    editor=await open();
+    await expect(editor.locator('#state')).toHaveText(/^loaded Idle.* 1$/);
     expect(await editor.evaluate(()=>typeof window.studio)).toBe('undefined');
     await expect(own.getByRole('button',{name:'Editor is open…'})).toBeDisabled();
     // A result that is not a project is refused in the editor window, which stays open.
@@ -2770,6 +2797,8 @@ with zipfile.ZipFile(sys.argv[2],'w') as z: [z.writestr(n,d) for n,d in files.it
     expect((await cadence()).frames.map(row=>[row[0],row[3]])).toEqual([[0,300],[2,100],[0,100]]);
     expect(await errors()).toHaveLength(1);
     await own.screenshot({path:testInfo.outputPath('custom-frames.png')});
+    await expect(own.getByTestId('cadence-edit-size')).toBeDisabled();
+    await expect(own.getByTestId('cadence-edit-size')).toHaveValue('128');
 
     // The large preview shows the repaired picture itself.
     await card(page,'pixel-'+(await state(page)).project.sources[0].id).getByRole('button',{name:'Enlarge'}).last().click();

@@ -132,14 +132,16 @@ export function ClipCadence({project,state,actions,render,run,busy}:{project:Pro
   const earlier=reuse&&project.renders.find(row=>row.id===reuse);
   const sizes=render.variants.map(variant=>variant.size);
   const [chosenSize,setSize]=useState<number>();
-  const size=[chosenSize,painted?.size,128].find(value=>value&&sizes.includes(value))??sizes[0];
+  // Repaired pictures exist at one size, and the editor's result replaces all of them, so that size stays.
+  const size=[painted?.size,chosenSize,128].find(value=>value&&sizes.includes(value))??sizes[0];
   const [editor,setEditor]=useState(false);
   const [failed,setFailed]=useState<Issue>();
   const edit=async()=>{
     setFailed(undefined);setEditor(true);
     try {
       const reply=await window.studio.cadence({project:project.id,render:render.id,size,label:renderTitle(t,project,render),
-        rate:used.enabled?used.speed:1});
+        // The result switches the pass on for this clip, so its speed applies even if it is off now.
+        rate:used.speed});
       if(!reply.ok)setFailed(reply.issue);
       else if(reply.result.status==='imported')await run('state');
     } finally {setEditor(false);}
@@ -182,8 +184,8 @@ export function ClipCadence({project,state,actions,render,run,busy}:{project:Pro
         {others.length>0&&<Button size="sm" variant="ghost" disabled={busy} title={t('cadence.applyHelp')}
           onClick={()=>void set(Object.fromEntries(fields.map(name=>[name,own[name]??null])),others)}>{t('cadence.apply',{count:others.length})}</Button>}
       </div>
-      {sizes.length>1&&<Field label={t('cadence.editSize')} hint={t('cadence.editSizeHelp')}>
-        <NativeSelect value={size} disabled={editor} data-testid="cadence-edit-size" onChange={e=>setSize(Number(e.target.value))}>
+      {sizes.length>1&&<Field label={t('cadence.editSize')} hint={painted?t('cadence.editSizeFixed',{size:painted.size}):t('cadence.editSizeHelp')}>
+        <NativeSelect value={size} disabled={editor||!!painted} data-testid="cadence-edit-size" onChange={e=>setSize(Number(e.target.value))}>
           {sizes.map(value=><option key={value} value={value}>{t('unit.px',{size:value})}</option>)}</NativeSelect></Field>}
       <details className="matte-files"><summary>{t('cadence.files')}</summary>
         <small className="muted">{state.cadence_tool?.version?t('cadence.filesHelp'):t('cadence.filesHelp')+' '+t('cadence.download')}</small>

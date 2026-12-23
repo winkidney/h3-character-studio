@@ -43,6 +43,7 @@ function webTool(name, {call, text, preload}) {
   const ORIGIN = `h3tool://${name}/`;
   const PARTITION = `persist:h3-${name}`;
   let active;
+  let opening = false;
   let root;
   const tools = session.fromPartition(PARTITION);
   tools.protocol.handle('h3tool', async request => {
@@ -105,10 +106,16 @@ function webTool(name, {call, text, preload}) {
   });
 
   async function open(request) {
-    if (active) {
-      active.window.focus();
+    // The checks and the export below take time; a second request in between must not open another window.
+    if (active || opening) {
+      active?.window.focus();
       return {status: 'busy'};
     }
+    opening = true;
+    try {return await start(request);} finally {opening = false;}
+  }
+
+  async function start(request) {
     // Keep to the newest workshop; offline the cached copy still opens.
     await call(`${name}.update`, {quiet: true, max_age: RECHECK_SECONDS}).catch(() => {});
     const tool = await call(`${name}.path`, {});
@@ -132,7 +139,7 @@ function webTool(name, {call, text, preload}) {
         active = {window, folder, zip, tool, request, label: String(request.label ?? '').slice(0, 120),
           job: randomUUID(), resolve, finished: false, importing: false};
       });
-      window.on('closed', () => finish({status: 'cancelled'}));
+      window.on('closed', () => {if (active?.window === window) finish({status: 'cancelled'});});
       await window.loadURL(ORIGIN + 'index.html#host=h3studio');
       return await done;
     } catch (error) {

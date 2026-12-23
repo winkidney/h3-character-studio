@@ -70,7 +70,9 @@ def settings(value):
     """Stored settings with every field present."""
     value = value or {}
     return {**FIELDS, **{key: value[key] for key in FIELDS if key in value},
-            "overrides": value.get("overrides", {}), "edits": value.get("edits", {})}
+            "overrides": value.get("overrides", {}), "edits": value.get("edits", {}),
+            # Take groups that `store` switched on, with what they had before; not part of a shared project.
+            "auto": value.get("auto", {})}
 
 
 def shared(value, *, groups=(), renders=None):
@@ -86,56 +88,80 @@ def shared(value, *, groups=(), renders=None):
 
 
 def set_global(p, changes):
-    value = settings(p.get("cadence"))
-    p.set("cadence", {**value, **{key: field(key, row) for key, row in changes.items()}})
+    changes = {key: field(key, row) for key, row in changes.items()}
+    with p.lock:
+        p.set("cadence", {**settings(p.get("cadence")), **changes})
 
 
 def override(p, groups, changes):
     """Set fields for take groups; None, or the global value, makes a field follow the global setting again.
     `changes` None resets all of them."""
-    known = {ops.take_group(row, p.get("action_nodes") or []) for row in p.items("source")}
-    if not isinstance(groups, list) or not groups or not all(group in known for group in groups):
-        raise ValueError("Choose animations of this project")
-    value = settings(p.get("cadence"))
-    for group in groups:
-        own = {} if changes is None else dict(value["overrides"].get(group, {}))
-        for key, row in (changes or {}).items():
-            own.pop(key, None)
-            if row is not None and field(key, row) != value[key]:
-                own[key] = field(key, row)
-        value["overrides"].pop(group, None)
-        if own:
-            value["overrides"][group] = own
-    p.set("cadence", value)
+    with p.lock:
+        known = {ops.take_group(row, p.get("action_nodes") or []) for row in p.items("source")}
+        if not isinstance(groups, list) or not groups or not all(group in known for group in groups):
+            raise ValueError("Choose animations of this project")
+        value = settings(p.get("cadence"))
+        for group in groups:
+            own = {} if changes is None else dict(value["overrides"].get(group, {}))
+            for key, row in (changes or {}).items():
+                own.pop(key, None)
+                if row is not None and field(key, row) != value[key]:
+                    own[key] = field(key, row)
+            if changes is None or "enabled" in changes:
+                value["auto"].pop(group, None)
+            put_override(value, group, own)
+        p.set("cadence", value)
+
+
+def put_override(value, group, own):
+    value["overrides"].pop(group, None)
+    if own:
+        value["overrides"][group] = own
 
 
 def edit(p, render, frames=None, source=None):
     """Give a finished version its own frame list, copy the one of version `source`, or remove it.
     A list is meant to be seen, so a clip for which the pass is off gets it turned on."""
-    record, value = p.visible("render", render), settings(p.get("cadence"))
-    if source is not None:
-        if source not in value["edits"]:
-            raise ValueError("That version has no custom frames")
-        # Without its repaired pixels: they were drawn over the pictures of that version.
-        frames = value["edits"][source]
-    store(p, record, None if frames is None else steps(frames, record["frame_count"]))
+    with p.lock:
+        record, value = p.visible("render", render), settings(p.get("cadence"))
+        if source is not None:
+            if source not in value["edits"]:
+                raise ValueError("That version has no custom frames")
+            # Without its repaired pixels: they were drawn over the pictures of that version.
+            frames = value["edits"][source]
+        store(p, record, None if frames is None else steps(frames, record["frame_count"]))
 
 
 def store(p, record, rows):
+    """Callers hold `p.lock`: the app answers several requests at once, and each one rewrites all settings."""
     value, render = settings(p.get("cadence")), record["id"]
-    if rows is None:
-        value["edits"].pop(render, None)
-    else:
+    if rows is not None:
         value["edits"][render] = rows
         group = ops.render_group(record, {record["source"]: p.artifact(record["source"], "source")}, p.get("action_nodes") or [])
         own = value["overrides"].get(group, {})
         if not {**value, **own}["enabled"]:
-            value["overrides"][group] = {**own, "enabled": True}
+            value["auto"][group] = own.get("enabled")
+            put_override(value, group, {**own, "enabled": True})
+    else:
+        value["edits"].pop(render, None)
+        release(p, value)
     p.set("cadence", value)
     used, folder = {row["paint"]["file"].split("/")[0] for row in rows or () if "paint" in row}, paint_root(p, render)
     for old in folder.iterdir() if folder.is_dir() else ():
         if old.name not in used:
             shutil.rmtree(old, ignore_errors=True)
+
+
+def release(p, value):
+    """Switch the pass back for take groups that were only on for frame lists, once none of their versions has one."""
+    if not value["auto"]:
+        return
+    sources, nodes = {row["id"]: row for row in p.items("source")}, p.get("action_nodes") or []
+    held = {ops.render_group(row, sources, nodes) for row in p.items("render") if row["id"] in value["edits"]}
+    for group in value["auto"].keys() - held:
+        before, own = value["auto"].pop(group), dict(value["overrides"].get(group, {}))
+        own.pop("enabled", None)
+        put_override(value, group, own if before is None else {**own, "enabled": before})
 
 
 def paint_root(p, render):
@@ -162,17 +188,21 @@ def colour(post):
 
 def regroup(p, before):
     """Clips outlive the motion they came from; what was set for it stays with them, as its finishing recipe does."""
-    value, after = settings(p.get("cadence")), p.get("action_nodes") or []
-    gone = {row["id"] for row in before or []} - {row["id"] for row in after}
-    held = {group: own for group, own in value["overrides"].items() if group.split("/")[0] in gone}
-    if not held:
-        return
-    for source in p.items("source"):
-        own = held.get(ops.take_group(source, before))
-        if own:
-            value["overrides"][ops.take_group(source, after)] = own
-    value["overrides"] = {group: own for group, own in value["overrides"].items() if group not in held}
-    p.set("cadence", value)
+    with p.lock:
+        value, after = settings(p.get("cadence")), p.get("action_nodes") or []
+        gone = {row["id"] for row in before or []} - {row["id"] for row in after}
+        held = {group: own for group, own in value["overrides"].items() if group.split("/")[0] in gone}
+        if not held:
+            return
+        for source in p.items("source"):
+            old, new = ops.take_group(source, before), ops.take_group(source, after)
+            if held.get(old):
+                value["overrides"][new] = held[old]
+                if old in value["auto"]:
+                    value["auto"][new] = value["auto"][old]
+        for key in ("overrides", "auto"):
+            value[key] = {group: row for group, row in value[key].items() if group not in held}
+        p.set("cadence", value)
 
 
 # ---------------------------------------------------------------- timing
@@ -239,6 +269,7 @@ def resolved(p, render):
 def describe(snapshot):
     """Add `cadence` to a project snapshot and to each finished version in it, for the app and the command line."""
     value = snapshot["cadence"] = settings(snapshot.get("cadence"))
+    del value["auto"]  # only `store` and `release` need it
     sources = {row["id"]: row for row in snapshot["sources"]}
     groups, colours = {}, colour(snapshot.get("postprocess"))
     for render in snapshot["renders"]:

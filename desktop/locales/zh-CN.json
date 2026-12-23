@@ -1283,6 +1283,7 @@
   "cadence.editHelp": "在 SG-06 像素动画节拍台里逐帧增删、复制、调整停留时间，也可以修补像素。",
   "cadence.editSize": "编辑尺寸",
   "cadence.editSizeHelp": "帧的顺序和时间用于所有尺寸；修补的像素只用于这个尺寸。",
+  "cadence.editSizeFixed": "这段动画有在 {size} px 下修补过的帧；要换尺寸，请先清除自定义帧。",
   "cadence.files": "用网页版编辑",
   "cadence.filesHelp": "导出 .beatcel 文件，在 slassgear.com/apps/cadence 打开并编辑，导出「工程文件」后再导入。",
   "cadence.download": "首次打开编辑窗时会下载它（约 320 KB）。",
@@ -1292,6 +1293,7 @@
   "cadence.painted": "修补了 {count} 张图，只用于 {size} px。",
   "cadence.oldColours": "修补之后改过颜色后处理，修补的图仍是当时的颜色。可以重新修补，或清除自定义帧。",
   "cadence.badFile": "这个文件不是可用的编辑结果。",
+  "cadence.otherSize": "这段动画有在 {size} px 下修补过的帧。请按这个尺寸编辑，或先清除自定义帧。",
   "cadence.otherClip": "这个文件来自另一个动画或版本。",
   "cadence.paintChanged": "修补过的图丢失或被改动。请重新编辑，或清除自定义帧。"
 }

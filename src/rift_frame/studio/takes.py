@@ -183,6 +183,7 @@ def drop_empty(folder):
 
 
 def forget(p, db, going):
+    from . import cadence as thinning  # it needs `project`, which imports this module
     for table, ids in (("job", going.tasks), ("artifact", going.artifacts)):
         db.executemany(f"DELETE FROM {table} WHERE id=?", ((id,) for id in ids))
     # The version numbers stay taken: "v3" never comes to mean another clip.
@@ -194,11 +195,15 @@ def forget(p, db, going):
     for key in ("export_ids", "export_skip"):
         if key in draft:
             draft[key] = [value for value in draft[key] if value.split("/")[0] not in gone]
+    if cadence:
+        cadence = thinning.settings(cadence)
+        for key in ("overrides", "edits", "auto"):
+            cadence[key] = {k: v for k, v in cadence[key].items() if k not in gone}
+        thinning.release(p, cadence)
     p.store_workspace(db, {
         "hidden": {kind: [id for id in ids if id not in gone] for kind, ids in hidden.items()}, "canvas_draft": draft,
         "pixel_draft": {k: v for k, v in p.get("pixel_draft").items() if k not in gone},
-        **({"cadence": {**cadence, "overrides": {k: v for k, v in cadence["overrides"].items() if k not in gone},
-                        "edits": {k: v for k, v in cadence["edits"].items() if k not in gone}}} if cadence else {})})
+        **({"cadence": cadence} if cadence else {})})
 
 
 def resume(p):
