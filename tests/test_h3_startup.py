@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from rift_frame import core
-from rift_frame.studio import bundle, install, project, runtime, worker
+from rift_frame.studio import bundle, h3_api, install, project, runtime, worker
 from rift_frame.studio.messages import Notice
 from rift_frame.studio.runtime_location import Layout
 
@@ -304,6 +304,87 @@ class H3StartupTest(unittest.TestCase):
         self.wait_for_phase(studio, "ready")
         self.assertEqual(self.ensure.call_count, 2)
         digest.assert_not_called()
+
+    def launch_api(self, *, key="test-key", **options):
+        self.patch(h3_api, "tools", return_value=["ffprobe", "ffmpeg"])
+        install.EngineChoice(self.profile).set(engine="api", api_provider="minimax")
+        if key:
+            h3_api.ApiKeys(self.profile).set("minimax", key)
+        studio = self.launch(**options)
+        folder = self.root / "project"
+        folder.mkdir()
+        return studio, studio.open(folder, create=True).get("id")
+
+    def open_native(self, studio, id):
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                return studio.dispatch("native.open", {"project": id})
+            except ValueError as error:
+                # The check that just finished, or the idle queue, may hold the GPU lock for a moment.
+                if "current Studio GPU task" not in str(error) or time.monotonic() > deadline:
+                    raise
+                time.sleep(.01)
+
+    def test_hosted_h3_can_be_ready_while_comfyui_lacks_the_runtime(self):
+        self.write_weights(self.model_root)
+        studio, id = self.launch_api(development=False)
+        state = self.wait_for_phase(studio, "ready")
+        with self.assertRaises(Notice) as caught:
+            studio.dispatch("native.open", {"project": id})
+        self.assertEqual(caught.exception.key, "h3Setup.runtimeMissing")
+        self.assertEqual(state["native_issue"], {"key": "h3Setup.runtimeMissing"})
+        self.ensure.assert_not_called()
+
+    def test_hosted_h3_can_be_ready_while_comfyui_lacks_the_weights(self):
+        studio, id = self.launch_api()
+        state = self.wait_for_phase(studio, "ready")
+        with self.assertRaises(Notice) as caught:
+            studio.dispatch("native.open", {"project": id})
+        self.assertEqual((caught.exception.key, caught.exception.values), ("h3Setup.modelsMissing", {"count": 1}))
+        self.assertEqual(state["native_issue"], {"key": "h3Setup.modelsMissing", "values": {"count": 1}})
+        self.ensure.assert_not_called()
+
+    def test_the_missing_runtime_is_named_before_a_missing_api_key(self):
+        studio, _ = self.launch_api(key=None, development=False)
+        state = self.wait_for_phase(studio, "blocked")
+        self.assertEqual(state["h3"]["issue"]["key"], "h3Setup.apiKeyMissing")
+        self.assertEqual(state["native_issue"], {"key": "h3Setup.runtimeMissing"})
+
+    def test_comfyui_opens_with_every_engine_when_its_files_are_present(self):
+        self.write_weights(self.model_root)
+        self.patch(install.TelaPack, "ready", return_value=True)
+        self.patch(worker.Studio, "probe_tela")
+        self.patch(runtime.Runtime, "close", return_value=True)
+        self.patch(runtime.Runtime, "native", return_value="http://127.0.0.1:1")
+        studio, id = self.launch_api()
+        for engine in install.ENGINES:
+            with self.subTest(engine=engine):
+                self.wait_for_phase(studio, "ready")
+                studio.engine.set(engine=engine)
+                studio.request_h3_preparation()
+                self.assertIsNone(self.wait_for_phase(studio, "ready")["native_issue"])
+                self.assertEqual(self.open_native(studio, id), "http://127.0.0.1:1")
+
+    def test_a_check_requested_while_comfyui_opens_does_not_close_it(self):
+        self.write_weights(self.model_root)
+        close = self.patch(runtime.Runtime, "close", return_value=True)
+        self.patch(runtime.Runtime, "native_active", side_effect=lambda: opened.is_set())
+        opened = threading.Event()
+        studio, id = self.launch_api()
+        self.wait_for_phase(studio, "ready")
+        close.reset_mock()
+
+        def native(*_, **__):
+            studio.dispatch("h3.check", {})
+            time.sleep(.1)  # long enough for the check to run now if it did not wait for the GPU lock
+            opened.set()
+            return "http://127.0.0.1:1"
+
+        self.patch(runtime.Runtime, "native", side_effect=native)
+        self.open_native(studio, id)
+        self.wait_for_phase(studio, "ready")
+        close.assert_not_called()
 
     def test_close_cancels_automatic_runtime_start(self):
         self.write_weights(self.model_root)

@@ -111,6 +111,23 @@ class Studio:
         missing = sum(file["status"] == "missing" for file in models["files"])
         return {"key": "h3Setup.modelsMissing", "values": {"count": missing}} if missing else None
 
+    def native_issue(self, location, models):
+        """Why ComfyUI cannot open now. It always runs from the local runtime and weights, while a hosted H3
+        service is ready without them, so what is missing here comes before anything the engine still needs."""
+        issue = self.runtime_issue(location) if not location or not location.layout else self.model_issue(models)
+        if issue:
+            return issue
+        status = self.current_h3(location, models)
+        if status is None or status["phase"] == "ready":
+            return None
+        return status.get("issue") or {"key": "h3Setup." + status["phase"]}
+
+    def require_native(self):
+        issue = self.native_issue(self.runtime.locations.locate(), self.models.inspect())
+        if issue:
+            raise Notice(issue["key"], f"ComfyUI cannot open: {issue.get('detail') or issue['key']}. "
+                         "`rift-frame setup show` lists what is missing", issue.get("values"))
+
     def prepare_h3(self):
         while not self.stop.is_set():
             self.h3_wake.wait()
@@ -659,9 +676,10 @@ class Studio:
                     setup_progress=self.setup_progress,
                     sources=self.sources.get(), export_progress=self.export_progress, matting=self.matting.status(),
                     cadence_tool=self.cadence_tool.status(),
-                    native_active=native_active, engine=dict(self.engine.get(), tela=self.tela.status(), api=self.api_status(),
-                                                             vram_budgets=install.VRAM_BUDGETS, ram_budgets=list(install.RAM_BUDGETS),
-                                                             tela_samplers=tela.SAMPLERS, tela_schedulers=tela.SCHEDULERS),
+                    native_active=native_active, native_issue=self.native_issue(location, models),
+                    engine=dict(self.engine.get(), tela=self.tela.status(), api=self.api_status(),
+                                vram_budgets=install.VRAM_BUDGETS, ram_budgets=list(install.RAM_BUDGETS),
+                                tela_samplers=tela.SAMPLERS, tela_schedulers=tela.SCHEDULERS),
                     legacy_shutdown_failed=self.runtime.legacy_shutdown_failed())
 
     def check_image(self, path, role):
@@ -1271,7 +1289,7 @@ class Studio:
             else:
                 raise ValueError("This task cannot be retried now")
         elif method == "native.open":
-            self.require_h3()
+            self.require_native()
             return self.native(p, args.get("job"))
         else:
             raise ValueError("Unsupported Studio operation")

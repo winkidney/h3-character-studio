@@ -20,7 +20,7 @@ import {importClip, motionRefsId, motionRefStep, ReferenceMotionCard, ReferenceM
 import {TaskCenter} from './queue';
 import {NextStep} from './onboarding';
 import {PostprocessCard} from './postprocess';
-import {cadenceStep, currentStep, exportBlocker, exportStep, motionStep, pixelStep, postStep, referenceStep} from './steps';
+import {cadenceStep, currentStep, exportBlocker, exportStep, motionStep, nativeBlock, pixelStep, postStep, referenceStep} from './steps';
 import {Rail} from './rail';
 import {LeftoverDialog, type Restart} from './reference-use';
 import {RemovalDialog, RemovedButton, useRemove} from './removal';
@@ -299,7 +299,7 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
     <SourceImport open={importing} onOpen={setImporting} onImported={id=>jump(pixelId(id))} run={run} busy={busy}/>
     <ReferenceMotionDialog project={project} state={state} id={motionRef} onClose={()=>setMotionRef(undefined)} run={run} busy={busy}/>
     <FrozenDetails project={project} value={frozen} onClose={()=>setFrozen(undefined)} run={run}
-      nativeReady={state.h3?.phase==='ready'}/>
+      nativeBlock={nativeBlock(t,state,()=>{setFrozen(undefined);onH3Settings();})}/>
     <Dialog open={!!jobPreview} onOpenChange={open=>{if(!open)setJobPreview(undefined);}}>
       {jobPreview&&<PreviewContent project={project} picked={jobPreview.picked} title={jobPreview.title}/>}
     </Dialog>

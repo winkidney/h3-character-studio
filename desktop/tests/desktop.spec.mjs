@@ -1590,6 +1590,79 @@ test('Hosted H3 API needs only a key, asks before publishing pictures, and never
   }
 });
 
+test('native ComfyUI needs the local weights even when a hosted H3 API is ready',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-native-entry-'));
+  const profile=path.join(root,'studio'), workshop=path.join(profile,'workshop'), target=path.join(root,'project');
+  const models=path.join(root,'models'), local=path.join(root,'runtime'), tools=path.join(root,'tools');
+  await Promise.all([target,workshop,models,tools,path.join(local,'birefnet/birefnet/models')].map(dir=>mkdir(dir,{recursive:true})));
+  // Only looked up, never run: the hosted engine starts nothing here.
+  for(const name of ['ffmpeg','ffprobe'])await writeFile(path.join(tools,process.platform==='win32'?name+'.exe':name),'',{mode:0o755});
+  for(const file of ['python','main.py','birefnet/birefnet/models/birefnet.py'])await writeFile(path.join(local,file),'');
+  await writeFile(path.join(local,'runtime.json'),JSON.stringify({python:'python',comfy:'.',birefnet:'birefnet'}));
+  await writeFile(path.join(workshop,'models.json'),JSON.stringify({root:models}));
+  await writeFile(path.join(workshop,'engine.json'),JSON.stringify({engine:'api',api_provider:'minimax'}));
+  await writeFile(path.join(workshop,'api-keys.json'),JSON.stringify({minimax:'not-a-real-key'}));
+  let app;
+  try {
+    await preset(profile);
+    const search=Object.keys(process.env).find(name=>name.toUpperCase()==='PATH')??'PATH';
+    app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:local,RIFT_FRAME_TELA_ENGINE:'',
+      [search]:tools+path.delimiter+process.env[search]});
+    const page=await app.firstWindow();
+    await expect(page.locator('.h3-status')).toHaveAttribute('data-phase','ready');
+    await pickFolder(app,target);
+    await page.getByRole('button',{name:/A-Cheng .*8 views/}).click();
+    await expect(card(page,'design')).toBeVisible();
+    const project=(await state(page)).project;
+    const walk=project.action_nodes.find(node=>node.common.action==='walk');
+    const settings=page.getByRole('dialog',{name:'Settings'});
+    const open=page.getByRole('button',{name:'Open native ComfyUI',exact:true});
+    const blocked=page.getByTestId('native-blocked');
+
+    await jump(page,walk.id);
+    const editor=await parameters(page,card(page,walk.id));
+    await editor.getByText('Sampler, tiling and native workflow',{exact:true}).click();
+    await expect(open).toBeDisabled();
+    await expect(blocked).toContainText('Missing model files (4).');
+    await blocked.scrollIntoViewIfNeeded();
+    await page.screenshot({path:testInfo.outputPath('native-entry-card.png'),animations:'disabled'});
+    await blocked.getByRole('button',{name:'Open H3 settings',exact:true}).click();
+    await expect(settings.getByRole('tab',{name:'H3 Generation'})).toHaveAttribute('aria-selected','true');
+    await settings.getByRole('button',{name:'Close settings'}).click();
+
+    // Nothing can be generated here, so the finished task is written directly.
+    const image=project.images.find(row=>row.id===project.masters.S), done='r-'+'d'.repeat(32);
+    const db=new DatabaseSync(path.join(project.root,'studio.sqlite'),{timeout:5000});
+    try {
+      db.prepare("INSERT INTO job(id,kind,created,spec,state) VALUES (?,'h3',?,?,'done')").run(done,Date.now()/1000,
+        JSON.stringify({label:'Walk S',action:'walk',direction:'S',action_id:walk.id,master:{id:image.id},seed:'1',settings:walk.common,
+          generation_reference:{path:image.path,sha256:image.sha256}}));
+    } finally {db.close();}
+    await page.getByRole('button',{name:/^Task queue ·/}).click();
+    const details=page.locator(`[data-job="${done}"]`).getByRole('button',{name:'Frozen generation settings',exact:true});
+    await details.click();
+    await expect(open).toBeDisabled();
+    await expect(blocked).toContainText('Missing model files (4).');
+    await page.screenshot({path:testInfo.outputPath('native-entry-task.png'),animations:'disabled'});
+    await blocked.getByRole('button',{name:'Open H3 settings',exact:true}).click();
+    await expect(open).toHaveCount(0);
+    await settings.getByRole('button',{name:'Close settings'}).click();
+
+    const lock=JSON.parse(await readFile(new URL('../../src/rift_frame/data/models.lock.json',import.meta.url),'utf8'));
+    for(const weight of lock.models){
+      await mkdir(path.join(models,weight.subdir),{recursive:true});
+      await writeFile(path.join(models,weight.subdir,weight.filename??path.posix.basename(weight.file)),'existing local file');
+    }
+    await expect.poll(async()=>(await state(page)).native_issue).toBeNull();
+    await details.click();
+    await expect(open).toBeEnabled();
+    await expect(blocked).toHaveCount(0);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
 test('H3 engine choice offers tela with its own install and VRAM limit, and switches back',async({},testInfo)=>{
   const root=await mkdtemp(path.join(tmpdir(),'h3-engine-'));
   const profile=path.join(root,'studio');

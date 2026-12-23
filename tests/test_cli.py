@@ -256,6 +256,26 @@ class QueueAndStarting(CliCase):
         self.assertIsNone(home_lock.holder(worker.home))
 
 
+class NativeComfyUI(CliCase):
+    def test_a_hosted_engine_still_names_what_comfyui_itself_lacks(self):
+        home, tools = self.fresh("hosted"), self.root / "tools"
+        tools.mkdir()
+        for name in ("ffmpeg", "ffprobe"):  # only looked up, never run
+            tool = tools / (name + (".exe" if os.name == "nt" else ""))
+            tool.touch()
+            tool.chmod(0o755)
+        environment = {"home": home, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"}
+        self.run_cli("project", "new", self.root / "hosted-hero", **environment)
+        self.run_cli("engine", "set", "--engine", "api", "--provider", "minimax", **environment)
+        # Without a key the engine is blocked too, but a key would not make ComfyUI open.
+        missing = self.run_cli("native", "open", code=2, **environment)
+        self.assertEqual(missing["key"], "h3Setup.invalidRuntime", missing)
+        self.run_cli("engine", "api-key", "minimax", input="test-key", **environment)
+        again = self.run_cli("native", "open", code=2, **environment)
+        self.assertEqual(again["key"], "h3Setup.invalidRuntime", again)
+        self.assertIn("setup show", again["error"])
+
+
 class FakeWorker:
     """Answers `state` from a script of task lists."""
 

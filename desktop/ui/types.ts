@@ -155,7 +155,9 @@ export type State = {project: Project | null; recent: string[]; release: string;
   sources: {models:string|null; runtime:string|null; default_models:string; default_runtime:string};
   export_progress?: SetupProgress|null;
   matting?: MattingStatus; cadence_tool?: MattingStatus;
-  h3: H3Readiness | null; setup_progress: SetupProgress | null; native_active:boolean; legacy_shutdown_failed?:boolean;
+  h3: H3Readiness | null; setup_progress: SetupProgress | null; native_active:boolean;
+  /** Why ComfyUI cannot open; a hosted engine can be ready without the local files ComfyUI needs. */
+  native_issue:Issue|null; legacy_shutdown_failed?:boolean;
   engine?:EngineState};
 export type Engine = 'comfyui'|'tela'|'api';
 export type ApiProvider = {id:'minimax'|'minimax-global'|'modelscope'; has_key:boolean; anchor_end:boolean; publishes_pictures:boolean; durations:number[]};

@@ -1,7 +1,8 @@
 // Where each canvas card stands in "reference → motion → finishing → post-processing → export", and which card the
 // user should work on next. Cards, links, the outline and the next-step guide all read this one model, and each card
 // disables its own action buttons for the same reasons (`motionBlocker`, `pixelBlocker`).
-import type {Message, Problem} from './i18n';
+import type {Message, Problem, Translator} from './i18n';
+import type {Block} from './blocked';
 import {actionIssue, pixelIssues, selectedDirections, taskActive} from './canvas-model';
 import {apiIssue, telaIssue} from './engine-settings';
 import {motionSourceIssue} from './reference-motion';
@@ -45,6 +46,14 @@ export function motionBlocker(action:ActionNode, project:Project, state:State, g
     ??telaIssue(action.common,state.engine)??apiIssue(action,project,state.engine)
     ??(state.native_active?{key:'queue.nativeNotice'}:undefined)
     ??(state.h3?.phase!=='ready'?(state.h3&&'issue' in state.h3?state.h3.issue:h3StatusMessage(state.h3)):undefined);
+}
+
+/** Why "Open native ComfyUI" is unavailable, with the way to H3 settings when there is something to fix. */
+export function nativeBlock(t:Translator, state:State, onH3Settings:()=>void):Block|undefined {
+  const reason=state.native_issue;
+  if(!reason)return undefined;
+  const waiting=reason.key==='h3Setup.checking'||reason.key==='h3Setup.starting';
+  return {reason,fix:waiting?undefined:{label:t('h3Setup.openSettings'),run:onH3Settings}};
 }
 
 /** Why a finishing card cannot render its raw clip now; undefined when it can. */

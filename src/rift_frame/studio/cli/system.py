@@ -192,7 +192,7 @@ def api_tools(args, session):
 # ---------------------------------------------------------------- native ComfyUI, matting workshop
 
 def native(args, session):
-    session.wait_h3()
+    session.wait_h3(native=True)
     url = session.call("native.open", **({"job": session.job(args.task)["id"]} if args.task else {}))
     report(url=url, note="ComfyUI runs until this command is stopped with Ctrl+C or SIGTERM")
     try:

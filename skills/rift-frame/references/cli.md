@@ -124,7 +124,7 @@ Applied after the palette, to previews and exports only. Off by default.
 | `engine show`, `engine set` | Engine | `api` may cost money |
 | `engine install-tela`, `engine api-tools` | Install | |
 | `engine api-key` | API key | The user runs this one |
-| `native open` | Open ComfyUI | Runs until stopped |
+| `native open` | Open native ComfyUI | Runs until stopped; needs the local runtime and weights with any engine |
 | `matting path`, `matting update` | Matting workshop | |
 | `update` | Check for updates | |
 | `skill install`, `skill path` | | This Skill |

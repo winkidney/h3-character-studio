@@ -1,6 +1,7 @@
 import {FileSlidersIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog';
+import {Blocked, blockTitle, type Block} from './blocked';
 import {clipTitle, useI18n, type Translator} from './i18n';
 import {asset, type Invoke, type Job, type JobDetails, type Project, type Render, type Source, type Version} from './types';
 
@@ -18,8 +19,8 @@ export function renderTitle(t:Translator,project:Project,r:Render) {
   return `${source?sourceTitle(t,source):r.label} · ${cropNumber(t,r.version)}`;
 }
 
-export function FrozenDetails({project,value,onClose,nativeReady,run}:{
-  project:Project;value?:{info:JobDetails;job:Job};onClose:()=>void;nativeReady:boolean;run:Invoke;
+export function FrozenDetails({project,value,onClose,nativeBlock,run}:{
+  project:Project;value?:{info:JobDetails;job:Job};onClose:()=>void;nativeBlock?:Block;run:Invoke;
 }) {
   const {t}=useI18n();
   const details=value?.info;
@@ -41,7 +42,11 @@ export function FrozenDetails({project,value,onClose,nativeReady,run}:{
       <pre>{details.prompt||t('history.noFrozenPrompt')}</pre>
       {details.detail&&<p className="notice">{details.detail}</p>}
       <details><summary>{t('h3.advancedParameters')}</summary><pre>{JSON.stringify(details.spec.settings,null,2)}</pre></details>
-      {value.job.state==='done'&&nativeReady&&<Button size="sm" variant="outline" onClick={()=>void run('native.open',{job:value.job.id})}>{t('native.open')}</Button>}
+      {value.job.state==='done'&&<>
+        <Button size="sm" variant="outline" disabled={!!nativeBlock} title={blockTitle(t,nativeBlock)}
+          onClick={()=>void run('native.open',{job:value.job.id})}>{t('native.open')}</Button>
+        <Blocked block={nativeBlock} testId="native-blocked"/>
+      </>}
     </DialogContent>}
   </Dialog>;
 }

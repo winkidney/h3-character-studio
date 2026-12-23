@@ -1,4 +1,4 @@
-import {motionBlocker, motionLaunch} from './steps';
+import {motionBlocker, motionLaunch, nativeBlock} from './steps';
 import {isDirectionalMotion} from './types';
 import {useState} from 'react';
 import {CopyIcon, FileTextIcon, ImagePlusIcon, SlidersHorizontalIcon, Trash2Icon} from 'lucide-react';
@@ -16,7 +16,6 @@ import {explain, imageTitle, translate, useI18n, type MessageKey, type Problem} 
 import {actionIssues} from './canvas-model';
 import {PromptDialog} from './prompt-editor';
 import {useImageImport} from './image-check';
-import {h3StatusMessage} from './settings';
 import {MotionSourceSection, sourceFrames} from './reference-motion';
 import {withMotionSource, directionImage} from './action-model';
 import {asset, directions, type ActionNode, type Direction, type DirectionOverride, type Invoke, type MotionCommon,
@@ -137,7 +136,7 @@ function MotionSettings({node,focused,chosen,selectDirection,onChange,onDuplicat
     <NativeSelect value={common[key]} onChange={e=>set(key,e.target.value)}>{items.map(v=><option key={v}>{v}</option>)}</NativeSelect>
   </Field>;
   const followed=sourceFrames(node,project,state.h3_options.frames);
-  const nativeBlock:Block|undefined=state.h3?.phase!=='ready'?{reason:h3StatusMessage(state.h3)}:undefined;
+  const openBlock=nativeBlock(t,state,onH3Settings);
   return <div className="editor-settings">
     {checkDialog}
     <Field label={t('action.name')} need="required" error={error('name')}><Input maxLength={80} value={node.name} onChange={e=>onChange(row=>({...row,name:e.target.value}))}/></Field>
@@ -228,10 +227,10 @@ function MotionSettings({node,focused,chosen,selectDirection,onChange,onDuplicat
         </div>
         {toggle('allow_upscale','h3.allowUpscale')}
         <div className="inline wrap">
-          <Button size="sm" variant="outline" disabled={!!nativeBlock} title={blockTitle(t,nativeBlock)} onClick={()=>void run('native.open')}>{t('native.open')}</Button>
+          <Button size="sm" variant="outline" disabled={!!openBlock} title={blockTitle(t,openBlock)} onClick={()=>void run('native.open')}>{t('native.open')}</Button>
           {state.native_active&&<Button size="sm" variant="outline" onClick={()=>void run('native.resume')}>{t('native.resume')}</Button>}
         </div>
-        <Blocked block={nativeBlock}/>
+        <Blocked block={openBlock} testId="native-blocked"/>
       </details>
     </section>
     <div className="inline wrap">

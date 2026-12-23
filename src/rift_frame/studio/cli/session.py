@@ -115,15 +115,15 @@ class Session:
         if self.project["paused"]:
             raise Notice("cli.queuePaused", "The task queue of this project is paused; run `rift-frame queue resume` first")
 
-    def wait_h3(self):
-        """Until the H3 service can take work, or the reason why it cannot."""
+    def wait_h3(self, native=False):
+        """Until the H3 service can take work, or the reason why it cannot (`native`: why ComfyUI cannot open)."""
         shown = None
         while True:
             status = self.refresh()["h3"] or {"phase": "ready"}
             if status["phase"] == "ready":
                 return
             if status["phase"] in ("blocked", "failed"):
-                raise self.h3_issue(status)
+                raise self.h3_issue({"issue": self.state["native_issue"]} if native else status)
             if status != shown:
                 report(h3=status["phase"])
                 shown = status
