@@ -8,3 +8,5 @@
 - `npm --prefix desktop test` 跑 Electron 测试，Linux 需 Xvfb。
 
 桌面版和 `rift-frame` 命令的功能必须对齐，改动能力前先读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+用 Studio 写 H3 提示词、做待机动画、抠图或导出前，先读 [docs/pixel-animation-guide.md](docs/pixel-animation-guide.md)。

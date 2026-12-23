@@ -1,5 +1,5 @@
 // The matting workshop (SG-02) and the timing editor (SG-06) each run in a sandboxed window and session of their own
-// (ADR 0007). Studio serves the verified tool folder at h3tool://<name>/, hands it one ZIP over the tool's protocol,
+// (docs/desktop.md, section 抠图工坊与节拍台接口). Studio serves the verified tool folder at h3tool://<name>/, hands it one ZIP over the tool's protocol,
 // and imports the ZIP it sends back.
 const { BrowserWindow, dialog, ipcMain, session, shell } = require('electron');
 const { randomUUID } = require('node:crypto');

@@ -1,5 +1,6 @@
 """Web pages opened in a window of their own: the matting workshop (SG-02) and the timing editor (SG-06). They are
-versioned and updated apart from Studio (ADR 0007).
+versioned and updated apart from Studio (docs/desktop.md,
+section 抠图工坊与节拍台接口).
 
 The website publishes ``studio-manifest.json`` beside ``<tool>-web-<version>.zip``.
 Studio keeps verified copies under ``<home>/tools/<tool>/<version>/`` and opens the

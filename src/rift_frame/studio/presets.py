@@ -18,8 +18,8 @@ def basic_motion_workspace(store, locale, *, global_prompt=None, recipe=None):
         layer = {}
         if kind == "idle-breathe":
             layer = {
-                "summary": "保持参考站姿，胸肩缓缓起落一次",
-                "detailed_description": "双脚稳稳站在原处，双手放松垂在身侧。上衣胸前的布料缓缓向外舒展一点，双肩随即轻轻落回起始高度。头部朝向和面部表情全程保持首帧的样子。",
+                "summary": "保持参考站姿，膝髋和肩轻轻起落一次",
+                "detailed_description": "双脚稳稳站在原处，双手放松垂在身侧。膝髋微屈 3–4 px，再一次性完全伸直回到原高度；双肩随之轻落，再回到起始高度。胸口和领口保持一体，胸部体积始终不变。头部朝向和面部表情全程保持首帧的样子。",
             }
         nodes.append(motion.node(store, dict(id=project.uid(), name=zh if locale == "zh-CN" else en,
                                              common=dict(action=kind, seed="" if kind in ("walk", "run") else "41", steps=40, frames=56, fps=24),

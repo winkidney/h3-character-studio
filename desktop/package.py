@@ -173,7 +173,7 @@ def place(source, target):
 
 
 def make_bundle(args):
-    """Offline bundle: one JSON beside runtime parts and unpacked weights (docs/adr/0006-offline-bundle.md)."""
+    """Offline bundle: one JSON beside runtime parts and unpacked weights (docs/desktop.md, section 离线包格式)."""
     from rift_frame import setup
     out = args.output
     if out.exists() and any(out.iterdir()):
