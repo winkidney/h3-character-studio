@@ -2,6 +2,7 @@ import {createContext, useContext, useEffect, useState, type ReactNode} from 're
 import {ExpandIcon, FilmIcon, PauseIcon, PlayIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger} from '@/components/ui/dialog';
+import {CadenceBadge, playedFrames} from './cadence';
 import {MaximizeButton, useMaximized} from './dialog-size';
 import {renderTitle, sourceTitle} from './history';
 import {useI18n} from './i18n';
@@ -31,7 +32,7 @@ export function InlinePreview({project,picked,player,children}:{project:Project;
   const {active,play}=useContext(Playback);
   const raw=project.sources.find(s=>picked==='source:'+s.id);
   const render=project.renders.find(r=>r.id===picked);
-  const frames=raw?.frames??(render?.variants.find(v=>v.size===128)??render?.variants[0])?.frames;
+  const frames=raw?.frames??playedFrames(render,(render?.variants.find(v=>v.size===128)??render?.variants[0])?.frames);
   const label=raw?sourceTitle(t,raw):render?renderTitle(t,project,render):'';
   const playing=active===player&&!!frames?.length;
   const [frame,setFrame]=useState(0);
@@ -53,7 +54,7 @@ export function InlinePreview({project,picked,player,children}:{project:Project;
     <div className="clip-thumb checker"><img alt="" src={render?frameAsset(project,row.path):asset(project.id,row.path)} loading="lazy"/></div>
     <div className="clip-info">
       <strong title={label}>{label}</strong>
-      {render&&<PostBadge project={project}/>}
+      {render&&<div className="clip-badges"><PostBadge project={project}/><CadenceBadge render={render}/></div>}
       <div className="inline">
         <Button size="icon-sm" variant="ghost" aria-label={t(playing?'preview.pause':'preview.play')}
           onClick={()=>{if(!playing)setFrame(0);play(playing?'':player);}}>{playing?<PauseIcon/>:<PlayIcon/>}</Button>

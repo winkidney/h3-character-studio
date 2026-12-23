@@ -17,7 +17,7 @@ import traceback
 import urllib.error
 
 from .. import core, generation, reference, workflow
-from . import bundle, canvas, cli_parity, tela, edge_worker, h3_api, home_lock, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, reference_motion, references, runtime, samples, shares, takes, updates
+from . import bundle, cadence, canvas, cli_parity, tela, edge_worker, h3_api, home_lock, install, intake, library, matte_exchange, matting_tool, motion, pixels, presets, project, reference_motion, references, runtime, samples, shares, takes, updates
 from ..motion_ref import graphs as motion_graphs
 from . import postprocess
 from .aw import chroma, dark_edges
@@ -26,7 +26,7 @@ from .process_tree import OwnedTree
 
 
 BACKGROUND_READS = {"state", "asset.path", "intake.asset", "preset.asset", "sample.asset", "matting.path", "project.position", "pixels.edge_failure", "h3.details",
-                    "h3.previewPrompt", "queue.history", "library.refresh", "library.preview", "update.check"} | postprocess.BACKGROUND
+                    "h3.previewPrompt", "queue.history", "library.refresh", "library.preview", "update.check", "cadence.scores"} | postprocess.BACKGROUND
 
 
 class Studio:
@@ -627,6 +627,7 @@ class Studio:
             snapshot["sample"] = self.sample_of(snapshot["root"])
             snapshot["template_left"] = references.template_left(snapshot, self.template_traits(self.active))
             snapshot["figure_sizes"] = self.figure_sizes(self.active, snapshot)
+            cadence.describe(snapshot)
             snapshot["postprocess_issue"] = self.post.issue(snapshot["root"], [r["id"] for r in snapshot["renders"]])
         progress = self.job_progress
         if snapshot and progress:
@@ -970,7 +971,17 @@ class Studio:
             raise Notice("error.projectRequired", "Open a Studio project first, or refresh the active project")
         enqueued = None
         if method == "project.save":
+            before = p.get("action_nodes")
             p.save_workspace(self.workspace(p, args))
+            cadence.regroup(p, before)
+        elif method == "cadence.set":
+            cadence.set_global(p, args["settings"])
+        elif method == "cadence.override":
+            cadence.override(p, args["groups"], args["settings"])
+        elif method == "cadence.frames":
+            cadence.edit(p, args["render"], args.get("frames"), args.get("copy"))
+        elif method == "cadence.scores":
+            return cadence.score(p, args)
         elif method in postprocess.PROJECT_OPS:
             result = self.post.call(method, args, p)
             if method not in postprocess.SAVES:
@@ -1214,6 +1225,7 @@ class Studio:
                                 tuple(args.get("formats") or project.EXPORT_FORMATS), archive=args.get("zip") is True,
                                 metadata=(lambda render: self.clip_metadata(p, render)) if args.get("metadata", True) else None,
                                 progress=progress, cancelled=self.stop.is_set, post=self.post.exporter(p),
+                                cadence=cadence.Exporter(p),
                                 original=args.get("original") is True)
             finally:
                 self.export_progress = None

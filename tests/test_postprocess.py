@@ -229,15 +229,16 @@ class ProjectTests(unittest.TestCase):
     def export(self):
         return Path(self.call("sprites.export", folder=str(self.out), ids=[self.render["id"]], sizes=[128])["folder"])
 
-    def test_defaults_are_off_and_export_stays_byte_identical(self):
+    def test_defaults_are_off_and_export_keeps_every_pixel(self):
         self.assertIsNone(self.p.get("postprocess"))
         self.assertFalse(post.settings(self.p)["enabled"])
         target = self.export()
         variant = self.render["variants"][0]
         for row in variant["frames"]:
             name = Path(row["path"]).name
-            self.assertEqual(core.digest(target / "Walk-S/128/frames" / name), core.digest(self.root / row["path"]))
-        self.assertEqual(core.digest(target / "Walk-S/128/animation.json"), variant["sha256"])
+            with Image.open(target / "Walk-S/128/frames" / name) as exported, Image.open(self.root / row["path"]) as own:
+                self.assertEqual((exported.mode, exported.tobytes()), (own.mode, own.tobytes()))
+        self.assertNotIn("palette_rgb", json.loads((target / "Walk-S/128/animation.json").read_text(encoding="utf-8")))
         self.assertFalse((target / "palette.gpl").exists())
         self.assertNotIn("postprocess", json.loads((target / "character.json").read_text(encoding="utf-8")))
 

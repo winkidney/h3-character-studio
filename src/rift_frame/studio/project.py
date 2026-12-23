@@ -82,7 +82,7 @@ class Project:
                 ("preset", "null"), ("library_origin", "null"), ("action_nodes", "null"), ("pixel_draft", "{}"),
                 ("canvas_draft", "{}"), ("canvas_positions", "{}"), ("global_prompt", "{}"),
                 ("action_migration_archive", "{}"), ("postprocess", "null"), ("reference_motions", "[]"),
-                ("template_traits", "null"),
+                ("template_traits", "null"), ("cadence", "null"),
                 ("hidden", json.dumps({kind: [] for kind in HIDEABLE})),
             ))
             if not any(row["name"] == "archived" for row in db.execute("PRAGMA table_info(job)")):
@@ -570,7 +570,7 @@ class Project:
             raise ValueError("Only project-owned preview images can be opened")
         return str(path)
 
-    def original_variant(self, render, inputs, scratch, copy_variant, destination):
+    def original_variant(self, render, inputs, scratch, copy_variant, destination, thin):
         """Write the clip's pre-processing frames, cut to its crop, like a size variant; return its character.json row."""
         manifest = read_json(core.contained(self.root, render["variants"][0]["manifest"]))
         rows = manifest["frames"]
@@ -584,15 +584,15 @@ class Project:
         pixels.export_frames(frames, report, scratch)
         timing = ("source_index", "source_pts", "source_sha256", "pts", "duration")
         pixels.finish_manifest(scratch, [{k: row[k] for k in timing if k in row} for row in rows], {"crop": list(crop)})
-        path = scratch / "animation.json"
-        return dict(size=[side, side], crop=list(crop), color_processing="original",
-                    **copy_variant(path, core.digest(path), destination))
+        path = thin(scratch / "animation.json", scratch / "thinned")
+        return dict(size=[side, side], crop=list(crop), color_processing="original", **copy_variant(path, destination))
 
     def export(self, folder, ids, sizes=DEFAULT_SIZES, formats=EXPORT_FORMATS, *, archive=False, metadata=None,
-               progress=lambda _: None, cancelled=lambda: False, post=None, original=False):
+               progress=lambda _: None, cancelled=lambda: False, post=None, cadence=None, original=False):
         """Copy chosen renders into a new folder. ``metadata(render)`` returns each clip's provenance, or None.
         ``post`` is `postprocess.Tool.exporter()` (see that package for the interface): it writes recoloured
         variants that are copied instead of the originals, plus palette files at the export root.
+        ``cadence`` is a `cadence.Exporter`: it drops and re-times frames after that, in every size.
         ``original`` adds each clip's transparent frames before pixel processing, cut to the processing crop
         and never recoloured, under ``<clip>/original/``."""
         sizes = validate_sizes(sizes)
@@ -614,34 +614,39 @@ class Project:
             if core.digest(output) != sha:
                 raise Notice("error.exportFileChanged", "A finished frame or atlas changed on disk after processing; "
                              "process the clip again before exporting")
+            if output.suffix == ".png":
+                # Project files are stored uncompressed, for the same bytes on every platform. A game wants them small.
+                with Image.open(entry) as image:
+                    image.save(output, format="PNG", compress_level=9)
+                sha = core.digest(output)
             sums[relative(stage, output)] = sha
+            return sha
 
-        def copy_variant(path, manifest_sha, destination):
+        def copy_variant(path, destination):
             manifest = read_json(path)
             destination.mkdir(parents=True)
             row = dict(pivot=manifest["pivot"], loop=manifest["loop"],
                        durations_ms=[frame.get("duration_ms") for frame in manifest["frames"]])
             if "frames" in formats:
                 for frame in manifest["frames"]:
-                    copy(core.contained(path.parent, frame["path"]), destination / frame["path"], frame["sha256"])
+                    frame["sha256"] = copy(core.contained(path.parent, frame["path"]), destination / frame["path"], frame["sha256"])
                 row["frames"] = [{**frame, "path": relative(stage, destination / frame["path"])} for frame in manifest["frames"]]
             if "atlas" in formats:
-                copy(core.contained(path.parent, manifest["atlas"]), destination / manifest["atlas"], manifest["atlas_sha256"])
+                manifest["atlas_sha256"] = copy(core.contained(path.parent, manifest["atlas"]), destination / manifest["atlas"],
+                                                manifest["atlas_sha256"])
                 row["atlas"] = relative(stage, destination / manifest["atlas"])
             if "webp" in formats:
                 copy(core.contained(path.parent, "preview.webp"), destination / "preview.webp", manifest["preview_sha256"])
                 row["preview"] = relative(stage, destination / "preview.webp")
-            copy(path, destination / "animation.json", manifest_sha)
+            # Name only files that are there: engines and scripts follow these paths.
             left_out = [name for name in EXPORT_FORMATS if name not in formats]
-            if left_out:
-                # Name only files that are there: engines and scripts follow these paths.
-                top = {"atlas": ("atlas", "atlas_sha256"), "webp": ("preview_sha256", "preview_timebase")}
-                each = {"frames": ("path", "sha256"), "atlas": ("region",)}
-                dropped, unused = ({key for name in left_out for key in keys.get(name, ())} for keys in (top, each))
-                listed = {key: value for key, value in manifest.items() if key not in dropped}
-                listed["frames"] = [{key: value for key, value in frame.items() if key not in unused} for frame in manifest["frames"]]
-                core.write_json(destination / "animation.json", listed)
-                sums[relative(stage, destination / "animation.json")] = core.digest(destination / "animation.json")
+            top = {"atlas": ("atlas", "atlas_sha256"), "webp": ("preview_sha256", "preview_timebase")}
+            each = {"frames": ("path", "sha256"), "atlas": ("region",)}
+            dropped, unused = ({key for name in left_out for key in keys.get(name, ())} for keys in (top, each))
+            listed = {key: value for key, value in manifest.items() if key not in dropped}
+            listed["frames"] = [{key: value for key, value in frame.items() if key not in unused} for frame in manifest["frames"]]
+            core.write_json(destination / "animation.json", listed)
+            sums[relative(stage, destination / "animation.json")] = core.digest(destination / "animation.json")
             row["manifest"] = relative(stage, destination / "animation.json")
             return row
 
@@ -670,6 +675,12 @@ class Project:
                 folder_name = base if base not in names else f"{base}-{id[:6]}"
                 names.add(folder_name)
                 clip["folder"], clip["variants"] = folder_name, []
+
+                def thin(path, scratch):
+                    return cadence.variant(render, path, scratch) if cadence else path
+
+                if cadence and cadence.summary(render):
+                    clip["cadence"] = cadence.summary(render)
                 for variant in render["variants"]:
                     if type(variant["size"]) is not int or variant["size"] not in SIZES:
                         raise ValueError("Unknown export size")
@@ -680,15 +691,14 @@ class Project:
                         raise Notice("error.exportModified", f"{render['label']}: a finished file changed on disk "
                                      "after processing; process it again before exporting",
                                      {"label": f'{render["label"]} · {render["direction"]}'})
-                    manifest_sha = variant["sha256"]
                     if post:
                         path = post.variant(render, variant, stage / ".post" / folder_name / str(variant["size"]))
-                        manifest_sha = core.digest(path)
+                    path = thin(path, stage / ".cadence" / folder_name / str(variant["size"]))
                     clip["variants"].append({"size": variant["size"],
-                                             **copy_variant(path, manifest_sha, stage / folder_name / str(variant["size"]))})
+                                             **copy_variant(path, stage / folder_name / str(variant["size"]))})
                 if inputs:
                     clip["original"] = self.original_variant(render, inputs, stage / ".original" / folder_name, copy_variant,
-                                                             stage / folder_name / "original")
+                                                             stage / folder_name / "original", thin)
                 if metadata:
                     info = metadata(render)
                     if info:
@@ -697,6 +707,7 @@ class Project:
                         sums[clip["metadata"]] = core.digest(stage / folder_name / "metadata.json")
                 clips.append(clip)
             shutil.rmtree(stage / ".original", ignore_errors=True)
+            shutil.rmtree(stage / ".cadence", ignore_errors=True)
             extra = {"original": True} if original else {}
             if post:
                 shutil.rmtree(stage / ".post", ignore_errors=True)

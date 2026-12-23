@@ -25,6 +25,7 @@ const ops = new Set([
   'native.open', 'native.resume', 'models.select', 'models.download', 'pack.install', 'runtime.select', 'runtime.auto',
   'bundle.inspect', 'bundle.install', 'h3.prepare', 'engine.select', 'tela.install', 'api.key', 'api.tools', 'setup.cancel', 'setup.sources', 'source.matte_export', 'source.matte_import',
   'matting.update', 'update.check',
+  'cadence.set', 'cadence.override', 'cadence.frames',
   'library.refresh', 'library.open', 'library.export', 'library.cancel',
   'motionRef.import', 'motionRef.update', 'motionRef.extract', 'motionRef.approve', 'motionRef.remove', 'motionRef.retryPreview',
   'models.groups', 'models.optionalDownload', 'models.optionalChoose',

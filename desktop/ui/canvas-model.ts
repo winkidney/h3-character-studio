@@ -7,6 +7,7 @@ export const designId='design';
 export const firstActionId='actions';
 export const exportId='export';
 export const postId='postprocess';
+export const cadenceId='cadence';
 export const pixelId=(branch:string)=>'pixel-'+branch;
 const active=new Set<JobState>(['queued','running','cancelling','reconcile','unknown']);
 export const taskActive=(job:Job)=>active.has(job.state);

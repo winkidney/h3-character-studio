@@ -3,6 +3,7 @@ import {Button} from '@/components/ui/button';
 import {Checkbox} from '@/components/ui/checkbox';
 import {Label} from '@/components/ui/label';
 import {NativeSelect} from '@/components/ui/native-select';
+import {CadenceBadge, playedFrames} from './cadence';
 import {knownMessage, useI18n} from './i18n';
 import {frameAsset, PostBadge} from './postprocess';
 import {PreviewBackgroundSwitch} from './preview-background';
@@ -27,15 +28,16 @@ export function Preview({project,picked}: {project:Project;picked:string}) {
   const [frame,setFrame] = useState(0);
   const [play,setPlay] = useState(false);
   const [compare,setCompare] = useState(false);
+  const [whole,setWhole] = useState(false);
   const [anchor,setAnchor] = useState(false);
   const [comparison,setComparison] = useState('');
   const variant = render?.variants.find(v=>v.size===requestedSize)??render?.variants[0];
   const size=variant?.size??requestedSize;
-  const frames = raw?.frames ?? variant?.frames;
+  const frames = raw?.frames ?? playedFrames(render,variant?.frames,whole);
   const timingKey = frames?.map(f=>f.duration).join(',') || '';
   const times = useMemo(() => timingKey ? timingKey.split(',').map(seconds) : [], [timingKey]);
   const loop=render?.options.loop??raw?.provenance.loop??true;
-  useEffect(()=>{setFrame(0);setPlay(false);},[render?.id,raw?.id,size]);
+  useEffect(()=>{setFrame(0);setPlay(false);},[render?.id,raw?.id,size,whole]);
   useEffect(()=>{
     if (!play || !times.length) return;
     let tickId=0;
@@ -77,7 +79,9 @@ export function Preview({project,picked}: {project:Project;picked:string}) {
         <NativeSelect size="sm" aria-label={t('board.playbackSpeed')} value={speed} onChange={e=>setSpeed(Number(e.target.value))}><option value={0.5}>0.5×</option><option value={1}>1×</option><option value={2}>2×</option></NativeSelect>
         <NativeSelect size="sm" aria-label={t('preview.magnification')} value={scale} onChange={e=>setScale(e.target.value==='fit'?'fit':Number(e.target.value))}><option value="fit">{t('preview.fit')}</option><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option></NativeSelect>
         {variant&&<><Label className="toggle"><Checkbox checked={compare} onCheckedChange={value=>setCompare(value===true)}/> {t('preview.source')}</Label>
-          <Label className="toggle"><Checkbox checked={anchor} onCheckedChange={value=>setAnchor(value===true)}/> {t('preview.pivot')}</Label></>}
+          <Label className="toggle"><Checkbox checked={anchor} onCheckedChange={value=>setAnchor(value===true)}/> {t('preview.pivot')}</Label>
+          {render?.cadence.frames&&<Label className="toggle"><Checkbox data-testid="preview-whole" checked={whole}
+            onCheckedChange={value=>setWhole(value===true)}/> {t('cadence.whole',{count:render.frame_count})}</Label>}</>}
         {variant&&peers.length>0&&<NativeSelect size="sm" aria-label={t('preview.compare')} value={peer?.id||''} onChange={e=>setComparison(e.target.value)}>
           <option value="">{t('preview.another')}</option>{peers.map(r=><option key={r.id} value={r.id}>v{r.version?.number??0} · {t(`pixel.finish.${r.finishing?.mode??'nearest'}`)}</option>)}
         </NativeSelect>}
@@ -96,7 +100,7 @@ export function Preview({project,picked}: {project:Project;picked:string}) {
           <img alt={t('preview.spriteFrame')} src={frameAsset(project,chosen.path)}/>
           {anchor && <i className="pivot" title={t('preview.footPivot')} style={{left:variant.pivot[0]*zoom,top:variant.pivot[1]*zoom}}/>}
         </div><figcaption>{t('preview.spriteCaption',{size:t('unit.px',{size}),approval:t(knownMessage(approval)?approval:'preview.unreviewed')})}
-          {render&&<> · {t(`pixel.finish.${render.finishing?.mode??'nearest'}`)}</>} <PostBadge project={project}/></figcaption></figure>}
+          {render&&<> · {t(`pixel.finish.${render.finishing?.mode??'nearest'}`)}</>} <PostBadge project={project}/>{!whole&&<CadenceBadge render={render}/>}</figcaption></figure>}
         {peer&&<figure><div className="checker pixel-screen" style={{width:size*zoom,height:size*zoom}}>
           {previous?<img alt={t('preview.matched')} src={frameAsset(project,previous.path)}/>:<small>{t('preview.unmatched')}</small>}
         </div><figcaption>{t('preview.compareCaption',{version:peer.version?.number??0})}</figcaption></figure>}

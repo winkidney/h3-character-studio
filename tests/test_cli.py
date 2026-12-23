@@ -129,6 +129,19 @@ class ProjectFlow(CliCase):
         self.assertTrue(run("clip", "sheet", version, "--out", self.root / "post.png")["postprocessed"])
         self.assertTrue(all(Path(row["post"]).is_file() for row in run("post", "preview", version)["frames"]))
 
+        self.assertEqual(run("cadence", "show")["global"], {"enabled": False, "speed": 1, "fps": 12})
+        self.assertEqual(run("cadence", "set", "--on", "--fps", "6")["clips"][0]["frames"], 3)
+        [own] = run("cadence", "set", version, "--speed", "0.5")["clips"]
+        self.assertEqual((own["own_settings"], own["fps"], own["frames"]), ({"speed": .5}, 6, 3))
+        self.assertEqual(run("cadence", "show", version)["steps"], [{"frame": i, "milliseconds": ms} for i, ms in ((0, 333), (2, 334), (4, 333))])
+        self.assertEqual(run("cadence", "set", version, "--reset")["clips"][0]["own_settings"], {})
+        chosen = run("cadence", "frames", version, "--frames", "5:250,0:80,5:80")
+        self.assertEqual((chosen["custom_frames"], [step["frame"] for step in chosen["steps"]]), (True, [5, 0, 5]))
+        self.assertFalse(run("cadence", "frames", version, "--clear")["custom_frames"])
+        self.assertEqual(len(run("cadence", "scores", version)["scores"]), 6)
+        self.assertIn("Give --on", run("cadence", "set", code=2)["error"])
+        self.assertFalse(run("cadence", "set", "--reset")["global"]["enabled"])
+
         plan = run("export", "plan")
         self.assertEqual((plan["sizes"], plan["versions"][0]["finished"]), ([64, 128], version))
         self.assertTrue(run("export", "skip", version)["versions"][0]["skipped"])

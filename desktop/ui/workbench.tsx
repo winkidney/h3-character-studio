@@ -5,8 +5,9 @@ import {Button} from '@/components/ui/button';
 import {Dialog, DialogClose, DialogTrigger} from '@/components/ui/dialog';
 import {actionFromRecipe, addAction as withAction, dropAction, newAction, directionImage} from './action-model';
 import {Canvas, StatusPill, type CardFocus, type CardLink, type CardSpec} from './canvas';
-import {branchFor, branchSources, designId, exportId, exportPicks, firstActionId, pinRender, pixelId, pixelIssue, postId, rawChoice,
+import {branchFor, branchSources, cadenceId, designId, exportId, exportPicks, firstActionId, pinRender, pixelId, pixelIssue, postId, rawChoice,
   renderGroup, renderOrder, exportSizes, takeGroup, taskActive} from './canvas-model';
+import {CadenceCard} from './cadence';
 import {InlinePreview, PlaybackProvider, PreviewContent} from './clip-preview';
 import {ExportCard, FinishingCard, SourceImport, useExportOptions} from './finishing';
 import {EditorDialog} from './editor-dialog';
@@ -19,7 +20,7 @@ import {importClip, motionRefsId, motionRefStep, ReferenceMotionCard, ReferenceM
 import {TaskCenter} from './queue';
 import {NextStep} from './onboarding';
 import {PostprocessCard} from './postprocess';
-import {currentStep, exportBlocker, exportStep, motionStep, pixelStep, postStep, referenceStep} from './steps';
+import {cadenceStep, currentStep, exportBlocker, exportStep, motionStep, pixelStep, postStep, referenceStep} from './steps';
 import {Rail} from './rail';
 import {LeftoverDialog, type Restart} from './reference-use';
 import {RemovalDialog, RemovedButton, useRemove} from './removal';
@@ -222,14 +223,16 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
     :actions[0]?.id??firstActionId;
   card({id:postId,kind:'post',title:t('post.title'),position:{x:1146,y:0},step:postStep(project,before),
     body:<PostprocessCard project={project} run={run} busy={busy} locate={jump} finishing={before}/>});
+  card({id:cadenceId,kind:'cadence',title:t('cadence.cardTitle'),position:{x:1528,y:0},step:cadenceStep(project,before),
+    body:<CadenceCard project={project} actions={actions} picks={picks} run={run} busy={busy} locate={jump}/>});
   for(const id of finishLinks)links.push({from:pixelId(id),to:postId});
   if(!actions.length&&!finishLinks.length)links.push({from:firstActionId,to:postId});
-  card({id:exportId,kind:'output',title:t('board.projectExport'),position:{x:1528,y:0},
+  card({id:exportId,kind:'output',title:t('board.projectExport'),position:{x:1910,y:0},
     step:exportStep(project,exportBlocker(exportSizes(canvas,chosenRenders),canvas.export_options??exportLocal[0],
       chosenRenders),before),
     body:<ExportCard project={project} actions={actions} draft={canvas} edit={patch=>editCanvas(value=>({...value,...patch}))} local={exportLocal}
       run={run} background={background} progress={state.export_progress} busy={busy}/>});
-  links.push({from:postId,to:exportId});
+  links.push({from:postId,to:cadenceId},{from:cadenceId,to:exportId});
 
   const byId=new Map(cards.map(row=>[row.id,row]));
   const current=currentStep(cards);
