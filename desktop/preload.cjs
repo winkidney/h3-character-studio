@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('studio', Object.freeze({
   reveal: target => ipcRenderer.invoke('studio:reveal', target),
   openOfflineDownloads: () => ipcRenderer.invoke('studio:offline-downloads'),
   openSlassgear: (pathSuffix = '') => ipcRenderer.invoke('studio:open-slassgear', pathSuffix),
+  showLicenses: () => ipcRenderer.invoke('studio:licenses'),
   matting: (project, source, label) => ipcRenderer.invoke('studio:matting', {project, source, label}),
   cadence: request => ipcRenderer.invoke('studio:cadence', request),
   commandLine: action => ipcRenderer.invoke('studio:cli', action),

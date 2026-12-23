@@ -440,6 +440,12 @@ function startApp() {
     await shell.openExternal(target.href);
     return true;
   });
+  ipcMain.handle('studio:licenses', event => {
+    checkSender(event);
+    // The folder, not the file: LICENSE has no extension, and THIRD_PARTY.md and the upstream texts sit beside it.
+    shell.showItemInFolder(app.isPackaged ? path.join(bundle, 'licenses', 'LICENSE') : path.join(repo, 'LICENSE'));
+    return true;
+  });
   ipcMain.handle('studio:confirm-edits', async event => {
     checkSender(event);
     return exitFlow ? 'cancel' : confirmEdits();

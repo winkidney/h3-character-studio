@@ -51,9 +51,15 @@ export function AboutDialog({
             <p className="about-engine mono">{t('about.engine')}</p>
             <p className="about-archive">{t('about.archive')}</p>
             <div className="about-tags mono">
-              <span>MIT</span>
+              <span data-testid="about-license">{t('about.license')}</span>
               <span>Offline-First</span>
             </div>
+            <p className="about-license-note">
+              {t('about.licenseNote')}{' '}
+              <button type="button" className="about-site-link" onClick={() => void window.studio.showLicenses().catch(() => false)}>
+                {t('about.licenseFiles')}
+              </button>
+            </p>
           </div>
         </div>
         <div className="about-hangar" aria-label={t('about.suiteLabel')}>

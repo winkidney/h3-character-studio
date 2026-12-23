@@ -2,6 +2,16 @@
 
 构建与测试命令见 [AGENTS.md](AGENTS.md)。
 
+## 许可边界
+
+主程序是[源码可见许可](LICENSE)，ComfyUI 是 GPL-3.0，两者不能在同一个进程里运行：
+
+- 在 ComfyUI 进程里运行的代码只放 `comfyui-rift-frame/`（MIT），不引用 `rift_frame`；
+- `src/rift_frame/` 不导入 ComfyUI 的模块，也不导入 PyAV，读视频用 `ffprobe` 和 `ffmpeg` 程序；
+- 两边只通过本机 HTTP 和运行目录里的文件交换数据。
+
+`tests/test_comfy_plugin.py` 检查这几条。新增或升级第三方组件时，同一个 PR 更新 [THIRD_PARTY.md](THIRD_PARTY.md)。
+
 ## 桌面版与命令行功能对齐
 
 这是项目要求：桌面版能做的事，`rift-frame` 命令也能做，反之亦然。改动一项能力时，在同一个 PR 里改完：

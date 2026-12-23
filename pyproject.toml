@@ -7,7 +7,8 @@ name = "rift-frame"
 version = "0.11.0"
 description = "SG-01 Rift Frame: H3-driven character animation, native pixel extraction and geometric normal authoring"
 requires-python = ">=3.12,<3.13"
-license = "MIT"
+license = "LicenseRef-SlassGear-Source-Available-1.0"
+license-files = ["LICENSE", "THIRD_PARTY.md", "third_party/*", "comfyui-rift-frame/LICENSE"]
 dependencies = ["numpy>=2,<3", "Pillow>=11,<13", "PyYAML>=6,<7", "opencv-python-headless>=4.10,<6"]
 
 [project.scripts]
@@ -20,11 +21,11 @@ where = ["src"]
 rift_frame = ["data/*"]
 
 [tool.setuptools.data-files]
-"share/rift-frame" = ["README.md", "SOURCE.json", "THIRD_PARTY.md", "delivery.jade-traveler.yaml"]
+"share/rift-frame" = ["LICENSE", "README.md", "SOURCE.json", "THIRD_PARTY.md", "delivery.jade-traveler.yaml"]
 "share/rift-frame/docs" = ["docs/*.md", "docs/validation.json"]
 "share/rift-frame/docs/topics" = ["docs/topics/*.md"]
 "share/rift-frame/docs/runbooks" = ["docs/runbooks/*.md"]
-"share/rift-frame/third_party" = ["third_party/asset-workbench-LICENSE"]
+"share/rift-frame/third_party" = ["third_party/*"]
 "share/rift-frame/comfyui-rift-frame" = ["comfyui-rift-frame/*.py", "comfyui-rift-frame/LICENSE", "comfyui-rift-frame/README.md"]
 "share/rift-frame/examples/godot" = ["examples/godot/*.gdshaderinc"]
 "share/rift-frame/examples" = ["examples/*.yaml", "examples/*.py"]

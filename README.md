@@ -14,7 +14,7 @@
 <p>
   <a href="https://github.com/SlassGear/rift-frame/actions/workflows/ci.yml"><img src="https://github.com/SlassGear/rift-frame/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/SlassGear/rift-frame/releases"><img src="https://img.shields.io/github/v/release/SlassGear/rift-frame?style=flat-square&labelColor=14171D&color=F43F5E" alt="Latest Release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-252A34?style=flat-square&labelColor=14171D" alt="MIT License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Source--Available-252A34?style=flat-square&labelColor=14171D" alt="SlassGear Source-Available License" /></a>
   <a href="https://slassgear.com"><img src="https://img.shields.io/badge/SlassGear-SG--01-F43F5E?style=flat-square&labelColor=14171D" alt="SlassGear SG-01" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-252A34?style=flat-square&labelColor=14171D" alt="Windows and Linux" />
   <img src="https://img.shields.io/badge/Mode-Offline--First-252A34?style=flat-square&labelColor=14171D" alt="Offline-First" />
@@ -29,9 +29,9 @@
 
 ---
 
-**Rift Frame** 是一款面向独立游戏开发者的**开源、离线优先像素角色动画桌面工坊**，支持 Windows 与 Linux。在无限制作画布上完成角色参考管理、八向走跑与独立动作生成、抠图、真像素采样、色板后处理、逐帧预览与游戏图集导出；桌面版的全部功能都有对应的 `rift-frame` 命令，并附带 Agent Skill，可以[让 AI 代理代为操作](#让-ai-代理使用-rift-frame)。
+**Rift Frame** 是一款面向独立游戏开发者的**离线优先像素角色动画桌面工坊**，支持 Windows 与 Linux，**源码可见 · 免费商用 · 禁止二次分发**。在无限制作画布上完成角色参考管理、八向走跑与独立动作生成、抠图、真像素采样、色板后处理、逐帧预览与游戏图集导出；桌面版的全部功能都有对应的 `rift-frame` 命令，并附带 Agent Skill，可以[让 AI 代理代为操作](#让-ai-代理使用-rift-frame)。
 
-An open-source, offline-first desktop workshop (Windows & Linux) for authoring character references, generating eight-direction walks, runs, and standalone actions, matting, native pixel sampling, palette post-processing, and exporting game-ready sprite sheets and Godot-friendly metadata. Everything the app does is also a `rift-frame` command, and the bundled Agent Skill lets [AI agents drive it](#让-ai-代理使用-rift-frame).
+A source-available, offline-first desktop workshop (Windows & Linux), free for commercial use but not for redistribution, for authoring character references, generating eight-direction walks, runs, and standalone actions, matting, native pixel sampling, palette post-processing, and exporting game-ready sprite sheets and Godot-friendly metadata. Everything the app does is also a `rift-frame` command, and the bundled Agent Skill lets [AI agents drive it](#让-ai-代理使用-rift-frame).
 
 ## 核心特性
 
@@ -151,9 +151,16 @@ make wheel
 | 项目当前状态与案例记录 | [docs/production-status.md](docs/production-status.md) · [青绿少女实录](docs/jade-traveler-production.md) |
 | 第三方许可与来源说明 | [THIRD_PARTY.md](THIRD_PARTY.md) · [SOURCE.json](SOURCE.json) |
 
-## 开源许可
+## 许可
 
-本项目代码与文档采用 [**MIT License**](LICENSE)。ComfyUI、BiRefNet、tela、FFmpeg 及模型权重各自遵循其原始许可协议，详见 [THIRD_PARTY.md](THIRD_PARTY.md)。模型权重不随源码仓库分发。
+**源码可见 · 免费商用 · 禁止二次分发**，全文见 [LICENSE](LICENSE)。
+
+- **可以**：个人和公司免费使用，包括商用；查看、修改源码并自行编译给自己或本单位用；用它做出的作品归你，我们不抽成。
+- **不可以**：把源码、安装包、离线包或修改版再分发、搬运到网盘、重新打包或转卖，收费和免费都不行。想推荐给别人，请直接分享[官方下载页](https://slassgear.com/downloads/)。
+- **旧版本不变**：v0.11.0 及更早版本永久保持 MIT。v0.12.0 起改用这份源码可见许可，是为了防止免费的安装包被打成「整合包」转卖，让人花冤枉钱还收不到更新。
+- **第三方组件**：ComfyUI、tela、FFmpeg 和模型权重各按自己的许可。`comfyui-rift-frame/` 插件仍是 MIT。MiniMax H3 权重不授权在欧盟、英国、韩国和美国使用，tela 的免费商用有收入门槛，用前请看 [THIRD_PARTY.md](THIRD_PARTY.md)。
+
+Source-available: free for personal and commercial use, no redistribution or resale of the source, installers or offline packs. v0.11.0 and earlier stay under MIT permanently; v0.12.0 and later use the [SlassGear Source-Available License](LICENSE), adopted to discourage resold bundles. Third-party components and model weights keep [their own licenses](THIRD_PARTY.md).
 
 ## More from SlassGear
 
