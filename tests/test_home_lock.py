@@ -47,9 +47,8 @@ class HomeLockTests(unittest.TestCase):
         folder.mkdir()
         store = project.Project(folder, create=True)
         (self.home / "recent.json").write_text(json.dumps([str(folder)]))
-        app = self.worker()
+        app = self.worker("--queue", "none")  # or the open app could start the task itself
         self.assertEqual(self.first(app), {"event": "ready"})
-        store.set("paused", True)  # or the open app would start the task itself
         [job] = store.enqueue([("pixels", {"label": "walk"}, None)])
         store.update(job, "running")
 
