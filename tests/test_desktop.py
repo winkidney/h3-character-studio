@@ -3,9 +3,11 @@ from fractions import Fraction
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import tarfile
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -14,6 +16,7 @@ import numpy as np
 
 from rift_frame import core, workflow
 from rift_frame.studio import install, pixels, project, runtime
+from rift_frame.studio.messages import Notice
 
 
 def fixture(target, x):
@@ -280,6 +283,82 @@ class InstallTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid or incomplete"):
             pack.install(path)
         self.assertFalse(pack.root.exists())
+
+    def refuse(self, name, times):
+        """Make the system refuse to create `name` that many times, as security software does."""
+        real, left = open, [times]
+
+        def opened(path, mode="r", *args, **kwargs):
+            if "w" in mode and os.path.basename(str(path)) == name and left[0] > 0:
+                left[0] -= 1
+                raise PermissionError(13, "Permission denied", str(path))
+            return real(path, mode, *args, **kwargs)
+        self.enterContext(mock.patch.object(tarfile, "bltn_open", opened))
+        self.enterContext(mock.patch.object(install, "DENIED_WAITS", (0, 0)))
+        return left
+
+    def test_runtime_file_refused_for_a_moment_is_written_again(self):
+        path, _ = self.runtime_fixture()
+        left = self.refuse("main.py", 2)
+        pack = install.RuntimePack(self.root / "app", core.digest(path))
+        self.assertTrue(pack.install(path)["ready"])
+        self.assertEqual(left, [0])
+        self.assertEqual((pack.root / "sources/comfy/main.py").read_bytes(), b"fixture")
+
+    def test_refused_runtime_file_names_the_folder_to_trust(self):
+        path, part = self.runtime_fixture()
+        self.refuse("main.py", 99)
+        pack, streams, real = install.RuntimePack(self.root / "app", core.digest(path)), [], Path.open
+
+        def opened(source, *args, **kwargs):
+            stream = real(source, *args, **kwargs)
+            if source.name == part.name:
+                streams.append(stream)
+            return stream
+        with mock.patch.object(Path, "open", opened), self.assertRaises(Notice) as caught:
+            pack.install(path)
+        self.assertEqual(caught.exception.key, "setup.denied")
+        self.assertTrue(streams)
+        self.assertEqual(caught.exception.values, {"file": "main.py", "folder": str(pack.home)})
+        self.assertTrue(all(stream.closed for stream in streams))
+        self.assertEqual(list(pack.root.parent.iterdir()), [])
+
+    def test_refused_move_of_the_unpacked_runtime_is_tried_again(self):
+        path, _ = self.runtime_fixture()
+        pack = install.RuntimePack(self.root / "app", core.digest(path))
+        real, calls = Path.replace, []
+
+        def replace(source, target):
+            if Path(target) == pack.root:
+                calls.append(source)
+                if len(calls) == 1:
+                    raise PermissionError(13, "Access is denied", str(source), None, str(target))
+            return real(source, target)
+        with mock.patch.object(install, "DENIED_WAITS", (0,)), mock.patch.object(Path, "replace", replace):
+            self.assertTrue(pack.install(path)["ready"])
+        self.assertEqual(len(calls), 2)
+
+    def test_locked_leftovers_do_not_hide_why_unpacking_failed(self):
+        path, _ = self.runtime_fixture()
+        self.refuse("main.py", 99)
+        pack = install.RuntimePack(self.root / "app", core.digest(path))
+        with mock.patch.object(install, "remove_tree", return_value=False), self.assertRaises(Notice) as caught:
+            pack.install(path)
+        self.assertEqual(caught.exception.key, "setup.denied")
+        left = list(pack.root.parent.iterdir())
+        self.assertEqual(len(left), 1)
+        old = time.time() - 2 * install.STALE_STAGING
+        os.utime(left[0], (old, old))
+        with self.assertRaises(Notice):
+            pack.install(path)
+        self.assertEqual(list(pack.root.parent.iterdir()), [])
+
+    def test_waiting_for_a_refused_file_can_be_stopped(self):
+        path, _ = self.runtime_fixture()
+        left = self.refuse("main.py", 99)
+        pack = install.RuntimePack(self.root / "app", core.digest(path))
+        with mock.patch.object(install, "DENIED_WAITS", (60,)), self.assertRaises(InterruptedError):
+            pack.install(path, cancelled=lambda: left[0] < 99)
 
     def test_archive_cannot_escape_install_directory(self):
         path, _ = self.runtime_fixture(escape=True)

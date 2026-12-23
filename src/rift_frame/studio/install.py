@@ -1,4 +1,5 @@
 """Local model references and atomic, verified runtime pack installation."""
+import contextlib
 import hashlib
 import io
 import json
@@ -18,12 +19,15 @@ import urllib.request
 from .. import core, setup
 from ..workflow import COMFY_REVISION, NODE_REVISION
 from .messages import Notice
+from .web_tools import STALE_STAGING, remove_tree
 
 RELEASE = "v0.11.0"
 RELEASE_ASSETS = f"https://github.com/SlassGear/rift-frame/releases/download/{RELEASE}/"
 MODEL_ENDPOINT = "https://huggingface.co"
 CHUNK_CAP = 1536 * 1024**2
 BLOCK = 4 * 1024**2
+# Seconds between tries when Windows refuses a file; a virus scan usually lets go within a few of them.
+DENIED_WAITS = (0.5, 1, 2, 3, 4)
 
 
 def read_json(path):
@@ -52,6 +56,41 @@ def fingerprint(path):
 def check_stop(cancelled):
     if cancelled():
         raise InterruptedError("Installation stopped")
+
+
+def when_allowed(action, folder, home, cancelled):
+    """Run `action`, waiting while the system refuses a file inside `folder`; security software does this to
+    freshly unpacked programs, briefly while it scans them or for good. A lasting refusal names the folder to trust."""
+    for wait in (*DENIED_WAITS, None):
+        try:
+            return action()
+        except PermissionError as error:
+            # Other refusals are not about unpacking, e.g. an offline bundle that cannot be read. Without a file
+            # name the write had already begun, and a streamed archive cannot go back to its start.
+            if not error.filename or not Path(error.filename).is_relative_to(folder):
+                raise
+            if wait is None:
+                raise Notice("setup.denied", str(error), {"file": Path(error.filename).name, "folder": str(home)}) from error
+        until = time.monotonic() + wait
+        while (left := until - time.monotonic()) > 0:
+            check_stop(cancelled)
+            time.sleep(min(left, 0.2))
+
+
+@contextlib.contextmanager
+def staging(prefix, parent):
+    """A private folder for unpacking beside its destination. Files that stay locked must not hide why the unpacking
+    failed, so a folder that cannot be removed is left for a later install."""
+    cutoff = time.time() - STALE_STAGING
+    for old in parent.glob(prefix + "*"):
+        with contextlib.suppress(OSError):
+            if old.is_dir() and old.stat().st_mtime < cutoff:
+                remove_tree(old, attempts=1)
+    folder = Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
+    try:
+        yield folder
+    finally:
+        remove_tree(folder)
 
 
 class Meter:
@@ -467,8 +506,8 @@ class RuntimePack:
         self.root.parent.mkdir(parents=True, exist_ok=True)
         if free_space(self.root.parent) < 2 * total + 256 * 1024**2:
             raise Notice("setup.noSpace", "Not enough free space to extract the runtime pack")
-        with tempfile.TemporaryDirectory(prefix=".h3-runtime-", dir=self.root.parent) as working:
-            target = Path(working) / "install"
+        with staging(".h3-runtime-", self.root.parent) as working:
+            target = working / "install"
             target.mkdir()
             meter = Meter(progress, "progress.extract", total, step=step, steps=steps)
             # Parts stream straight into the extractor, so no assembled copy of the pack hits the disk.
@@ -481,9 +520,10 @@ class RuntimePack:
                         size, count = size + member.size, count + 1
                         if size > 24 * 1024**3 or count > 200_000:
                             raise ValueError("Runtime archive exceeds the extraction limit")
-                        tar.extract(member, path=target, filter="data")
+                        when_allowed(lambda: tar.extract(member, path=target, filter="data"),
+                                     working, self.home, cancelled)
                 stream.finish()
-            except InterruptedError:
+            except (InterruptedError, Notice):
                 raise
             except Exception as error:
                 # A damaged part usually surfaces as a gzip or tar error first; report the part instead.
@@ -491,12 +531,14 @@ class RuntimePack:
                 if bad:
                     raise ValueError(f"Invalid or incomplete runtime part: {bad}") from error
                 raise
+            finally:
+                stream.close()  # Windows cannot remove a part that is still open
             if not (interpreter(target).is_file() and (target / "sources/comfy/main.py").is_file()
                     and (target / "sources/birefnet/birefnet/models/birefnet.py").is_file()):
                 raise ValueError("Runtime pack is incomplete")
             core.write_json(target / "installed.json", {"manifest_sha256": self.manifest_sha256, "manifest": manifest})
             check_stop(cancelled)
-            target.replace(self.root)
+            when_allowed(lambda: target.replace(self.root), working, self.home, cancelled)
         if downloaded:
             # Only Studio's own download cache is removed; offline folders belong to the user.
             shutil.rmtree(cache, ignore_errors=True)
@@ -677,11 +719,11 @@ class TelaPack:
         if root.exists():
             # An earlier unpack that never got its receipt; it was never used.
             shutil.rmtree(root)
-        with tempfile.TemporaryDirectory(prefix=".tela-", dir=root.parent) as working:
-            target = Path(working) / "install"
+        with staging(".tela-", root.parent) as working:
+            target = working / "install"
             target.mkdir()
             meter = Meter(progress, "progress.extract", size, step=step, steps=steps)
-            unpack(archive, target, cancelled)
+            unpack(archive, target, self.home, cancelled)
             meter.add(size)
             # Releases unpack either flat or inside one top-level folder.
             entries = [e for e in target.iterdir()]
@@ -689,7 +731,7 @@ class TelaPack:
             check(top)
             core.write_json(top / "installed.json", receipt)
             check_stop(cancelled)
-            top.replace(root)
+            when_allowed(lambda: top.replace(root), working, self.home, cancelled)
         if archive.parent == self.home / "downloads":
             archive.unlink(missing_ok=True)
 
@@ -711,7 +753,7 @@ class TelaPack:
                           "archive": self.tools_asset["name"], "bin": "bin"})
 
 
-def unpack(archive, target, cancelled):
+def unpack(archive, target, home, cancelled):
     archive = Path(archive)
     if archive.name.endswith(".zip"):
         import zipfile
@@ -725,7 +767,7 @@ def unpack(archive, target, cancelled):
                 total += member.file_size
                 if total > 8 * 1024**3:
                     raise ValueError("The tela archive exceeds the extraction limit")
-                bundle.extract(member, target)
+                when_allowed(lambda: bundle.extract(member, target), target, home, cancelled)
         return
     with tarfile.open(archive, mode="r:*") as tar:
         total = 0
@@ -734,7 +776,7 @@ def unpack(archive, target, cancelled):
             total += member.size
             if total > 8 * 1024**3:
                 raise ValueError("The tela archive exceeds the extraction limit")
-            tar.extract(member, path=target, filter="data")
+            when_allowed(lambda: tar.extract(member, path=target, filter="data"), target, home, cancelled)
 
 
 class PartStream(io.RawIOBase):

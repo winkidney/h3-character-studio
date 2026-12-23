@@ -299,6 +299,28 @@ class TelaEngineTests(unittest.TestCase):
                 fresh.install(other, tools_archive=tools)
             self.assertFalse(fresh.ready())
 
+    def test_refused_tela_file_is_tried_again_and_then_explained(self):
+        path, tools = self.archive(), self.tools_archive()
+        asset, pin, stack = self.pinned(path, tools)
+        with stack:
+            self.patch_locks(stack, asset, pin)
+            stack.enter_context(mock.patch.object(install, "DENIED_WAITS", (0,)))
+            pack, real, refuse = install.TelaPack(self.root / "home"), open, [1]
+
+            def opened(target, mode="r", *args, **kwargs):
+                if "w" in mode and refuse[0]:
+                    refuse[0] -= 1
+                    raise PermissionError(13, "Permission denied", str(target))
+                return real(target, mode, *args, **kwargs)
+            stack.enter_context(mock.patch.object(tarfile, "bltn_open", opened))
+            self.assertTrue(pack.install(path, tools_archive=tools)["ready"])
+            refuse[0] = 99
+            other = install.TelaPack(self.root / "home2")
+            with self.assertRaises(Notice) as caught:
+                other.install(path, tools_archive=tools)
+            self.assertEqual((caught.exception.key, caught.exception.values["folder"]), ("setup.denied", str(other.home)))
+            self.assertEqual(list(other.root.parent.iterdir()), [])
+
     def test_install_from_040_only_adds_the_ffmpeg_tools(self):
         path, tools = self.archive(), self.tools_archive()
         asset, pin, stack = self.pinned(path, tools)

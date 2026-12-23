@@ -613,6 +613,7 @@
   "setup.minutes": "{count} min",
   "setup.hours": "{count} h",
   "setup.cancel": "Cancel",
+  "setup.denied": "The system refused to write or move {file}. Security software often blocks this. Check its block or quarantine log, add {folder} to its trusted folders, then try again. Downloaded parts are kept.",
   "setup.cancelled": "Setup stopped. Finished files and partial downloads are kept, so the next start resumes.",
   "setup.network": "The download failed. Check the network or set a download mirror in Advanced settings, then try again to resume.",
   "setup.resourcesPrepared": "Resource preparation finished.",

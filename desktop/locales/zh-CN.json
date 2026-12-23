@@ -613,6 +613,7 @@
   "setup.minutes": "{count} 分钟",
   "setup.hours": "{count} 小时",
   "setup.cancel": "取消",
+  "setup.denied": "系统拒绝写入或移动 {file}，常见原因是安全软件拦截。请查看它的拦截或隔离记录，把 {folder} 加入信任区后重试。已下载的部分会保留。",
   "setup.cancelled": "已停止准备。完成的文件和未下完的部分都会保留，下次开始时接着下载。",
   "setup.network": "下载失败。请检查网络，或在高级设置中填写下载镜像，然后重试续传。",
   "setup.resourcesPrepared": "资源准备已完成。",
