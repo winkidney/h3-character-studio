@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image
 
 from rift_frame import core
-from rift_frame.comfy_nodes import prepare_reference
+from rift_frame.reference import prepare_reference
 from rift_frame.studio import bundle, install, runtime, tela, tela_worker
 from rift_frame.studio.messages import Notice
 

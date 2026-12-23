@@ -2,7 +2,7 @@
 
 An entry lives in the project key ``reference_motions``. Its clip, preview and every extraction are
 immutable artifacts; an action card only points at the entry (``motion_source``), and a take freezes
-the extraction it used. Nothing here decodes video: that runs in the GPU runtime.
+the extraction it used. Nothing here decodes video: motion_ref/video.py runs FFmpeg for that.
 """
 import math
 from pathlib import Path

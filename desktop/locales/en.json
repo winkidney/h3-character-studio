@@ -1092,6 +1092,7 @@
   "motionSource.useDirection": "Use {direction}",
   "motionSource.useVideo": "Use reference video instead",
   "motionSource.videoDetail": "Uses 12 steps with the turbo LoRA. The character design image is required.",
+  "progress.videoTools": "Downloading the FFmpeg tools that read videos",
   "progress.motionPreview": "Preparing the clip preview {percent}%",
   "progress.motionExtract": "Reading poses from the reference clip",
   "progress.motionFit": "Fitting the reference motion to the character",

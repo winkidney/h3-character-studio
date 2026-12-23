@@ -1092,6 +1092,7 @@
   "motionSource.useDirection": "改用 {direction}",
   "motionSource.useVideo": "改用参考视频",
   "motionSource.videoDetail": "使用 turbo LoRA，12 步；需要角色设定图。",
+  "progress.videoTools": "正在下载读取视频用的 FFmpeg 组件",
   "progress.motionPreview": "正在生成视频预览 {percent}%",
   "progress.motionExtract": "正在从参考视频读取骨骼",
   "progress.motionFit": "正在把参考动作套到角色上",

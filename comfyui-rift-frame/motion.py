@@ -1,26 +1,18 @@
-"""ComfyUI adapters: read a reference clip, keep the framed person, save coordinates, draw control.
+"""Reference motion nodes: take the sampled frames, keep the framed person, save coordinates, draw control.
 
-Detection (RT-DETR) and pose reading (SDPose) are ComfyUI core nodes; these only sample
-time, follow the subject and move files in and out of the Studio-owned runtime.
+Detection (RT-DETR) and pose reading (SDPose) are ComfyUI core nodes. The application samples the clip and fits
+the skeleton; these nodes follow the subject and move files in and out of this server's input and output folders.
 """
 import json
 from pathlib import Path
 
-from .. import core
-from ..recipe import identifier
+import numpy as np
+
 from . import poses as pose_ops
-from . import timeline as time_ops
+from .files import digest, identifier, input_file, write_json
 
 CATEGORY = "Rift Frame/Reference motion"
-
-
-def _input(name):
-    import folder_paths
-    root = Path(folder_paths.get_input_directory()).resolve()
-    path = (root / name).resolve()
-    if not path.is_relative_to(root):
-        raise ValueError("Reference inputs must stay inside the runtime input folder")
-    return path
+FPS = 24
 
 
 def _output(run_id):
@@ -28,24 +20,28 @@ def _output(run_id):
     return Path(folder_paths.get_output_directory()) / "rift-frame-motion" / identifier(run_id)
 
 
+def _renderer():
+    import folder_paths
+    return pose_ops.drawer(Path(folder_paths.__file__).parent)
+
+
 class RiftFrameMotionTimeline:
+    """The clip's frames at 24 fps of real motion, sampled by the application before it queues the graph."""
     CATEGORY = CATEGORY
     RETURN_TYPES = ("IMAGE", "RIFT_FRAME_MOTION_TIMELINE")
     FUNCTION = "load"
 
     @classmethod
     def INPUT_TYPES(cls):
-        return {"required": {"video": ("STRING",), "start": ("FLOAT", {"default": 0.0, "min": 0.0, "step": .001}),
-                             "end": ("FLOAT", {"default": 5.0, "min": 0.0, "step": .001}),
-                             "speed": ("FLOAT", {"default": 1.0, "min": .05, "max": 4.0, "step": .01})},
-                "optional": {"letterbox": ("BOOLEAN", {"default": False})}}
+        return {"required": {"timeline": ("STRING",), "timeline_sha256": ("STRING",)}}
 
-    def load(self, video, start, end, speed, letterbox=False):
+    def load(self, timeline, timeline_sha256):
         import torch
-        arrays, timeline = time_ops.normalize_video(_input(video), start, end, speed)
-        if letterbox:
-            arrays, timeline["letterbox"] = time_ops.letterbox(arrays)
-        return torch.from_numpy(arrays).float() / 255, timeline
+        value = json.loads(input_file(timeline, timeline_sha256).read_text(encoding="utf-8"))
+        frames = np.load(input_file(value["frames"], value["frames_sha256"]), allow_pickle=False)
+        if frames.dtype != np.uint8 or frames.ndim != 4 or frames.shape[3] != 3 or len(frames) != value["timeline"]["frame_count"]:
+            raise ValueError("The sampled frames do not match their timeline")
+        return torch.from_numpy(frames).float() / 255, value["timeline"]
 
 
 class RiftFrameMotionFixedArea:
@@ -83,9 +79,7 @@ PREVIEW_EDGE = 360
 def _previews(target, images, keypoints):
     """Small animated WebPs for review in Studio: the read skeleton alone and over the clip."""
     from PIL import Image
-    import numpy as np
-    import folder_paths
-    renderer = pose_ops.drawer(Path(folder_paths.__file__).parent)
+    renderer = _renderer()
     overlay, skeleton = [], []
     for image, pose in zip(images, keypoints):
         base = np.rint(image.detach().cpu().numpy() * 255).clip(0, 255).astype(np.uint8)
@@ -98,7 +92,7 @@ def _previews(target, images, keypoints):
             frame.thumbnail((PREVIEW_EDGE, PREVIEW_EDGE))
             frames.append(frame)
     for name, frames in (("overlay.webp", overlay), ("skeleton.webp", skeleton)):
-        frames[0].save(target / name, save_all=True, append_images=frames[1:], duration=round(1000 / time_ops.FPS),
+        frames[0].save(target / name, save_all=True, append_images=frames[1:], duration=round(1000 / FPS),
                        loop=0, quality=70, method=4)
 
 
@@ -115,12 +109,11 @@ class RiftFrameMotionSaveCoordinates:
 
     def save(self, keypoints, images, run_id, timeline=None, track=None):
         from PIL import Image
-        import numpy as np
         target = _output(run_id)
         # Never overwrite a finished extraction; a retry is a new run.
         target.mkdir(parents=True, exist_ok=False)
         if track is not None:
-            core.write_json(target / "track.json", track)
+            write_json(target / "track.json", track)
         pose_ops.validate_poses(keypoints, len(images))
         frames = target / "frames"
         frames.mkdir()
@@ -128,13 +121,13 @@ class RiftFrameMotionSaveCoordinates:
         for index, image in enumerate(images):
             path = frames / f"{index:05d}.png"
             Image.fromarray(np.rint(image.detach().cpu().numpy() * 255).clip(0, 255).astype(np.uint8)).save(path)
-            rows.append({"path": f"frames/{index:05d}.png", "sha256": core.digest(path)})
-        core.write_json(target / "raw.json", keypoints)
+            rows.append({"path": f"frames/{index:05d}.png", "sha256": digest(path)})
+        write_json(target / "raw.json", keypoints)
         _previews(target, images, keypoints)
         if timeline is not None:
-            core.write_json(target / "timeline.json", timeline)
-        core.write_json(target / "done.json", {"schema_version": 1, "frames": rows, "count": len(rows),
-                                                "raw_sha256": core.digest(target / "raw.json")})
+            write_json(target / "timeline.json", timeline)
+        write_json(target / "done.json", {"schema_version": 1, "frames": rows, "count": len(rows),
+                                                "raw_sha256": digest(target / "raw.json")})
         import comfy.model_management
         comfy.model_management.unload_all_models()
         comfy.model_management.soft_empty_cache()
@@ -154,18 +147,13 @@ class RiftFrameMotionControl:
                              "frames": ("INT", {"default": 124})}}
 
     def load(self, control, control_sha256, width, height, frames):
-        import numpy as np
         import torch
-        import folder_paths
-        path = _input(control)
-        if core.digest(path) != control_sha256:
-            raise ValueError("The confirmed motion control changed")
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = json.loads(input_file(control, control_sha256).read_text(encoding="utf-8"))
         poses = value["poses"]
         pose_ops.validate_poses(poses, frames)
         if any((p["canvas_width"], p["canvas_height"]) != (width, height) for p in poses):
             raise ValueError("Control frames must match the H3 canvas exactly")
-        renderer = pose_ops.drawer(Path(folder_paths.__file__).parent)
+        renderer = _renderer()
         images = np.stack([pose_ops.draw_pose(p, renderer, face=value.get("face", True)) for p in poses])
         return (torch.from_numpy(images).float() / 255,)
 

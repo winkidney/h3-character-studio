@@ -1,12 +1,35 @@
 """ToonOut inference and RGB recovery extracted from AssetWorkbench."""
+from contextlib import contextmanager
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
 import numpy as np
 from PIL import Image
 NODE_REVISION = "5443a2aa16cfbd98bb2f7dcc8bdcb70439e08529"
 
-def predictor(model_name, resolution, device, dtype, *, models, node_source=None, comfy_source=None, _pack_verified=False):
+
+@contextmanager
+def without_comfyui():
+    """Import BiRefNet without ComfyUI in this process.
+
+    The node's Config asks ComfyUI's folder_paths only where separate backbone weights are. ToonOut's checkpoint
+    holds the whole network (bb_pretrained=False), so the stand-in answers that there are none.
+    """
+    name, stub = "folder_paths", ModuleType("folder_paths")
+    stub.get_full_path = lambda folder, file: None
+    previous = sys.modules.get(name)
+    sys.modules[name] = stub
+    try:
+        yield
+    finally:
+        if previous is None:
+            sys.modules.pop(name, None)
+        else:
+            sys.modules[name] = previous
+
+
+def predictor(model_name, resolution, device, dtype, *, models, node_source=None, _pack_verified=False):
     models = Path(models)
     if model_name == 'u2netp':
         import onnxruntime as ort
@@ -26,8 +49,8 @@ def predictor(model_name, resolution, device, dtype, *, models, node_source=None
                 results.append(np.asarray(Image.fromarray(result).resize(image.size, Image.Resampling.BILINEAR)).clip(0, 1))
             return results
         return predict
-    if node_source is None or comfy_source is None:
-        raise ValueError('BiRefNet requires explicit node_source and comfy_source directories')
+    if node_source is None:
+        raise ValueError('BiRefNet requires an explicit node_source directory')
     import torch
     from torchvision import transforms
     from safetensors.torch import load_file
@@ -36,9 +59,8 @@ def predictor(model_name, resolution, device, dtype, *, models, node_source=None
         if revision != NODE_REVISION:
             raise ValueError('BiRefNet source revision mismatch')
     sys.path.insert(0, str(node_source))
-    # The existing node's Config imports ComfyUI folder_paths for optional weights.
-    sys.path.insert(0, str(comfy_source))
-    from birefnet.models.birefnet import BiRefNet
+    with without_comfyui():
+        from birefnet.models.birefnet import BiRefNet
     torch.set_num_threads(4)
     torch.manual_seed(11)
     torch.backends.cudnn.benchmark = False

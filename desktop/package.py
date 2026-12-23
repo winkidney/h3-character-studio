@@ -15,6 +15,7 @@ import urllib.error
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(REPO / "src"))
+from rift_frame.setup import PLUGIN
 from rift_frame.workflow import COMFY_REVISION, NODE_REVISION
 
 VERSION = "v0.11.0"
@@ -110,6 +111,8 @@ def chunk(path, output, prefix):
 def make_desktop(args, stage, scratch, seed):
     python_tree(stage / "python", seed, args.uv, HERE / "locks/cpu.txt")
     shutil.copytree(REPO / "src/rift_frame", stage / "source/rift_frame", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    # Copied into ComfyUI at start; it keeps its own MIT license and never shares a process with source/.
+    shutil.copytree(REPO / PLUGIN, stage / PLUGIN, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     shutil.copytree(REPO / "examples/desktop", stage / "sample")
     shutil.copytree(REPO / "examples/presets", stage / "presets")
     shutil.copytree(REPO / "skills", stage / "skills")

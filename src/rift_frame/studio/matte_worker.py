@@ -38,7 +38,7 @@ def recover(config, root, target):
     guard.inspect(read_png(paths[0]), 0)
     model = Path(config["model"]["path"])
     predict = predictor("toonout", 1024, "cuda", "float32", models=model.parent,
-                        node_source=config["birefnet"], comfy_source=config["comfy"], _pack_verified=True)
+                        node_source=config["birefnet"], _pack_verified=True)
     rows, masks = [], []
     for i, path in enumerate(paths):
         image = read_png(path).convert("RGB")

@@ -61,8 +61,9 @@ class PreparedRuntimeTests(unittest.TestCase):
         self.assertEqual(self.runs, [["/runtime/venv/bin/python", "-I", "-c", "import rift_frame"]])
         self.assertEqual(json.loads((self.runtime / "runtime.json").read_text()), self.record)
         self.assertEqual(result, dict(self.record, updated=["data/custom_nodes/RiftFrame"]))
-        nodes = (self.runtime / "data/custom_nodes/RiftFrame/__init__.py").read_text()
-        self.assertIn("from rift_frame.comfy_nodes import NODE_CLASS_MAPPINGS", nodes)
+        nodes = self.runtime / "data/custom_nodes/RiftFrame"
+        self.assertTrue((nodes / "LICENSE").read_text(encoding="utf-8").startswith("MIT License"))
+        self.assertEqual((nodes / "motion.py").read_bytes(), (setup.plugin_source() / "motion.py").read_bytes())
         self.assertEqual((self.earlier / "__init__.py").read_text(), "earlier release")
         with patch.object(setup.subprocess, "call", return_value=0) as call:
             setup.launch(self.runtime)

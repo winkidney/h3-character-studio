@@ -7,6 +7,7 @@ slow-motion clip comes back at real speed while poses are read from sharper fram
 import bisect
 from fractions import Fraction
 import math
+from pathlib import Path
 
 FPS = 24
 MAX_SECONDS = 60
@@ -54,43 +55,61 @@ def sampling_map(pts, time_base, start, end, speed=1.0, *, origin_pts=0):
     return rows
 
 
-def normalize_video(path, start, end, speed=1.0):
-    """Decode real presentation timestamps and return the sampled RGB frames and timeline.
+def normalize_video(path, start, end, speed=1.0, *, tools, output, pad=False, cancelled=lambda: False):
+    """Sample the clip into `output`, a .npy of uint8 RGB frames, and return the timeline.
 
-    Runs in the GPU runtime (PyAV is not part of the desktop CPU lock).
+    Two passes: ffprobe gives the real presentation timestamps, then ffmpeg decodes only the interval's frames.
+    Frames are written as they come, because a long 1080p interval does not fit in memory.
     """
-    import av
     import numpy as np
     from .. import core
+    from . import video
+    ffprobe, ffmpeg = tools
     count = frame_count(start, end, speed)
-    targets = [target_seconds(start, speed, i) for i in range(count)]
-    pts, picked, previous, k = [], {}, None, 0
-    with av.open(str(path)) as container:
-        stream = container.streams.video[0]
-        base = stream.time_base
-        origin = stream.start_time or 0
-        # Decode from the start so source_frame is a real decoded-frame ordinal.
-        # Keep only frames a target lands on: a long 1080p clip does not fit in memory.
-        for frame in container.decode(stream):
-            if frame.pts is None:
-                raise ValueError("The source video has a frame without a presentation timestamp")
-            seconds = (frame.pts - origin) * base
-            while k < count and targets[k] < seconds:
-                if previous is not None:
-                    picked[previous[0]] = previous[1]
-                k += 1
-            # The first frame past the interval still proves its end is covered.
-            pts.append(frame.pts)
-            if k == count:
-                break
-            previous = (len(pts) - 1, frame.to_ndarray(format="rgb24"))
-        if k < count and previous is not None:
-            picked[previous[0]] = previous[1]
+    info = video.probe(ffprobe, path)
+    origin, base = info["start_pts"], info["time_base"]
+    last = target_seconds(start, speed, count - 1)
+    pts = video.timestamps(ffprobe, path, float(origin * base) + float(last) + 2, cancelled=cancelled)
+    if not pts or (pts[-1] - origin) * base < last:
+        # A gap longer than the margin: read on to the end before saying that the clip is too short.
+        pts = video.timestamps(ffprobe, path, cancelled=cancelled)
     mapping = sampling_map(pts, base, start, end, speed, origin_pts=origin)
-    images = np.stack([picked[row["source_frame"]] for row in mapping])
-    return images, {"schema_version": 1, "start": start, "end": end, "speed": speed, "fps": FPS,
-                    "frame_count": count, "duration": count / FPS, "mapping": mapping,
-                    "source_sha256": core.digest(path)}
+    first, final = mapping[0]["source_frame"], mapping[-1]["source_frame"]
+    timeline = {"schema_version": 1, "start": start, "end": end, "speed": speed, "fps": FPS,
+                "frame_count": count, "duration": count / FPS, "mapping": mapping}
+    shape, rows = (info["height"], info["width"], 3), iter(mapping)
+    row = next(rows)
+    with open(output, "wb") as stream:
+        decoded = video.frames(ffmpeg, path, first, final, info["width"], info["height"], cancelled=cancelled)
+        for index, data in enumerate(decoded, first):
+            if row is None or row["source_frame"] != index:
+                continue
+            image = np.frombuffer(data, np.uint8).reshape(1, *shape)
+            if pad:
+                image, timeline["letterbox"] = letterbox(image)
+            if not stream.tell():
+                np.lib.format.write_array_header_1_0(stream, {"descr": "|u1", "fortran_order": False,
+                                                              "shape": (count, *image.shape[1:])})
+            while row is not None and row["source_frame"] == index:  # slowed targets show one source frame twice
+                stream.write(image.tobytes())
+                row = next(rows, None)
+    if row is not None:
+        raise ValueError("The source video ended before the requested interval")
+    return {**timeline, "source_sha256": core.digest(path)}
+
+
+def prepare(path, folder, name, start, end, speed=1.0, *, tools, pad=False, cancelled=lambda: False):
+    """Put the sampled frames and their timeline into ComfyUI's input folder; returns the graph's timeline inputs."""
+    from .. import core
+    frames = Path(folder) / f"{name}.npy"
+    try:
+        timeline = normalize_video(path, start, end, speed, tools=tools, output=frames, pad=pad, cancelled=cancelled)
+    except BaseException:
+        frames.unlink(missing_ok=True)
+        raise
+    record = Path(folder) / f"{name}.json"
+    core.write_json(record, {"frames": frames.name, "frames_sha256": core.digest(frames), "timeline": timeline})
+    return {"timeline": record.name, "timeline_sha256": core.digest(record)}
 
 
 def letterbox(images, aspect=(3, 4)):

@@ -8,13 +8,12 @@ CONTROL_PATCH = "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safeten
 CONTROL_LOADER, PATCH_LOADER, CONTROL_APPLY = "30", "31", "32"
 
 
-def extraction(video, run_id, *, start, end, speed, subject_box, area="track", letterbox=False):
-    """Sample the clip, keep the framed person (or a fixed area) and read whole-body poses."""
+def extraction(sampled, run_id, *, subject_box, area="track"):
+    """Keep the framed person (or a fixed area) of the sampled frames (timeline.prepare) and read whole-body poses."""
     if area not in ("track", "fixed"):
         raise ValueError("Choose person tracking or a fixed area")
     graph = {
-        "1": {"class_type": "RiftFrameMotionTimeline", "inputs": {"video": video, "start": start, "end": end, "speed": speed,
-                                                         "letterbox": letterbox}},
+        "1": {"class_type": "RiftFrameMotionTimeline", "inputs": dict(sampled)},
         "5": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": POSE_MODEL}},
         "6": {"class_type": "SDPoseKeypointExtractor", "inputs": {"model": ["5", 0], "vae": ["5", 2], "image": ["1", 0],
                                                                  "batch_size": 1, "bboxes": ["4", 0]}},
@@ -63,8 +62,8 @@ VIDEO_LOADER, VIDEO_LORA = "33", "34"
 REF2VA_SAMPLING = {"sampler": "euler", "scheduler": "beta", "steps": 12}
 
 
-def attach_reference_video(graph, video, *, start, end, speed, unet, lora=None):
-    """Swap in the Ref2VA weights and give the reference clip, at real speed, to the identity conditioning."""
+def attach_reference_video(graph, sampled, *, unet, lora=None):
+    """Swap in the Ref2VA weights and give the sampled clip (timeline.prepare), at real speed, to the identity conditioning."""
     if graph["6"]["class_type"] != "MiniMaxH3ReferenceToVideo":
         raise ValueError("Reference video generation needs the global design reference")
     graph["3"]["inputs"]["unet_name"] = unet
@@ -75,8 +74,7 @@ def attach_reference_video(graph, video, *, start, end, speed, unet, lora=None):
         model = [VIDEO_LORA, 0]
     graph["7"]["inputs"]["model"] = model
     graph["8"]["inputs"]["model"] = model
-    graph[VIDEO_LOADER] = {"class_type": "RiftFrameMotionTimeline", "inputs": {
-        "video": video, "start": start, "end": end, "speed": speed, "letterbox": False}}
+    graph[VIDEO_LOADER] = {"class_type": "RiftFrameMotionTimeline", "inputs": dict(sampled)}
     # The video VAE puts the clip's latents into the DiT reference blocks, not only Qwen's view of it.
     graph["6"]["inputs"]["vae"] = ["5", 0]
     graph["6"]["inputs"]["ref_videos.ref_video_0"] = [VIDEO_LOADER, 0]
