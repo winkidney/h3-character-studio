@@ -306,13 +306,21 @@ class InstallTests(unittest.TestCase):
         self.assertEqual((pack.root / "sources/comfy/main.py").read_bytes(), b"fixture")
 
     def test_refused_runtime_file_names_the_folder_to_trust(self):
-        path, _ = self.runtime_fixture()
+        path, part = self.runtime_fixture()
         self.refuse("main.py", 99)
-        pack = install.RuntimePack(self.root / "app", core.digest(path))
-        with self.assertRaises(Notice) as caught:
+        pack, streams, real = install.RuntimePack(self.root / "app", core.digest(path)), [], Path.open
+
+        def opened(source, *args, **kwargs):
+            stream = real(source, *args, **kwargs)
+            if source.name == part.name:
+                streams.append(stream)
+            return stream
+        with mock.patch.object(Path, "open", opened), self.assertRaises(Notice) as caught:
             pack.install(path)
         self.assertEqual(caught.exception.key, "setup.denied")
+        self.assertTrue(streams)
         self.assertEqual(caught.exception.values, {"file": "main.py", "folder": str(pack.home)})
+        self.assertTrue(all(stream.closed for stream in streams))
         self.assertEqual(list(pack.root.parent.iterdir()), [])
 
     def test_refused_move_of_the_unpacked_runtime_is_tried_again(self):

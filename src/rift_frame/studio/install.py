@@ -531,6 +531,8 @@ class RuntimePack:
                 if bad:
                     raise ValueError(f"Invalid or incomplete runtime part: {bad}") from error
                 raise
+            finally:
+                stream.close()  # Windows cannot remove a part that is still open
             if not (interpreter(target).is_file() and (target / "sources/comfy/main.py").is_file()
                     and (target / "sources/birefnet/birefnet/models/birefnet.py").is_file()):
                 raise ValueError("Runtime pack is incomplete")
