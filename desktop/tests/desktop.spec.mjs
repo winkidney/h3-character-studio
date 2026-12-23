@@ -1618,12 +1618,15 @@ test('native ComfyUI needs the local weights even when a hosted H3 API is ready'
     const settings=page.getByRole('dialog',{name:'Settings'});
     const open=page.getByRole('button',{name:'Open native ComfyUI',exact:true});
     const blocked=page.getByTestId('native-blocked');
+    // Release builds only use their pinned runtime pack, so there the runtime is what is missing.
+    const installed=!!process.env.RIFT_FRAME_TEST_EXECUTABLE;
+    const lacking=installed?'The H3 CUDA runtime is missing.':'Missing model files (4).';
 
     await jump(page,walk.id);
     const editor=await parameters(page,card(page,walk.id));
     await editor.getByText('Sampler, tiling and native workflow',{exact:true}).click();
     await expect(open).toBeDisabled();
-    await expect(blocked).toContainText('Missing model files (4).');
+    await expect(blocked).toContainText(lacking);
     await blocked.scrollIntoViewIfNeeded();
     await page.screenshot({path:testInfo.outputPath('native-entry-card.png'),animations:'disabled'});
     await blocked.getByRole('button',{name:'Open H3 settings',exact:true}).click();
@@ -1642,12 +1645,13 @@ test('native ComfyUI needs the local weights even when a hosted H3 API is ready'
     const details=page.locator(`[data-job="${done}"]`).getByRole('button',{name:'Frozen generation settings',exact:true});
     await details.click();
     await expect(open).toBeDisabled();
-    await expect(blocked).toContainText('Missing model files (4).');
+    await expect(blocked).toContainText(lacking);
     await page.screenshot({path:testInfo.outputPath('native-entry-task.png'),animations:'disabled'});
     await blocked.getByRole('button',{name:'Open H3 settings',exact:true}).click();
     await expect(open).toHaveCount(0);
     await settings.getByRole('button',{name:'Close settings'}).click();
 
+    if(installed)return;
     const lock=JSON.parse(await readFile(new URL('../../src/rift_frame/data/models.lock.json',import.meta.url),'utf8'));
     for(const weight of lock.models){
       await mkdir(path.join(models,weight.subdir),{recursive:true});
