@@ -6,6 +6,7 @@ name: tela library for RTX 20-series
 on:
   workflow_dispatch:
   push:
+    branches: ['**']  # path filters do not apply to tags, so every release tag would build this again
     paths: [.github/workflows/tela-rtx20.yml, desktop/verify_tela_library.py]
 
 permissions:
