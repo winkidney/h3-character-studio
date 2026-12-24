@@ -6,9 +6,11 @@ import json
 import os
 from pathlib import Path
 import stat
+import subprocess
 import tarfile
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 
 import numpy as np
@@ -103,7 +105,7 @@ class TelaEngineTests(unittest.TestCase):
         pack = mock.Mock()
         pack.location.return_value = self.root / "engine"
         pack.tools_dir.return_value = self.root / "ffmpeg" / "bin"
-        pack.version = "v0.5.20"
+        pack.version, pack.beta = "v0.5.26", False
         return pack
 
     def test_knots_follow_comfy_simple_schedule(self):
@@ -217,6 +219,20 @@ class TelaEngineTests(unittest.TestCase):
                                     spec, cancelled=lambda: False, progress=lambda _: None)
         self.assertEqual(again["frames"], source["frames"])
 
+    def test_failed_beta_render_suggests_comfyui(self):
+        for beta, expected in ((True, Notice), (False, ValueError)):
+            attempt, pack = self.root / f"take-{beta}", self.pack()
+            attempt.mkdir()
+            pack.beta = beta
+            with mock.patch.object(runtime.subprocess, "Popen", FakeProcess), \
+                    mock.patch.object(FakeEngine, "render", side_effect=RuntimeError("no kernel image")), \
+                    self.assertRaises(expected) as caught:
+                runtime.h3_tela(pack, dict(engine="tela", vram_budget="auto"), MODELS, self.root, attempt, self.spec(),
+                                cancelled=lambda: False, progress=lambda _: None)
+            self.assertIn("no kernel image", str(caught.exception))
+            self.assertEqual(getattr(caught.exception, "key", None), "h3.telaBeta" if beta else None)
+            self.assertIn('"stage": "gpu"', (attempt / "tela.log").read_text(encoding="utf-8"))
+
     def test_lost_render_is_not_resubmitted(self):
         spec = self.spec()
         attempt = self.root / "take"
@@ -276,10 +292,123 @@ class TelaEngineTests(unittest.TestCase):
         pin = dict(name=tools.name, size=tools.stat().st_size, sha256=digest(tools))
         return asset, pin, contextlib.ExitStack()
 
-    def patch_locks(self, stack, asset, pin):
+    def patch_locks(self, stack, asset, pin, gpu=""):
         stack.enter_context(mock.patch.object(install, "tela_asset", return_value=(dict(version="v9", repo="a/b"), asset)))
         stack.enter_context(mock.patch.object(install, "ffmpeg_asset", return_value=(dict(version="n1", base="https://x/"), pin)))
-        stack.enter_context(mock.patch.dict("os.environ", {"RIFT_FRAME_TELA_ENGINE": ""}))
+        stack.enter_context(mock.patch.dict("os.environ", {"RIFT_FRAME_TELA_ENGINE": "", "RIFT_FRAME_TELA_GPU": gpu}))
+
+    def library_archive(self, content=b"our turing library"):
+        folder = "bin" if os.name == "nt" else "lib"
+        path = self.root / "tela-rtx20.zip"
+        with zipfile.ZipFile(path, "w") as out:
+            out.writestr(f"{folder}/{tela.library_name()}", content)
+            out.writestr("BUILD.txt", "built from source")
+        return path
+
+    def patch_library(self, stack, library):
+        row = dict(name=library.name, size=library.stat().st_size, sha256=digest(library))
+        stack.enter_context(mock.patch.object(install, "rtx20_asset", return_value=(dict(base="https://ours/"), row)))
+        return row
+
+    def test_each_gpu_gets_the_library_that_can_run_on_it(self):
+        def build(name, cc):
+            return tela.gpu_build(dict(name="NVIDIA " + name, cc=cc))
+        for name in ("GeForce RTX 2060", "GeForce RTX 2080 Ti", "TITAN RTX", "Quadro RTX 5000", "Tesla T4", "T10", "CMP 40HX"):
+            self.assertEqual(build(name, 75), "rtx20", name)
+        for name in ("GeForce GTX 1660 Ti", "GeForce GTX 1650", "GeForce MX450", "T1000", "T500", "CMP 30HX"):
+            self.assertIsNone(build(name, 75), name)
+        for name, cc in (("GeForce GTX 1080", 61), ("Tesla V100", 70), ("A100-SXM4-40GB", 80)):
+            self.assertIsNone(build(name, cc), name)
+        for name, cc in (("GeForce RTX 3060", 86), ("GeForce RTX 4070 SUPER", 89), ("GeForce RTX 5090", 120)):
+            self.assertEqual(build(name, cc), "official", name)
+        self.assertEqual(tela.gpu_build(None), "official")
+
+    def test_a_driver_that_fails_or_hangs_counts_as_an_unknown_gpu(self):
+        answers = (OSError("no python"), subprocess.TimeoutExpired("gpu", 20), mock.Mock(stdout=""),
+                   mock.Mock(stdout="driver noise\n"), mock.Mock(stdout='{"stage": "error"}\n'))
+        for answer in answers:
+            effect = dict(side_effect=answer) if isinstance(answer, Exception) else dict(return_value=answer)
+            with mock.patch.object(install.subprocess, "run", **effect):
+                self.assertIsNone(install.driver_gpu.__wrapped__())
+        row = dict(name="NVIDIA GeForce RTX 2070", cc=75)
+        with mock.patch.object(install.subprocess, "run",
+                               return_value=mock.Mock(stdout=json.dumps(dict(stage="gpu", gpu=row)) + "\n")):
+            self.assertEqual(install.driver_gpu.__wrapped__(), row)
+
+    def test_rtx20_gets_our_library_inside_the_official_package(self):
+        path, tools, library = self.archive(), self.tools_archive(), self.library_archive()
+        asset, pin, stack = self.pinned(path, tools)
+        with stack:
+            self.patch_locks(stack, asset, pin, gpu="7.5 NVIDIA GeForce RTX 2060")
+            row = self.patch_library(stack, library)
+            pack = install.TelaPack(self.root / "home")
+            self.assertEqual(pack.missing_size(), asset["size"] + row["size"] + pin["size"])
+            damaged = self.root / "damaged.zip"
+            damaged.write_bytes(library.read_bytes()[:-1] + b"x")
+            with self.assertRaises(ValueError):
+                pack.install(path, tools_archive=tools, library_archive=damaged)
+            self.assertFalse(pack.root.exists())
+            status = pack.install(path, tools_archive=tools, library_archive=library)
+            self.assertTrue(status["ready"] and status["beta"])
+            self.assertEqual(status["gpu"], "NVIDIA GeForce RTX 2060")
+            self.assertEqual(pack.root.name, "tela-v9-rtx20")
+            self.assertEqual(tela.library_path(pack.root).read_bytes(), b"our turing library")
+            self.assertTrue((pack.root / "BUILD-rtx20.txt").is_file())
+            # Another card in the same computer does not use this folder, and going back finds it again.
+            with mock.patch.dict("os.environ", {"RIFT_FRAME_TELA_GPU": "8.9 NVIDIA GeForce RTX 4070"}):
+                newer = install.TelaPack(self.root / "home")
+                self.assertFalse(newer.ready())
+                newer.install(path)
+                self.assertEqual(tela.library_path(newer.root).read_bytes(), b"not really a library")
+            self.assertTrue(install.TelaPack(self.root / "home").ready())
+            # A newer pinned library replaces the installed one.
+            stack.enter_context(mock.patch.object(install, "rtx20_asset", return_value=(dict(base=""), dict(row, sha256="0" * 64))))
+            self.assertFalse(install.TelaPack(self.root / "home").ready())
+
+    def test_unsupported_gpu_is_named_and_nothing_large_downloads(self):
+        path, tools = self.archive(), self.tools_archive()
+        asset, pin, stack = self.pinned(path, tools)
+        with stack:
+            self.patch_locks(stack, asset, pin, gpu="7.5 NVIDIA GeForce GTX 1660")
+            download = stack.enter_context(mock.patch.object(install, "download"))
+            pack = install.TelaPack(self.root / "home")
+            self.assertFalse(pack.status()["ready"])
+            self.assertEqual(pack.status()["issue"], {"key": "engine.telaGpu", "values": {"gpu": "NVIDIA GeForce GTX 1660"}})
+            with self.assertRaises(Notice) as caught:
+                pack.install()
+            self.assertEqual(caught.exception.key, "engine.telaGpu")
+            download.assert_not_called()
+            # An offline bundle still brings the FFmpeg tools, which other features use.
+            pack.install(path, tools_archive=tools)
+            self.assertTrue(pack.tools_ready() and pack.complete())
+            self.assertFalse(pack.root.exists() or pack.ready())
+
+    def test_bundle_carries_the_rtx20_library_or_says_what_still_downloads(self):
+        path, tools, library = self.archive("tela-linux-x86_64.tar.gz"), self.tools_archive(), self.library_archive()
+        asset, pin, stack = self.pinned(path, tools)
+        manifest = self.root / "rift-frame-offline.json"
+        info = dict(schema=bundle.SCHEMA, schema_version=1, release=install.RELEASE, models=[],
+                    tela=dict(archive=path.name, size=asset["size"], sha256=asset["sha256"], ffmpeg=dict(pin)))
+        with stack:
+            self.patch_locks(stack, asset, pin, gpu="7.5 NVIDIA GeForce RTX 2080")
+            row = self.patch_library(stack, library)
+            pack = install.TelaPack(self.root / "home")
+            core.write_json(manifest, info)
+            self.assertEqual(bundle.Bundle(manifest).tela_status(pack)["download"], row["size"])
+            info["tela"]["rtx20"] = dict(row, sha256="0" * 64)
+            core.write_json(manifest, info)
+            with self.assertRaises(Notice) as caught:
+                bundle.Bundle(manifest)
+            self.assertEqual(caught.exception.key, "bundle.telaMismatch")
+            info["tela"]["rtx20"] = row
+            core.write_json(manifest, info)
+            offline = bundle.Bundle(manifest)
+            self.assertNotIn("download", offline.tela_status(pack))
+            pack.install(offline.tela, tools_archive=offline.tela_tools, library_archive=offline.tela_library)
+            self.assertTrue(offline.tela_status(pack)["installed"])
+            library.unlink()
+            fresh = install.TelaPack(self.root / "other")
+            self.assertEqual(offline.tela_status(fresh)["issue"]["values"], {"file": library.name})
 
     def test_pack_installs_only_the_pinned_archive(self):
         path, tools = self.archive(), self.tools_archive()
@@ -335,7 +464,7 @@ class TelaEngineTests(unittest.TestCase):
                 fetched.side_effect = lambda url, target, *a, **k: target.parent.mkdir(parents=True, exist_ok=True) \
                     or target.write_bytes(tools.read_bytes())
                 self.assertTrue(pack.install()["ready"])
-            self.assertEqual([c.args[0] for c in fetched.call_args_list], ["https://x/" + tools.name])
+            self.assertEqual([c.args[0] for c in fetched.call_args_list], [install.GITHUB_MIRRORS[0] + "https://x/" + tools.name])
 
     def test_use_tools_puts_the_pinned_folder_first_and_checks_it_runs(self):
         if os.name == "nt":

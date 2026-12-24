@@ -250,10 +250,12 @@ class SourceTests(unittest.TestCase):
     def test_mirrors_must_be_plain_https(self):
         with tempfile.TemporaryDirectory() as home:
             sources = install.Sources(home)
+            self.assertEqual([url.split("/")[2] for url in sources.runtime()],
+                             ["edgeone.gh-proxy.com", "hk.gh-proxy.com", "github.com"])
             self.assertEqual([url.split("/")[2] for url in sources.models()], ["modelscope.cn", "hf-mirror.com", "huggingface.co"])
             sources.set("https://hf-mirror.com/", "https://mirror.example/releases")
             self.assertEqual(sources.models(), ("https://hf-mirror.com",))
-            self.assertEqual(sources.runtime(), "https://mirror.example/releases/")
+            self.assertEqual(sources.runtime(), ("https://mirror.example/releases/",))
             for bad in ("http://hf-mirror.com", "https://user:pw@hf-mirror.com", "https://x.test/?a=1", "file:///tmp"):
                 with self.assertRaises(ValueError):
                     sources.set(bad, None)
@@ -265,7 +267,7 @@ class SourceTests(unittest.TestCase):
             sources = install.Sources(home)
             core.write_json(sources.path, {"models": install.MODELSCOPE, "runtime": "https://mirror.example/"})
             self.assertEqual(sources.models(), install.MODEL_SOURCES)
-            self.assertEqual(sources.runtime(), "https://mirror.example/")
+            self.assertEqual(sources.runtime(), ("https://mirror.example/",))
             core.write_json(sources.path, {"models": "https://other.example", "runtime": None})
             self.assertEqual(sources.models(), ("https://other.example",))
             sources.set(install.MODELSCOPE)

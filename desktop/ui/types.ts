@@ -152,7 +152,7 @@ export type State = {project: Project | null; recent: string[]; release: string;
     missing_bytes:number; free_bytes:number|null;
     files: {id:string; status:'found'|'missing'|'unreadable'; path:string; size:number}[]};
   model_groups: Record<ModelGroupName, ModelGroup>;
-  sources: {models:string|null; runtime:string|null; default_models:string[]; default_runtime:string};
+  sources: {models:string|null; runtime:string|null; default_models:string[]; default_runtime:string[]};
   export_progress?: SetupProgress|null;
   matting?: MattingStatus; cadence_tool?: MattingStatus;
   h3: H3Readiness | null; setup_progress: SetupProgress | null; native_active:boolean;
@@ -163,14 +163,15 @@ export type Engine = 'comfyui'|'tela'|'api';
 export type ApiProvider = {id:'minimax'|'minimax-global'|'modelscope'; has_key:boolean; anchor_end:boolean; publishes_pictures:boolean; durations:number[]};
 export type EngineState = {engine:Engine; api_provider:ApiProvider['id']; api_publish:boolean;
   api:{tools_ready:boolean; tools_size:number; providers:ApiProvider[]}; vram_budget:string; ram_budget:string; spark:boolean; vram_budgets:string[]; ram_budgets:string[]; tela_samplers:string[];
-  tela_schedulers:string[]; tela:{ready:boolean; engine_ready?:boolean; tools_ready?:boolean; version:string; archive:string; size:number; path:string; development:boolean}};
+  tela_schedulers:string[]; tela:{ready:boolean; engine_ready?:boolean; tools_ready?:boolean; version:string; archive:string; size:number; path:string; development:boolean;
+    gpu?:string|null; beta?:boolean; issue?:Issue|null}};
 export type SetupProgress = Message & {bytes_done?:number; bytes_total?:number; rate?:number; step?:number; steps?:number; cancellable?:boolean};
 export type SetupNotice = {error:boolean; issue:Issue; warning?:Issue};
 export type BundleReport = {path:string; name:string; release?:string; target_root:string; free_bytes:number|null;
   copy_bytes:number; copy_required_bytes:number; can_reference:boolean; reference_active:boolean; ready:boolean;
   runtime:{included:boolean; installed?:boolean; skipped?:boolean; size?:number; issue?:Issue|null};
   models:{id:string; size:number; included:boolean; present:boolean; issue?:Issue|null}[];
-  tela?:{included:boolean; installed?:boolean; skipped?:boolean; size?:number; issue?:Issue|null}};
+  tela?:{included:boolean; installed?:boolean; skipped?:boolean; size?:number; download?:number; issue?:Issue|null}};
 /** `raise` hands a failure to the caller (as an Issue) instead of the page's error banner. */
 export type Invoke = (method: string, params?: Record<string,unknown>, options?: {raise?: boolean}) => Promise<unknown>;
 /** `foreign`: another program's file has the command's name, so it is left alone. */

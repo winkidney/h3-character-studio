@@ -36,7 +36,7 @@ A source-available, offline-first desktop workshop (Windows & Linux), free for c
 ## 核心特性
 
 - **无限制作画布**：从角色参考、八向母版、多动作节点、像素加工、色板后处理到项目导出全流程可视化连线，实时追踪每个分支的版本与任务状态。
-- **双本地推理引擎，一套权重**：支持标准 **ComfyUI** 与原生 CUDA **tela**（支持显存／内存上限配置，低至 6 GB 显存可运行），均复用同一套本地权重；没有合适的显卡时，也可以填自己的 key 使用 MiniMax 官方或魔搭的 **H3 API**。
+- **双本地推理引擎，一套权重**：支持标准 **ComfyUI** 与原生 CUDA **tela**（支持显存／内存上限配置，低至 6 GB 显存可运行；RTX 20 系为 Beta），均复用同一套本地权重；没有合适的显卡时，也可以填自己的 key 使用 MiniMax 官方或魔搭的 **H3 API**。
 - **内置 ToonOut + SG-02 宿主无缝抠图**：GPU 环境下可自动 ToonOut 去背并做暗边保护修复；也可一键以宿主模式唤起 [**SG-02 Null Matte**](https://github.com/SlassGear/null-matte) 序列帧抠图工坊，手动取色后无缝回传为新版本（无需 GPU）。
 - **参考视频动作驱动**：支持从参考视频提取骨骼（SDPose / RT-DETR / FunControlNet）或使用参考视频直驱，并支持半速去拖影。
 - **真像素加工与色板后处理**：统一锚点与支点，支持 64×64 / 128×128 / 256×256 输出与原裁切尺寸导出；可选抽帧，以更少的帧做出传统像素动画的停顿感，并可在内嵌的 **SG-06 Beat Cel** 像素动画节拍台里逐帧调整；内置纯 NumPy 色板归并、吸管保留规则与实时前后对比。
@@ -57,7 +57,7 @@ A source-available, offline-first desktop workshop (Windows & Linux), free for c
 2. **零 GPU 体验内置示例**：打开软件后可从首页项目库直接打开内置离线示例（阿澄、DeepSeek 大肥鱼、月饰少女、守门人等），沿画布顶部引导条体验加工与导出。
 3. **准备本地生成引擎（NVIDIA GPU）**：点击顶栏引擎状态灯（`ComfyUI / tela`）进入设置：
    - **离线包导入（推荐）**：选择离线包内的 `rift-frame-offline-*.json`，支持「复制到模型目录」或「原地使用」。
-   - **联网补齐**：在设置内一键续传下载缺失的运行包与模型权重（模型依次尝试 ModelScope、hf-mirror 和 Hugging Face，所有文件均做固定 SHA-256 校验）。
+   - **联网补齐**：在设置内一键续传下载缺失的运行包与模型权重（模型依次尝试 ModelScope、hf-mirror 和 Hugging Face，运行包先走国内镜像再回到 GitHub，所有文件均做固定 SHA-256 校验）。
    - **从 H3 Character Studio 升级**：首次启动时搬迁旧数据（见上）。Windows 上旧版不会被自动卸载，确认 Rift Frame 能打开后到「设置 → 应用」卸载 H3 Character Studio 即可，详见[桌面版手册](docs/desktop.md#从-h3-character-studio-升级)。
 4. **导出游戏资源**：在项目导出卡一键导出透明 PNG 序列、图集 PNG、无损透明动态 WebP、`character.json`、逐段 `metadata.json` 与 `SHA256SUMS.txt`。
 

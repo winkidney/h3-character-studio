@@ -81,6 +81,8 @@ function OptionalModels({name,state,run,background,busy}:{name:ModelGroupName;st
   </div>;
 }
 
+const hosts=(urls:string[])=>urls.map(url=>new URL(url).hostname).join(' → ');
+
 function Sources({state,background,busy}:{state:State;background:Invoke;busy:boolean}) {
   const {t}=useI18n();
   const [models,setModels]=useState(state.sources.models??'');
@@ -106,11 +108,13 @@ function Sources({state,background,busy}:{state:State;background:Invoke;busy:boo
         {t(`setup.sourcePreset.${value}` as MessageKey)}</Button>)}
     </div>
     <small className="field-hint">{preset==='auto'
-      ?t('setup.sourceAutoHint',{sources:state.sources.default_models.map(url=>new URL(url).hostname).join(' → ')}):t('setup.sourceCustomHint')}</small>
+      ?t('setup.sourceAutoHint',{sources:hosts(state.sources.default_models)}):t('setup.sourceCustomHint')}</small>
     {preset==='custom'&&<Label>{t('setup.modelSource')}<Input value={models}
       onChange={event=>setModels(event.target.value)} disabled={disabled}/></Label>}
-    {state.pack.installable&&<Label>{t('setup.runtimeSource')}<Input value={runtime} placeholder={state.sources.default_runtime}
-      onChange={event=>setRuntime(event.target.value)} disabled={disabled}/></Label>}
+    {state.pack.installable&&<Label>{t('setup.runtimeSource')}<Input value={runtime} placeholder={state.sources.default_runtime.at(-1)}
+      onChange={event=>setRuntime(event.target.value)} disabled={disabled}/>
+      <small className="field-hint">{runtime.trim()?t('setup.sourceCustomHint')
+        :t('setup.runtimeAutoHint',{sources:hosts(state.sources.default_runtime)})}</small></Label>}
     <div className="inline wrap">
       <Button size="sm" variant="outline" disabled={disabled} onClick={()=>void save()}>{t('setup.saveSources')}</Button>
       <Button size="sm" variant="ghost" disabled={disabled} onClick={()=>void save(true)}>{t('setup.defaultSources')}</Button>

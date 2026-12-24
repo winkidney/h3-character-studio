@@ -2,6 +2,7 @@ import copy
 import hashlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import time
 import unittest
 from unittest.mock import patch
 import urllib.error
@@ -217,8 +218,8 @@ class Answer:
 class ModelFallbackTest(unittest.TestCase):
     BODY = b"0123456789"
 
-    def fetch(self, script, sources=install.MODEL_SOURCES, *, part=None, cancelled=lambda: False):
-        """Run fetch_model against `script`: host -> list of functions(offset) giving an Answer or raising."""
+    def fetch(self, script, sources=install.MODEL_SOURCES, *, part=None, cancelled=lambda: False, urls=None):
+        """Run fetch_model, or fetch_file for `urls`, against `script`: host -> list of functions(offset) giving an Answer or raising."""
         item = {"repo": "a/b", "revision": "abc", "file": "x.bin", "size": len(self.BODY),
                 "sha256": hashlib.sha256(self.BODY).hexdigest()}
         self.asked, script = [], {host: list(steps) for host, steps in script.items()}
@@ -237,7 +238,11 @@ class ModelFallbackTest(unittest.TestCase):
             self.part.write_bytes(part)
         self.meter = install.Meter(lambda _: None, "progress.prepareDownload", 100, done=20)
         with patch.object(install.urllib.request, "urlopen", opened):
-            install.fetch_model(sources, item, self.target, lambda _: None, cancelled=cancelled, meter=self.meter)
+            if urls:
+                install.fetch_file(urls, self.target, item["size"], item["sha256"], lambda _: None, cancelled=cancelled,
+                                   meter=self.meter, leave_slow=True)
+            else:
+                install.fetch_model(sources, item, self.target, lambda _: None, cancelled=cancelled, meter=self.meter)
 
     def arrived(self):
         self.assertEqual(self.target.read_bytes(), self.BODY)
@@ -306,6 +311,54 @@ class ModelFallbackTest(unittest.TestCase):
                         "huggingface.co": [lambda _: Answer(b"other version")]})
         for text in ("modelscope.cn: HTTP Error 404: Not Found", "hf-mirror.com: refused", "huggingface.co: Download source has"):
             self.assertIn(text, install.network_detail(raised.exception))
+
+    def crawl(self, wait):
+        """Two bytes at a time, `wait` seconds apart."""
+        def reply(offset):
+            answer, body = Answer(self.BODY, offset), self.BODY[offset:]
+            blocks = iter([body[i:i + 2] for i in range(0, len(body), 2)])
+
+            def read(_):
+                time.sleep(wait)
+                return next(blocks, b"")
+            answer.read = read
+            return answer
+        return reply
+
+    def test_github_files_try_the_mirrors_first_and_leave_a_slow_one(self):
+        urls = install.github_sources("https://github.com/o/r/releases/download/v1/x.bin")
+        self.assertEqual(urls[-1], "https://github.com/o/r/releases/download/v1/x.bin")
+        self.assertEqual(urls[0], "https://edgeone.gh-proxy.com/" + urls[-1])
+        first, second, github = "edgeone.gh-proxy.com", "hk.gh-proxy.com", "github.com"
+        self.fetch({first: [self.missing], second: [self.refused], github: [self.whole]}, urls=urls)
+        self.assertEqual([host for host, _ in self.asked], [first, second, github])
+        self.arrived()
+        with patch.object(install, "SLOW_WINDOW", 0), patch.object(install, "SLOW_RATE", 10**12):
+            self.fetch({first: [self.crawl(.01)], second: [self.whole]}, urls=urls)
+            self.assertEqual(self.asked, [(first, 0), (second, 2)])
+            self.arrived()
+            # Slow everywhere means a slow connection: the fastest source finishes the file.
+            self.fetch({first: [self.crawl(.1)], second: [self.crawl(.01)] * 2, github: [self.missing]}, urls=urls)
+            self.assertEqual(self.asked, [(first, 0), (second, 2), (github, 4), (second, 4)])
+            self.arrived()
+            self.fetch({"x.test": [self.crawl(.01)]}, urls=["https://x.test/x.bin"])
+            self.arrived()
+
+    def test_the_runtime_manifest_falls_back_when_a_mirror_fails_or_sends_something_else(self):
+        name, content = install.runtime_name(), b"{}"
+        pack = install.RuntimePack("unused", hashlib.sha256(content).hexdigest())
+        replies = {"a.test": lambda: self.refused(0), "b.test": lambda: Answer(b"<html>"), "c.test": lambda: Answer(content)}
+
+        def opened(url, timeout):
+            self.assertTrue(url.endswith(f"/{name}.json"))
+            return replies[url.split("/")[2]]()
+
+        with patch.object(install.urllib.request, "urlopen", opened), patch.object(install, "parse_pack", return_value=[]):
+            self.assertEqual(pack.manifest(sources=("https://a.test/", "https://b.test/", "https://c.test/")), ({}, []))
+            with self.assertRaisesRegex(urllib.error.URLError, "a.test: refused; b.test: Runtime manifest does not match"):
+                pack.manifest(sources=("https://a.test/", "https://b.test/"))
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                pack.manifest(sources=("https://b.test/",))
 
     def test_local_problems_and_cancelling_do_not_try_another_source(self):
         with patch.object(install.shutil, "disk_usage", return_value=type("Usage", (), {"free": 0})):

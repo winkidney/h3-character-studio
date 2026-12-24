@@ -1,14 +1,24 @@
 {
   "schema_version": 1,
-  "version": "v0.5.20",
+  "version": "v0.5.26",
   "abi": 5,
   "repo": "sfumato-ai/tela",
   "license": "BUSL-1.1",
   "assets": {
-    "linux-x64": {"name": "tela-linux-x86_64.tar.gz", "size": 629031484,
-                  "sha256": "dab5251d125615d40a5582885b649e90bce7a2dab7bdd65ddb8ecf45065046ca"},
-    "windows-x64": {"name": "tela-windows-x86_64.zip", "size": 600650037,
-                    "sha256": "5d75428e4c04ff92f2f535a30825bc18baa607284d01f0b460bff7813f8e86f9"}
+    "linux-x64": {"name": "tela-linux-x86_64.tar.gz", "size": 638372820,
+                  "sha256": "45df100348c17cee1694fc9aae578643d15cd3c862dc28ba13f40101ecb194cb"},
+    "windows-x64": {"name": "tela-windows-x86_64.zip", "size": 610860259,
+                    "sha256": "f951161e9a1dea9ba27caf9b4a82908fda457a89844a6ff51af9736aeae5a25b"}
+  },
+  "rtx20": {
+    "base": "https://github.com/SlassGear/rift-frame/releases/download/tela-v0.5.26-rtx20/",
+    "commit": "653beed99c32d467e848fbab55383c0b1ef86e99",
+    "assets": {
+      "linux-x64": {"name": "tela-v0.5.26-rtx20-linux-x64.zip", "size": 32827262,
+                    "sha256": "f678adcc009a38d3c3b4ebf30246b05a2c88433f8b3d7f10a2183c668da60164"},
+      "windows-x64": {"name": "tela-v0.5.26-rtx20-windows-x64.zip", "size": 30869718,
+                      "sha256": "eeaa1bba822949764c6a36b615e2e4a617fc2d9728a01c3eaafa8c64be0c5fc6"}
+    }
   },
   "ffmpeg": {
     "version": "n8.1.4-18-g22b33bc196",

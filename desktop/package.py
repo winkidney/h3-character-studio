@@ -248,6 +248,14 @@ def make_bundle(args):
         place(source, out / tools["name"])
         info["tela"]["ffmpeg"] = dict(tools, version=lock["ffmpeg"]["version"])
         sums[tools["name"]] = tools["sha256"]
+        if args.tela_rtx20_archive:
+            library, source = lock["rtx20"]["assets"][platform.rsplit("-", 1)[0]], args.tela_rtx20_archive
+            if (source.name != library["name"] or source.stat().st_size != library["size"]
+                    or sha256(source) != library["sha256"]):
+                raise SystemExit(f"--tela-rtx20-archive is not the pinned {library['name']}")
+            place(source, out / library["name"])
+            info["tela"]["rtx20"] = dict(library)
+            sums[library["name"]] = library["sha256"]
     for name, folder in web_tools(args):
         sums.update(copy_web_tool(folder, out / name))
     name = f"rift-frame-offline-{VERSION}-{platform}.json"
@@ -274,6 +282,8 @@ def main():
     parser.add_argument("--runtime-manifest", type=lambda p: Path(p).resolve(strict=True))
     parser.add_argument("--tela-archive", type=lambda p: Path(p).resolve(strict=True),
                         help="The pinned tela release archive; the bundle then also serves the tela engine")
+    parser.add_argument("--tela-rtx20-archive", type=lambda p: Path(p).resolve(strict=True),
+                        help="With --tela-archive: the pinned tela library for RTX 20-series cards")
     parser.add_argument("--matting-tool", type=lambda p: Path(p).resolve(strict=True),
                         help="Folder from Null Matte `pnpm build:studio` (output/studio)")
     parser.add_argument("--cadence-tool", type=lambda p: Path(p).resolve(strict=True),

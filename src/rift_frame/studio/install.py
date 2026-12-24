@@ -1,5 +1,6 @@
 """Local model references and atomic, verified runtime pack installation."""
 import contextlib
+import functools
 import hashlib
 import http.client
 import io
@@ -10,8 +11,11 @@ import platform
 import re
 import shutil
 import stat
+import subprocess
+import sys
 import tarfile
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -24,6 +28,11 @@ from .web_tools import STALE_STAGING, remove_tree
 
 RELEASE = "v0.12.0"
 RELEASE_ASSETS = f"https://github.com/SlassGear/rift-frame/releases/download/{RELEASE}/"
+# Public mirrors that pass GitHub release files on, tried before GitHub itself, which is slow or blocked in China.
+GITHUB_MIRRORS = ("https://edgeone.gh-proxy.com/", "https://hk.gh-proxy.com/")
+RUNTIME_SOURCES = (*(mirror + RELEASE_ASSETS for mirror in GITHUB_MIRRORS), RELEASE_ASSETS)
+# A mirror that stays below this many bytes per second for this many seconds gives way to the next source.
+SLOW_RATE, SLOW_WINDOW = 512 * 1024, 20
 MODELSCOPE = "https://modelscope.cn/models"
 # Tried in this order for every file, unless the user names an address of their own.
 MODEL_SOURCES = (MODELSCOPE, "https://hf-mirror.com", "https://huggingface.co")
@@ -31,6 +40,8 @@ MODEL_SOURCES = (MODELSCOPE, "https://hf-mirror.com", "https://huggingface.co")
 SOURCE_RETRIES = 2
 CHUNK_CAP = 1536 * 1024**2
 BLOCK = 4 * 1024**2
+# Small enough that a trickling connection still notices a cancelled setup and its own speed.
+NETWORK_BLOCK = 64 * 1024
 # Seconds between tries when Windows refuses a file; a virus scan usually lets go within a few of them.
 DENIED_WAITS = (0.5, 1, 2, 3, 4)
 
@@ -164,19 +175,39 @@ class WrongContent(SourceFault):
     """All bytes arrived, but they are not the pinned file."""
 
 
-def fetch_model(sources, item, path, progress, *, cancelled, meter):
-    """Download one weight from the first of `sources` that delivers it. The next one continues the same partial file.
+class TooSlow(SourceFault):
+    def __init__(self, rate):
+        super().__init__(f"Download source sends only {rate / 1024:.0f} KB/s")
+        self.rate = rate
 
-    Only faults of a source move on; a cancelled setup, a full disk or an unwritable folder stop right away."""
-    part, start, failures = part_of(path), meter.done, []
-    for endpoint in sources:
+
+def github_sources(url):
+    return (*(mirror + url for mirror in GITHUB_MIRRORS), url)
+
+
+def fetch_model(sources, item, path, progress, *, cancelled, meter):
+    fetch_file([model_url(endpoint, item) for endpoint in sources], path, item["size"], item["sha256"], progress,
+               cancelled=cancelled, meter=meter)
+
+
+def fetch_file(urls, path, size, sha, progress, *, cancelled, meter, leave_slow=False):
+    """Download one file from the first of `urls` that delivers it. The next one continues the same partial file.
+
+    Only faults of a source move on; a cancelled setup, a full disk or an unwritable folder stop right away.
+    With `leave_slow` a slow source gives way too; when no other one delivers, the fastest of them finishes the file."""
+    part, start, failures, slow = part_of(path), meter.done, [], []
+    leave_slow = leave_slow and len(urls) > 1
+    for url in urls:
         tries = 0
         while True:
             before = part.stat().st_size if part.exists() else 0
             meter.rewind(start, before)
             try:
-                return download(model_url(endpoint, item), path, item["size"], item["sha256"], progress,
-                                cancelled=cancelled, meter=meter)
+                return download(url, path, size, sha, progress, cancelled=cancelled, meter=meter, leave_slow=leave_slow)
+            except TooSlow as error:
+                fault = error
+                slow.append((error.rate, url))
+                break
             except (urllib.error.URLError, SourceFault) as error:
                 fault = error
             if isinstance(fault, WrongContent):
@@ -189,13 +220,21 @@ def fetch_model(sources, item, path, progress, *, cancelled, meter):
             if not again or tries == SOURCE_RETRIES:
                 break
             tries += 1
-        failures.append((endpoint, fault))
+        failures.append((url, fault))
+    if slow:
+        meter.rewind(start)
+        return fetch_file([url for _, url in sorted(slow, reverse=True)], path, size, sha, progress,
+                          cancelled=cancelled, meter=meter)
+    raise all_failed(failures)
+
+
+def all_failed(failures):
+    """One error for the sources that were tried, as (url, error) pairs."""
+    fault = failures[-1][1]
     if len(failures) == 1:
-        if isinstance(fault, urllib.error.URLError):
-            raise fault
-        raise urllib.error.URLError(fault) from fault
-    raise urllib.error.URLError("; ".join(f"{urllib.parse.urlsplit(endpoint).hostname}: {network_detail(error)}"
-                                          for endpoint, error in failures)) from fault
+        return fault if isinstance(fault, urllib.error.URLError) else urllib.error.URLError(fault)
+    return urllib.error.URLError("; ".join(f"{urllib.parse.urlsplit(url).hostname}: {network_detail(error)}"
+                                           for url, error in failures))
 
 
 def network_detail(error):
@@ -229,7 +268,7 @@ class Sources:
             # Up to 0.12.0 ModelScope was a preset with a fallback, not an address the user insists on.
             models = None
         return {"models": models, "runtime": stored.get("runtime") or None,
-                "default_models": list(MODEL_SOURCES), "default_runtime": RELEASE_ASSETS}
+                "default_models": list(MODEL_SOURCES), "default_runtime": list(RUNTIME_SOURCES)}
 
     def set(self, models=None, runtime=None):
         value = {"models": mirror_url(models), "runtime": mirror_url(runtime, slash=True)}
@@ -245,7 +284,9 @@ class Sources:
         return (custom.rstrip("/"),) if custom else MODEL_SOURCES
 
     def runtime(self):
-        return self.get()["runtime"] or RELEASE_ASSETS
+        """Folders with the runtime pack, in order. An address the user set is the only one."""
+        custom = self.get()["runtime"]
+        return (custom,) if custom else RUNTIME_SOURCES
 
 
 def copy_verified(source, target, size, sha, meter, *, cancelled=lambda: False):
@@ -298,7 +339,8 @@ def from_source(action):
         raise urllib.error.URLError(error) from error
 
 
-def download(url, path, size, sha, progress=lambda _: None, *, cancelled=lambda: False, meter=None):
+def download(url, path, size, sha, progress=lambda _: None, *, cancelled=lambda: False, meter=None,
+             leave_slow=False):
     """Resume only the caller's .part file. A bad download cannot replace a good file."""
     check_stop(cancelled)
     if path.exists():
@@ -322,7 +364,7 @@ def download(url, path, size, sha, progress=lambda _: None, *, cancelled=lambda:
         if shutil.disk_usage(path.parent).free < needed + 32 * 1024**2:
             raise ValueError(f"Not enough space for {path.name}")
         req = urllib.request.Request(url, headers={"Range": f"bytes={offset}-"} if offset else {})
-        with from_source(lambda: urllib.request.urlopen(req, timeout=60)) as response:
+        with from_source(lambda: urllib.request.urlopen(req, timeout=SLOW_WINDOW if leave_slow else 60)) as response:
             status = response.status
             if offset and (status != 206 or response.headers.get("Content-Range") != f"bytes {offset}-{size-1}/{size}"):
                 raise SourceFault("Download source did not honor the resume range. Keep the partial or move it to start again.")
@@ -333,12 +375,18 @@ def download(url, path, size, sha, progress=lambda _: None, *, cancelled=lambda:
             if not offset and length and int(length) != size:
                 raise SourceFault(f"Download source has another version of {path.name}: {length} bytes, expected {size}")
             with part.open("ab") as stream:
-                while block := from_source(lambda: response.read(4 * 1024**2)):
+                mark, received = time.monotonic(), 0
+                while block := from_source(lambda: response.read(NETWORK_BLOCK)):
                     check_stop(cancelled)
                     if offset + len(block) > size:
                         raise SourceFault("Download exceeded its declared size")
                     stream.write(block)
                     offset += len(block)
+                    received += len(block)
+                    if leave_slow and offset < size and (elapsed := time.monotonic() - mark) >= SLOW_WINDOW:
+                        if received < SLOW_RATE * elapsed:
+                            raise TooSlow(received / elapsed)
+                        mark, received = time.monotonic(), 0
                     if meter:
                         meter.add(len(block))
                     else:
@@ -535,25 +583,37 @@ class RuntimePack:
             return False
         return False
 
-    def manifest(self, manifest_path=None, base=RELEASE_ASSETS):
-        """Return the pinned manifest and its parts from the release (or a mirror) or an offline folder."""
+    def manifest(self, manifest_path=None, sources=RUNTIME_SOURCES):
+        """Return the pinned manifest and its parts from the first source that has it or an offline folder."""
         if not self.manifest_sha256:
             raise ValueError("This build does not pin an official runtime release manifest")
         if manifest_path is None:
-            with urllib.request.urlopen(base + runtime_name() + ".json", timeout=30) as response:
-                content = response.read(128 * 1024 + 1)
+            failures = []
+            for base in sources:
+                url = base + runtime_name() + ".json"
+                try:
+                    with from_source(lambda: urllib.request.urlopen(url, timeout=30)) as response:
+                        content = from_source(lambda: response.read(128 * 1024 + 1))
+                    return self.checked(content)
+                except (urllib.error.URLError, ValueError) as error:
+                    failures.append((url, error))
+            if len(failures) == 1:
+                raise failures[0][1]
+            raise all_failed(failures)
         else:
             manifest_path = Path(manifest_path).resolve(strict=True)
             if manifest_path.stat().st_size > 128 * 1024:
                 raise ValueError("Runtime manifest is too large")
-            content = manifest_path.read_bytes()
+            return self.checked(manifest_path.read_bytes())
+
+    def checked(self, content):
         if len(content) > 128 * 1024 or hashlib.sha256(content).hexdigest() != self.manifest_sha256:
             raise ValueError("Runtime manifest does not match this Studio build's pinned Release SHA-256")
         manifest = json.loads(content)
         return manifest, parse_pack(manifest)
 
     def install(self, manifest_path=None, progress=lambda _: None, *, cancelled=lambda: False,
-                base=RELEASE_ASSETS, step=1, steps=1):
+                sources=RUNTIME_SOURCES, step=1, steps=1):
         check_stop(cancelled)
         if not self.manifest_sha256:
             raise ValueError("This build does not pin an official runtime release manifest")
@@ -561,15 +621,15 @@ class RuntimePack:
             return {"ready": True}
         if self.root.exists():
             raise ValueError("Incomplete runtime directory exists. Move it aside before importing again.")
-        manifest, parts = self.manifest(manifest_path, base)
+        manifest, parts = self.manifest(manifest_path, sources)
         total = sum(row["size"] for row in parts)
         downloaded = manifest_path is None
         cache = self.home / "downloads" / runtime_name() if downloaded else Path(manifest_path).resolve().parent
         if downloaded:
             meter = Meter(progress, "progress.prepareDownload", total, step=step, steps=steps)
             for row in parts:
-                download(base + row["name"], cache / row["name"], row["size"], row["sha256"], progress,
-                         cancelled=cancelled, meter=meter)
+                fetch_file([base + row["name"] for base in sources], cache / row["name"], row["size"], row["sha256"],
+                           progress, cancelled=cancelled, meter=meter, leave_slow=True)
         else:
             for row in parts:
                 part = cache / row["name"]
@@ -682,6 +742,12 @@ def tela_asset():
     return lock, lock["assets"][key]
 
 
+def rtx20_asset():
+    """Our build of the tela library for RTX 20-series cards, which official releases leave out."""
+    lock = tela_lock()["rtx20"]
+    return lock, lock["assets"][platform_id().rsplit("-", 1)[0]]
+
+
 def ffmpeg_asset():
     lock = tela_lock()["ffmpeg"]
     return lock, lock["assets"][platform_id().rsplit("-", 1)[0]]
@@ -692,6 +758,26 @@ def ffmpeg_tools():
     return ("ffmpeg" + suffix, "ffprobe" + suffix)
 
 
+def find_gpu():
+    fixed = os.environ.get("RIFT_FRAME_TELA_GPU")
+    if fixed is None:
+        return driver_gpu()
+    cc, _, name = fixed.partition(" ")
+    return dict(name=name, cc=round(float(cc) * 10)) if name else None
+
+
+@functools.cache
+def driver_gpu():
+    try:
+        result = subprocess.run([sys.executable, "-m", "rift_frame.studio.tela_worker", "--gpu"],
+                                capture_output=True, encoding="utf-8", errors="replace", timeout=20,
+                                env=dict(os.environ, PYTHONUTF8="1", PYTHONPATH=str(Path(__file__).resolve().parents[2])),
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return json.loads(result.stdout.splitlines()[-1])["gpu"]
+    except (OSError, subprocess.SubprocessError, ValueError, LookupError):
+        return None
+
+
 class TelaPack:
     """The pinned tela release archive and the FFmpeg tools it runs, unpacked once into the Studio home.
 
@@ -699,6 +785,9 @@ class TelaPack:
     neither; Studio therefore pins an LGPL FFmpeg build and puts it first on the tela worker's PATH.
     RIFT_FRAME_TELA_ENGINE may point at an unpacked release for development; it is used as is, with FFmpeg from PATH
     unless the pinned tools are installed.
+
+    Official releases have no code for RTX 20-series cards. There the official package is unpacked into a folder of
+    its own and its tela library replaced by our build from the same source (.github/workflows/tela-rtx20.yml).
     """
 
     def __init__(self, home):
@@ -706,11 +795,38 @@ class TelaPack:
         lock, self.asset = tela_asset()
         self.version = lock["version"]
         self.base = f"https://github.com/{lock['repo']}/releases/download/{self.version}/"
-        self.root = self.home / "engines" / f"tela-{self.version}"
+        self.library_lock, self.library_asset = rtx20_asset()
+        self.gpu_lock, self.gpu_found = threading.Lock(), None
         self.tools_lock, self.tools_asset = ffmpeg_asset()
         self.tools_root = self.home / "engines" / f"ffmpeg-{self.tools_lock['version']}"
         override = os.environ.get("RIFT_FRAME_TELA_ENGINE")
         self.override = Path(override).expanduser().resolve() if override else None
+
+    def gpu(self):
+        """The GPU tela would use, or None. Asked once, in a child process: a broken driver must not take Studio down.
+
+        RIFT_FRAME_TELA_GPU="7.5 NVIDIA GeForce RTX 2060" stands in for the driver's answer in tests.
+        """
+        with self.gpu_lock:
+            if self.gpu_found is None:
+                self.gpu_found = (find_gpu(),)
+            return self.gpu_found[0]
+
+    def build(self):
+        from . import tela
+        return "official" if self.override else tela.gpu_build(self.gpu())
+
+    @property
+    def beta(self):
+        return self.build() == "rtx20"
+
+    @property
+    def root(self):
+        return self.home / "engines" / (f"tela-{self.version}" + ("-rtx20" if self.beta else ""))
+
+    def issue(self):
+        """Why tela cannot run on this computer's GPU, or None."""
+        return None if self.build() else {"key": "engine.telaGpu", "values": {"gpu": self.gpu()["name"]}}
 
     def location(self):
         return self.override or self.root
@@ -723,7 +839,9 @@ class TelaPack:
             if self.override:
                 return True
             info = read_json(root / "installed.json")
-            return info.get("sha256") == self.asset["sha256"] and info.get("version") == self.version
+            library = self.library_asset["sha256"] if self.beta else None
+            return (info.get("sha256") == self.asset["sha256"] and info.get("version") == self.version
+                    and info.get("library_sha256") == library)
         except (OSError, ValueError):
             return False
 
@@ -744,28 +862,42 @@ class TelaPack:
         return bool(self.override and shutil.which("ffmpeg") and shutil.which("ffprobe"))
 
     def ready(self):
-        return self.engine_ready() and self.tools_ready()
+        return not self.issue() and self.engine_ready() and self.tools_ready()
+
+    def complete(self):
+        """Nothing is left to install; on a GPU tela cannot use, only the FFmpeg tools count."""
+        return self.tools_ready() and bool(self.issue() or self.engine_ready())
+
+    def engine_size(self):
+        return self.asset["size"] + (self.library_asset["size"] if self.beta else 0)
 
     def missing_size(self):
-        return (0 if self.engine_ready() else self.asset["size"]) + (0 if self.tools_ready() else self.tools_asset["size"])
+        engine = 0 if self.issue() or self.engine_ready() else self.engine_size()
+        return engine + (0 if self.tools_ready() else self.tools_asset["size"])
 
     def status(self):
-        engine, tools = self.engine_ready(), self.tools_ready()
-        return dict(ready=engine and tools, engine_ready=engine, tools_ready=tools, version=self.version,
+        engine, tools, issue = self.engine_ready(), self.tools_ready(), self.issue()
+        gpu = None if self.override else self.gpu()
+        return dict(ready=engine and tools and not issue, gpu=gpu and gpu["name"], beta=self.beta, issue=issue,
+                    engine_ready=engine, tools_ready=tools, version=self.version,
                     archive=self.asset["name"], size=self.missing_size(), path=str(self.location()),
                     development=bool(self.override))
 
     def install(self, archive=None, progress=lambda _: None, *, cancelled=lambda: False, step=1, steps=1,
-                tools_archive=None):
+                tools_archive=None, library_archive=None):
         """Install what is missing from the releases (archive=None) or local copies of the pinned archives,
         e.g. an offline bundle. An install made before FFmpeg was pinned only gains the tools."""
         check_stop(cancelled)
-        if self.ready():
+        issue = self.issue()
+        if issue and archive is None:
+            raise Notice(issue["key"], f"tela does not support {issue['values']['gpu']}", issue["values"])
+        if self.complete():
             return self.status()
-        if not self.engine_ready():
+        # A bundle still brings the FFmpeg tools to a computer whose GPU tela cannot use.
+        if not issue and not self.engine_ready():
             if self.override:
                 raise ValueError("RIFT_FRAME_TELA_ENGINE points at a folder without the tela library")
-            self.install_engine(archive, progress, cancelled, step, steps)
+            self.install_engine(archive, progress, cancelled, step, steps, library_archive)
         if not self.tools_ready():
             self.install_tools(tools_archive, progress, cancelled, step, steps)
         return self.status()
@@ -775,7 +907,8 @@ class TelaPack:
         if archive is None:
             archive = self.home / "downloads" / name
             meter = Meter(progress, "progress.prepareDownload", size, step=step, steps=steps)
-            download(url + name, archive, size, sha, progress, cancelled=cancelled, meter=meter)
+            fetch_file(github_sources(url + name), archive, size, sha, progress, cancelled=cancelled, meter=meter,
+                       leave_slow=True)
         else:
             archive = Path(archive).resolve(strict=True)
             meter = Meter(progress, "progress.verifyBundle", size, step=step, steps=steps)
@@ -807,11 +940,26 @@ class TelaPack:
         if archive.parent == self.home / "downloads":
             archive.unlink(missing_ok=True)
 
-    def install_engine(self, archive, progress, cancelled, step, steps):
-        archive = self.fetch(self.base, archive, self.asset, progress, cancelled, step, steps)
+    def install_engine(self, archive, progress, cancelled, step, steps, library_archive=None):
         from . import tela
-        self.unpack_into(archive, self.root, self.asset["size"], progress, cancelled, step, steps, tela.library_path,
-                         {"version": self.version, "sha256": self.asset["sha256"], "archive": self.asset["name"]})
+        receipt, library = {"version": self.version, "sha256": self.asset["sha256"], "archive": self.asset["name"]}, None
+        if self.beta:
+            library = self.fetch(self.library_lock["base"], library_archive, self.library_asset, progress, cancelled,
+                                 step, steps)
+            receipt.update(library_sha256=self.library_asset["sha256"], library_archive=self.library_asset["name"])
+        archive = self.fetch(self.base, archive, self.asset, progress, cancelled, step, steps)
+
+        def check(top):
+            target = tela.library_path(top)
+            if library:
+                import zipfile
+                with zipfile.ZipFile(library) as pack:
+                    for name, path in ((f"{target.parent.name}/{target.name}", target), ("BUILD.txt", top / "BUILD-rtx20.txt")):
+                        when_allowed(lambda: path.write_bytes(pack.read(name)), path, self.home, cancelled)
+
+        self.unpack_into(archive, self.root, self.asset["size"], progress, cancelled, step, steps, check, receipt)
+        if library and library.parent == self.home / "downloads":
+            library.unlink(missing_ok=True)
 
     def install_tools(self, archive, progress, cancelled, step, steps):
         archive = self.fetch(self.tools_lock["base"], archive, self.tools_asset, progress, cancelled, step, steps)

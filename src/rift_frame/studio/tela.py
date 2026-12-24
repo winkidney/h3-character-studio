@@ -6,6 +6,7 @@ so it runs from Studio's own CPU Python in a separate process (see tela_worker).
 import ctypes
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -78,6 +79,39 @@ class ProgressEvent(ctypes.Structure):
 PROGRESS = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.POINTER(ProgressEvent))
 STAGES = {0: "encode", 1: "encoded", 2: "sample", 3: "block", 4: "step", 5: "decode", 6: "decoded", 7: "done",
           8: "calibrate"}
+
+
+def first_gpu():
+    """Name and compute capability of the GPU tela will use, asked from the NVIDIA driver; None without one.
+
+    The driver library is there before any engine is installed and counts devices in the order tela sees them,
+    which nvidia-smi does not.
+    """
+    try:
+        cuda = ctypes.WinDLL("nvcuda.dll") if os.name == "nt" else ctypes.CDLL("libcuda.so.1")
+    except OSError:
+        return None
+    device, major, minor, name = ctypes.c_int(), ctypes.c_int(), ctypes.c_int(), ctypes.create_string_buffer(256)
+    if (cuda.cuInit(0) or cuda.cuDeviceGet(ctypes.byref(device), 0) or cuda.cuDeviceGetName(name, 256, device)
+            # CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR and _MINOR
+            or cuda.cuDeviceGetAttribute(ctypes.byref(major), 75, device)
+            or cuda.cuDeviceGetAttribute(ctypes.byref(minor), 76, device)):
+        return None
+    return dict(name=name.value.decode("utf-8", "replace"), cc=major.value * 10 + minor.value)
+
+
+# Turing chips with tensor cores. GTX 16, MX and the small T cards share compute capability 7.5 but have none.
+TURING_TENSOR = re.compile(r"\b(RTX|T4G?|T10|CMP [45]0HX)\b", re.I)
+
+
+def gpu_build(gpu):
+    """Which tela library this GPU needs: "official", "rtx20" (our Turing build), or None when tela cannot run on it.
+
+    An unknown GPU gets the official release, whose own check then reports the problem.
+    """
+    if not gpu or gpu["cc"] > 80:
+        return "official"
+    return "rtx20" if gpu["cc"] == 75 and TURING_TENSOR.search(gpu["name"]) else None
 
 
 def library_name():

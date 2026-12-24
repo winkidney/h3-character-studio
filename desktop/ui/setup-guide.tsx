@@ -262,7 +262,8 @@ function BundleReview({report,mode,setMode,busy,state,onReview,onChoose,onImport
         <li><span>{t('setup.runtimeStep')}</span><b data-issue={!!runtime.issue}>{runtimeText}</b></li>
         {tela?.included&&<li><span>{t('engine.telaStep')}</span><b data-issue={!!tela.issue}>
           {tela.issue?translate(t,tela.issue):tela.installed?t('bundle.alreadyInstalled'):
-            tela.skipped?t('bundle.runtimeSkipped'):formatBytes(tela.size??0)}</b></li>}
+            tela.skipped?t('bundle.runtimeSkipped'):formatBytes((tela.size??0)-(tela.download??0))}
+          {!!tela.download&&` · ${t('bundle.telaDownload',{size:formatBytes(tela.download)})}`}</b></li>}
         {report.models.map(row=><li key={row.id}><span>{row.id}</span><b data-issue={!!row.issue}>
           {row.issue?translate(t,row.issue):row.present?t('bundle.alreadyPresent'):
             row.included?formatBytes(row.size):t('bundle.notIncluded')}</b></li>)}

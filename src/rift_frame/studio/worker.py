@@ -42,6 +42,8 @@ class Studio:
         self.models = install.Models(self.home)
         self.pack = install.RuntimePack(self.home, manifest_sha256)
         self.tela = install.TelaPack(self.home)
+        # Asking the driver takes a moment; the first state waits only for what is left of it.
+        threading.Thread(target=self.tela.gpu, daemon=True).start()
         self.engine = install.EngineChoice(self.home)
         self.api_keys = h3_api.ApiKeys(self.home)
         self.runtime = runtime.Runtime(self.home, Path(__file__).resolve().parents[2], self.models, self.pack,
@@ -165,7 +167,7 @@ class Studio:
             return
         if self.engine.get()["engine"] == "tela":
             if not self.tela.ready():
-                self.h3_status = {"phase": "blocked", "issue": {"key": "h3Setup.telaMissing"}}
+                self.h3_status = {"phase": "blocked", "issue": self.tela.issue() or {"key": "h3Setup.telaMissing"}}
                 return
             self.h3_status = {"phase": "starting"}
             # A ComfyUI server left from the other engine would hold memory tela needs.
@@ -227,7 +229,7 @@ class Studio:
                 return {"phase": "blocked", "issue": self.model_issue(models)}
             tela = self.engine.get()["engine"] == "tela"
             if tela and not self.tela.ready():
-                return {"phase": "blocked", "issue": {"key": "h3Setup.telaMissing"}}
+                return {"phase": "blocked", "issue": self.tela.issue() or {"key": "h3Setup.telaMissing"}}
             if status["phase"] == "ready" and not tela and not self.runtime.running():
                 return {"phase": "failed", "issue": {"key": "h3Setup.serviceStopped"}}
             if status["phase"] == "blocked":
@@ -967,7 +969,7 @@ class Studio:
                     result = self.api_status()
                 else:
                     result = self.pack.install(args.get("path"), self.update_setup, cancelled=cancelled,
-                                               base=self.sources.runtime())
+                                               sources=self.sources.runtime())
                 self.request_h3_preparation()
                 return result
             except InterruptedError as error:
@@ -1405,7 +1407,7 @@ class Studio:
             self.tela.install(None, self.update_setup, cancelled=cancelled, step=step, steps=steps)
         if need_runtime:
             step += 1
-            self.pack.install(None, self.update_setup, cancelled=cancelled, base=self.sources.runtime(), step=step, steps=steps)
+            self.pack.install(None, self.update_setup, cancelled=cancelled, sources=self.sources.runtime(), step=step, steps=steps)
         if need_models:
             step += 1
             self.models.obtain(self.update_setup, cancelled=cancelled, sources=self.sources.models(), step=step, steps=steps)

@@ -699,7 +699,10 @@ def h3_tela(pack, choice, models, root, attempt, spec, *, cancelled, progress, c
     if proc.returncode or not (raw_dir / "raw.json").is_file():
         state["status"] = "failed"
         core.write_json(job, state)
-        raise ValueError("tela could not render H3: " + (error or f"exit {proc.returncode}; see tela.log"))
+        detail = error or f"exit {proc.returncode}; see tela.log"
+        if pack.beta is True:
+            raise Notice("h3.telaBeta", "tela could not render H3 on this RTX 20-series card: " + detail, {"detail": detail})
+        raise ValueError("tela could not render H3: " + detail)
     state["status"] = "generated"
     core.write_json(job, state)
     return ingest_raw(root, attempt, spec, raw_dir, state, workflow_file=attempt / "tela-request.json",
