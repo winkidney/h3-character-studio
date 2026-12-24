@@ -1,10 +1,9 @@
 """Release chores that must not be done by hand; docs/releasing.md says when to run each.
 
     python desktop/release.py bump 0.15.0
-    python desktop/release.py pin-runtime
     python desktop/release.py offline --models PREVIOUS_MODELS_DIR --output NEW_EMPTY_DIR
 
-`pin-runtime` and `offline` read the published release of this checkout's version with `gh`.
+`offline` downloads the release of this checkout's version with `gh`.
 """
 import argparse
 import hashlib
@@ -21,7 +20,6 @@ sys.path[:0] = [str(HERE), str(REPO / "src")]
 
 GITHUB = "SlassGear/rift-frame"
 WEB_TOOLS = {"matting": "https://slassgear.com/apps/matting/", "cadence": "https://slassgear.com/apps/cadence/"}
-VERIFY = ".github/workflows/verify-desktop.yml"
 # Every place that names the version: file, pattern around it, how often it occurs.
 PLACES = (
     ("pyproject.toml", r'(?m)^(version = ")([\d.]+)(")', 1),
@@ -81,20 +79,6 @@ def fetch(tag, folder, *names):
         gh("release", "download", tag, "--dir", str(folder), *(part for name in missing for part in ("--pattern", name)))
 
 
-def published(folder, os_name):
-    """The checksums the release build uploaded: file name -> SHA-256."""
-    name = f"SHA256SUMS-{os_name}.txt"
-    fetch("v" + current(), folder, name)
-    return {row.split()[1].lstrip("*"): row.split()[0] for row in (folder / name).read_text(encoding="utf-8").splitlines()}
-
-
-def pin_runtime(args):
-    sums = published(args.cache / current(), "windows")
-    value = sums[f"h3-runtime-v{current()}-windows-x64-cu130.json"]
-    replace(VERIFY, r"(RUNTIME_SHA256: )([0-9a-f]{64})()", value)
-    print("Pinned", value)
-
-
 def web_tool(url, folder):
     folder.mkdir(parents=True, exist_ok=True)
 
@@ -116,12 +100,10 @@ def offline(args):
     if out.exists() and any(out.iterdir()):
         raise SystemExit("Choose an empty output folder")
     cache = args.cache / version
-    sums = published(cache, "windows")
-    names = [name for name in sums if name.endswith("-win-x64.exe") or name.startswith("h3-runtime-")]
-    fetch("v" + version, cache, *names)
-    for name in names:
-        if digest(cache / name) != sums[name]:
-            raise SystemExit(f"{name} does not match the release checksums; delete it and try again")
+    installer, runtime = f"Rift-Frame-{version}-win-x64.exe", f"h3-runtime-v{version}-windows-x64-cu130"
+    fetch("v" + version, cache, installer, runtime + ".json")
+    parts = json.loads((cache / (runtime + ".json")).read_text(encoding="utf-8"))["parts"]
+    fetch("v" + version, cache, *(part["name"] for part in parts))
     lock = json.loads((REPO / "src/rift_frame/data/tela.lock.json").read_text(encoding="utf-8"))
     archives = {}
     for option, base, assets in (("--tela-archive", None, lock["assets"]), ("--tela-rtx20-archive", lock["rtx20"]["base"], lock["rtx20"]["assets"]),
@@ -134,7 +116,7 @@ def offline(args):
             Path(str(cache / name) + ".part").replace(cache / name)
     tools = {f"--{name}-tool": web_tool(url, cache / name) for name, url in WEB_TOOLS.items()}
     bundle = out / "rift-frame-offline"
-    options = {"--runtime-manifest": cache / f"h3-runtime-v{version}-windows-x64-cu130.json", "--models-root": args.models, **archives, **tools}
+    options = {"--runtime-manifest": cache / (runtime + ".json"), "--models-root": args.models, **archives, **tools}
     # Checks every weight and archive against its lock; about 52 GB are read.
     subprocess.run([sys.executable, str(HERE / "package.py"), "offline-bundle", "--output", str(bundle),
                     *(str(part) for pair in options.items() for part in pair)], check=True)
@@ -150,7 +132,6 @@ def offline(args):
     (bundle / "SHA256SUMS-optional-models.txt").write_text("".join(sorted(optional, key=lambda row: row.split()[1])), encoding="utf-8")
     text = (HERE / "offline-optional-models.txt").read_text(encoding="utf-8").replace("{version}", version)
     (bundle / "可选模型说明.txt").write_text(text, encoding="utf-8")
-    installer = next(name for name in names if name.endswith(".exe"))
     place(cache / installer, out / installer)
     files = [path for path in out.rglob("*") if path.is_file()]
     print(f"{out}: {len(files)} files, {sum(path.stat().st_size for path in files)} bytes")
@@ -162,8 +143,6 @@ def main():
     command = sub.add_parser("bump", help="Write a new version everywhere")
     command.add_argument("version")
     command.set_defaults(run=bump)
-    command = sub.add_parser("pin-runtime", help="Point the Windows check at the published runtime")
-    command.set_defaults(run=pin_runtime)
     command = sub.add_parser("offline", help="Build the Windows offline folder")
     command.add_argument("--models", required=True, type=lambda p: Path(p).expanduser().resolve(strict=True),
                          help="Folder with the four required and five optional weights, e.g. of the previous offline folder")

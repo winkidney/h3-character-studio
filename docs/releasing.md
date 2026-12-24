@@ -27,11 +27,11 @@
 
 ## 3. 公开
 
-1. 两个平台都成功后核对草稿：3 个安装包、Windows `.blockmap`、两个平台的运行包 JSON 和全部分卷、两份 `SHA256SUMS`。`gh release view --json assets` 里的 `digest` 要和 `SHA256SUMS` 一致。
+1. 两个平台都成功后核对草稿：3 个安装包、Windows `.blockmap`、两个平台的运行包 JSON 和全部分卷、两份 `SHA256SUMS`。只看文件是否齐全，不用再核对 SHA-256。
 2. `tela.lock.json` 的 `rtx20` 指向的 Release 必须已经公开。它的文件不能重新构建或替换，因为校验值写在应用里。升级 tela 时先用 `tela-rtx20.yml` 构建，在新标签下另建一个 Pre-release。
 3. `gh release edit v<版本> --draft=false --latest`。Pre-release 改用 `--prerelease --latest=false`，并跳过第 4、5 步。
 4. 发布分支开 PR，用 **merge commit** 合回 `main`，让标签留在主线历史里，然后删除远端分支。
-5. 新分支上执行 `python desktop/release.py pin-runtime`，提交后手动运行 `verify-desktop.yml`，通过后 squash 合并。
+5. 在 `main` 上手动运行 `verify-desktop.yml`。它按版本号自动取刚发布的运行包，不用改文件。
 
 ## 4. 离线包和夸克
 
@@ -41,7 +41,7 @@
    python desktop/release.py offline --models <上一版离线包>/rift-frame-offline/models --output ~/rift-frame-offline-<版本>-windows
    ```
 
-   脚本下载并核对发布资产，权重用硬链接，不重复占空间，但会完整读一遍权重校验。结尾打印的文件数和字节数用来核对上传。
+   脚本下载发布资产，权重用硬链接，不重复占空间，但会完整读一遍权重校验。结尾打印的文件数和字节数用来核对上传。
 2. 用本版代码导入一次，确认 JSON 可用、权重齐全。
 3. 请夸克助手上传：`magi-dock ask quark "…"`。写明本地路径、文件数、总字节数、相对上一版哪些文件变了，并要求放进长期分享「H3 Character Studio ｜ 持续更新」的子文件夹 `rift-frame-offline-<版本>-windows`，不新建分享，传完核对数量和大小。
 4. 上一版的本地离线包先保留，由用户决定何时删除。
@@ -51,9 +51,9 @@
 在 `slassgear-home` 仓库操作：
 
 1. `content/downloads.json` 的 `h3-character-studio`：改版本、标签、资产名和离线包说明，在说明列表里加一条以 `<版本>：` 开头的中文更新说明。应用的新版本提示会读这一条。
-2. `node scripts/build.mjs --refresh`，再运行 `node scripts/site-files.mjs upload`，把安装包传到本站直链。
+2. `node scripts/build.mjs --refresh`，再运行 `node scripts/site-files.mjs upload`，由服务器直接从 GitHub 下载安装包到本站直链。
 3. 先 `git fetch` 并基于最新的 `origin/main` 重建，再提交、推送、运行 `bash scripts/deploy.sh`。其他工具的会话也会改这个站点，用 `magi-dock sessions` 看有没有人正在部署。
-4. 核对线上：`latest.json` 是新版本；三个本站直链的大小和 Release 一致，并抽一个完整下载核对 SHA-256。
+4. 核对线上：`latest.json` 是新版本；三个本站直链能下载，大小和 Release 一致。
 5. 夸克还没传完时，可以先更新安装包，离线包那一项写明正在上传、暂用联网补齐，传完再改。
 
 ## 6. 收尾

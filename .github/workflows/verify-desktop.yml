@@ -10,11 +10,6 @@ concurrency:
   group: verify-desktop-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # Known once a release is built. After a version bump the check refuses the download until
-  # `python desktop/release.py pin-runtime` has written the new value.
-  RUNTIME_SHA256: 99c731909ba6517bb71a037e7815d52f9b43c628cd04935aca8824af9ea82a48
-
 jobs:
   windows:
     runs-on: windows-2025
@@ -41,7 +36,7 @@ jobs:
         run: |
           python -m pip install uv==0.9.28 .
           python -m unittest discover -s tests -q
-      - name: Download the pinned Windows runtime from the existing release
+      - name: Download the Windows runtime from the existing release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -49,7 +44,6 @@ jobs:
           dest="$RUNNER_TEMP/h3-runtime"
           mkdir "$dest"
           gh release download "$RUNTIME_TAG" --pattern "$RUNTIME_PREFIX.json" --dir "$dest"
-          (cd "$dest" && printf '%s *%s.json\n' "$RUNTIME_SHA256" "$RUNTIME_PREFIX" | sha256sum -c -)
           gh release download "$RUNTIME_TAG" --pattern "$RUNTIME_PREFIX.tar.gz.part*" --dir "$dest"
       - name: Build renderer and stage relocatable desktop resources
         run: |

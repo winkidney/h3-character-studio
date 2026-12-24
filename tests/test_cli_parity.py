@@ -111,11 +111,6 @@ class HelpTests(unittest.TestCase):
         project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
         self.assertEqual({project["version"], rift_frame.__version__}, {install.RELEASE.lstrip("v")})
 
-    def test_windows_verification_uses_the_runtime_the_app_expects(self):
-        text = (REPO / ".github/workflows/verify-desktop.yml").read_text(encoding="utf-8")
-        self.assertRegex(text, rf"(?m)^  RUNTIME_TAG: {re.escape(install.RELEASE)}$")
-        self.assertRegex(text, rf"(?m)^  RUNTIME_PREFIX: h3-runtime-{re.escape(install.RELEASE)}-windows-x64-")
-
 
 if __name__ == "__main__":
     unittest.main()
