@@ -48,7 +48,7 @@ MiniMax H3 is licensed under the MiniMax H3 Community License Agreement, Copyrig
 
 ## tela 的使用条件
 
-tela 采用 BUSL-1.1，不是开源许可。只有当年收入、累计融资和年度预算中最高的一项（含关联公司）低于 100 万美元时，才能免费用于生产；也不能用它提供与其竞争的托管服务。固定的 v0.5.20 在 2030-12-07 转为 Apache-2.0。超过门槛时请向上游取得授权，或改用 ComfyUI 引擎。以[上游许可](https://github.com/sfumato-ai/tela/blob/main/LICENSE)为准。
+tela 采用 BUSL-1.1，不是开源许可。只有当年收入、累计融资和年度预算中最高的一项（含关联公司）低于 100 万美元时，才能免费用于生产；也不能用它提供与其竞争的托管服务。固定的 v0.5.26 在 2030-12-07 转为 Apache-2.0。超过门槛时请向上游取得授权，或改用 ComfyUI 引擎。以[上游许可](https://github.com/sfumato-ai/tela/blob/main/LICENSE)为准。
 
 ## 来源与固定版本
 
@@ -62,7 +62,7 @@ Studio Han 是 [Noto Sans CJK SC](https://github.com/notofonts/noto-cjk) 2.004 �
 
 - ComfyUI 固定提交 `a8686f2b33fc540f137df50c0f0719953830a5e7`，独立下载至运行环境，采用 GPL-3.0，保留上游 [LICENSE](https://github.com/Comfy-Org/ComfyUI/blob/a8686f2b33fc540f137df50c0f0719953830a5e7/LICENSE)。
 - BiRefNet Comfy 节点固定提交 `5443a2aa16cfbd98bb2f7dcc8bdcb70439e08529`，安装时保留[上游仓库](https://github.com/lldacing/ComfyUI_BiRefNet_ll)的许可文件。
-- tela 固定于 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的发布版本，压缩包大小与 SHA-256 记录在 `src/rift_frame/data/tela.lock.json`，采用 [BUSL-1.1](https://github.com/sfumato-ai/tela/blob/main/LICENSE)（附带 LGPL-2.1 的 FFmpeg 库）。Studio 不内置 tela，选用该引擎时单独下载或随离线包导入；使用条件见上文。
+- tela 固定于 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的发布版本，压缩包大小与 SHA-256 记录在 `src/rift_frame/data/tela.lock.json`。官方发布包不含 RTX 20 系的代码，这一部分的 tela 库由 SlassGear 用同一版本的未修改源码编译（[工作流](.github/workflows/tela-rtx20.yml)），放在本项目的 GitHub Release，包内附上游许可和构建说明，不是官方构建。两者都采用 [BUSL-1.1](https://github.com/sfumato-ai/tela/blob/main/LICENSE)（附带 LGPL-2.1 的 FFmpeg 库）。Studio 不内置 tela，选用该引擎时单独下载或随离线包导入；使用条件见上文。
 - FFmpeg 固定于 [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) 的 LGPL 构建（`n8.1.4-18-g22b33bc196`，Windows 为 shared 版，Linux 为静态版），供 tela 读取图片，也供主程序读取参考视频和 H3 API 返回的视频。构建启用了 version3，未启用 x264 和 x265，按 LGPL-3.0 分发（[上游说明](https://ffmpeg.org/legal.html)）。压缩包原样转存在本项目的 GitHub Release，大小与 SHA-256 记录在 `tela.lock.json`，包内附许可文本；对应源码为 [FFmpeg](https://git.ffmpeg.org/ffmpeg.git) 的 `n8.1.4-18-g22b33bc196` 与 BtbN 的构建脚本。
 - H3 三份权重固定于 `Comfy-Org/MiniMax-H3`，使用 [MiniMax H3 社区许可](third_party/minimax-h3-LICENSE)。许可全文取自 [MiniMaxAI/MiniMax-H3](https://huggingface.co/MiniMaxAI/MiniMax-H3)，SHA-256 为 `59b99642b95ea21630e311198ddbfffbfe05aadba0c2f5d884cbdf4efcc90f44`。
 - 参考动作的两组可选权重固定在 `src/rift_frame/data/reference-models.lock.json`。安装包不含这些权重，可在设置里按需下载；0.6.1 起的离线包在 `models/` 下附带这两组权重，导入时选「原地使用」即可识别：SDPose 全身关键点和 RT-DETR v4 来自 `Comfy-Org/SDPose`，分别标注 [MIT](https://huggingface.co/Comfy-Org/SDPose) 和 Apache-2.0；FunControlNet 补丁与 ref2v turbo LoRA 来自 `Comfy-Org/MiniMax-H3`，使用 MiniMax H3 社区许可；Singularity Ref2VA 来自 [WarmBloodAban/Minimax-h3_Singularity](https://huggingface.co/WarmBloodAban/Minimax-h3_Singularity)，固定版本的模型页标注 Apache-2.0、基于 MiniMax-H3（2026-12-18 核对），使用条件以该模型页为准。参考动作的骨骼读取、修正、套用和绘制代码移植自 AssetWorkbench 的 `animation/motion*.py`，沿用其 MIT 许可。

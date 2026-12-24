@@ -1673,7 +1673,8 @@ test('H3 engine choice offers tela with its own install and VRAM limit, and swit
   let app;
   try {
     await preset(profile);
-    app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:'',RIFT_FRAME_TELA_ENGINE:''});
+    app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:'',RIFT_FRAME_TELA_ENGINE:'',
+      RIFT_FRAME_TELA_GPU:'8.9 NVIDIA GeForce RTX 4070'});
     const page=await app.firstWindow();
     await page.getByRole('button',{name:/^(ComfyUI|tela) · /}).click();
     const settings=page.getByRole('dialog',{name:'Settings'});
@@ -1709,6 +1710,46 @@ test('H3 engine choice offers tela with its own install and VRAM limit, and swit
     await rm(root,{recursive:true,force:true,maxRetries:3});
   }
 });
+
+for(const [gpu,name] of [['7.5 NVIDIA GeForce RTX 2060','beta'],['7.5 NVIDIA GeForce GTX 1660 Ti','unsupported']]) {
+  test(`tela on ${gpu.slice(4)} is ${name}`,async({},testInfo)=>{
+    const root=await mkdtemp(path.join(tmpdir(),'h3-tela-gpu-'));
+    const profile=path.join(root,'studio');
+    let app;
+    try {
+      await preset(profile);
+      app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:'',RIFT_FRAME_TELA_ENGINE:'',RIFT_FRAME_TELA_GPU:gpu});
+      const page=await app.firstWindow();
+      await page.getByRole('button',{name:/^(ComfyUI|tela) · /}).click();
+      const settings=page.getByRole('dialog',{name:'Settings'});
+      await settings.getByText('H3 engine',{exact:true}).click();
+      // ComfyUI stays the default on every card.
+      await expect(settings.getByRole('radio',{name:/ComfyUI/})).toBeChecked();
+      await expect(async()=>{
+        if((await state(page)).engine.engine!=='tela')await settings.getByRole('radio',{name:/tela/}).click();
+        await expect.poll(async()=>(await state(page)).engine.engine,{timeout:2000}).toBe('tela');
+      }).toPass({timeout:25_000});
+      const beta=settings.getByText(/RTX 20-series support is a beta.*NVIDIA GeForce RTX 2060/);
+      const unsupported=settings.getByText(/tela does not support this GPU \(NVIDIA GeForce GTX 1660 Ti\)/).first();
+      const download=settings.getByRole('button',{name:/^Download tela · [0-9]+ MB$/});
+      if(name==='beta'){
+        await expect(beta).toBeVisible();
+        await expect(download).toBeVisible();
+        await expect(unsupported).toHaveCount(0);
+        await beta.scrollIntoViewIfNeeded();
+      } else {
+        await expect(unsupported).toBeVisible();
+        await expect(download).toHaveCount(0);
+        await expect(beta).toHaveCount(0);
+        await unsupported.scrollIntoViewIfNeeded();
+      }
+      await settings.screenshot({path:testInfo.outputPath(`tela-${name}.png`),animations:'disabled'});
+    } finally {
+      await cleanupDesktop(app);
+      await rm(root,{recursive:true,force:true,maxRetries:3});
+    }
+  });
+}
 
 test('source settings can choose a runtime and return to automatic discovery without restarting', async () => {
   test.skip(!!process.env.RIFT_FRAME_TEST_EXECUTABLE,'Release builds only use their pinned runtime pack');
@@ -3235,6 +3276,8 @@ test('a reference video becomes a project card, drives a motion card and needs i
     await settings.getByText('Download sources (optional mirrors)',{exact:true}).click();
     await expect(settings.getByRole('radio',{name:'Automatic'})).toBeChecked();
     await expect(settings.getByText('modelscope.cn → hf-mirror.com → huggingface.co')).toBeVisible();
+    // Only installers pin a runtime pack; a source checkout has nothing to download there.
+    if((await state(page)).pack.installable)await expect(settings.getByText('edgeone.gh-proxy.com → hk.gh-proxy.com → github.com')).toBeVisible();
     const address=settings.getByRole('textbox',{name:'Model weights (Hugging Face compatible)'});
     await expect(address).toHaveCount(0);
     await page.screenshot({path:testInfo.outputPath('sources-automatic.png'),animations:'disabled'});

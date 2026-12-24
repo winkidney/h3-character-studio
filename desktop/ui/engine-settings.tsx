@@ -6,7 +6,7 @@ import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {NativeSelect} from '@/components/ui/native-select';
 import {RadioGroup, RadioGroupItem} from '@/components/ui/radio-group';
-import {useI18n, type MessageKey, type Problem} from './i18n';
+import {translate, useI18n, type MessageKey, type Problem} from './i18n';
 import {formatBytes} from './setup-guide';
 import type {ActionNode, Engine, EngineState, Invoke, MotionCommon, Project, State} from './types';
 
@@ -98,10 +98,12 @@ export function EngineSection({state,run,background,busy}:{state:State;run:Invok
     {engine.engine==='api'&&<ApiSettings engine={engine} run={run} background={background} busy={busy} locked={locked}/>}
     {tela&&<div className="engine-tela">
       {/* An install from 0.4.0 has the engine but not the FFmpeg tools tela reads pictures with; only those download. */}
+      {engine.tela.issue?<p className="blocked-hint" role="status">{translate(t,engine.tela.issue)}</p>:
       <p role="status">{engine.tela.ready?t(engine.tela.development?'engine.telaDevelopment':'engine.telaInstalled',
         {version:engine.tela.version,path:engine.tela.path}):
-        engine.tela.engine_ready?t('engine.telaToolsMissing'):t('engine.telaMissing',{version:engine.tela.version})}</p>
-      {!engine.tela.ready&&<div className="inline wrap">
+        engine.tela.engine_ready?t('engine.telaToolsMissing'):t('engine.telaMissing',{version:engine.tela.version})}</p>}
+      {engine.tela.beta&&<p className="blocked-hint warn">{t('engine.telaBeta',{gpu:engine.tela.gpu??''})}</p>}
+      {!engine.tela.ready&&!engine.tela.issue&&<div className="inline wrap">
         <Button size="sm" disabled={busy} onClick={()=>void background('tela.install')}>
           <DownloadIcon aria-hidden/>{t(engine.tela.engine_ready?'engine.telaToolsDownload':'engine.telaDownload',
             {size:formatBytes(engine.tela.size)})}</Button>

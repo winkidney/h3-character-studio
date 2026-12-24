@@ -1,6 +1,6 @@
 """Release check: the pinned FFmpeg installs and answers the calls tela makes for its first and last frames.
 
-tela v0.5.20 starts `ffprobe` and `ffmpeg` by name and ships neither; 0.4.0 failed on every Windows render
+tela starts `ffprobe` and `ffmpeg` by name and ships neither; 0.4.0 failed on every Windows render
 because of that. This runs on each release runner with the packaged Python, without a GPU.
 
     python desktop/verify_tela_tools.py <pinned FFmpeg archive>

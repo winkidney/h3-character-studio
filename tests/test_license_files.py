@@ -31,7 +31,7 @@ class LicenseFilesTest(unittest.TestCase):
 
     def bundle(self, **given):
         args = dict(output=self.root / "out", runtime_manifest=None, models_root=None, tela_archive=None,
-                    ffmpeg_archive=None, allow_partial=False, matting_tool=None, cadence_tool=None)
+                    ffmpeg_archive=None, tela_rtx20_archive=None, allow_partial=False, matting_tool=None, cadence_tool=None)
         with mock.patch("builtins.print"):
             self.package.make_bundle(SimpleNamespace(**{**args, **given}))
         return self.root / "out"

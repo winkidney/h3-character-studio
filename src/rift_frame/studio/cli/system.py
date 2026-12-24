@@ -255,7 +255,7 @@ def add_commands(sub):
     q = command(g, "sources", sources, "Show or change where downloads come from",
                 "setup sources --models https://huggingface.co", project=False)
     q.add_argument("--models", metavar="URL", help="Use only this address for model weights (default: ModelScope, then hf-mirror, then Hugging Face)")
-    q.add_argument("--runtime", metavar="URL", help="Mirror for the GPU runtime")
+    q.add_argument("--runtime", metavar="URL", help="Use only this address for the GPU runtime (default: a GitHub mirror, then GitHub)")
     q.add_argument("--default", action="store_true", help="Go back to the automatic sources")
     q = command(g, "models", models, "Use weights already on this computer, or download them", "setup models --folder /data/h3", project=False)
     q.add_argument("--folder", type=path, help="Folder with the weights")

@@ -2,6 +2,7 @@
 
     python -m rift_frame.studio.tela_worker request.json   # render
     python -m rift_frame.studio.tela_worker --probe ROOT   # load the library and check its ABI
+    python -m rift_frame.studio.tela_worker --gpu          # name the GPU tela would use
 
 Progress goes to stdout as JSON lines. Frames are sealed like the ComfyUI raw node: lossless PNGs and a
 raw.json written last, so a half-written output is never taken as a finished clip.
@@ -36,6 +37,9 @@ def render(request_path):
             last[0] = now
             emit(**event, elapsed=round(now - started, 2))
 
+    # Kept in tela.log, so a report from a user names the card and the engine build.
+    emit(stage="gpu", gpu=tela.first_gpu(), engine=request.get("engine_version"),
+         folder=Path(request["engine_root"]).name)
     tela.use_tools(request.get("tools"))
     options = list(request["options"])
     if not any(row.startswith("vram-budget=") for row in options):
@@ -78,7 +82,9 @@ def probe(root, tools=None):
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     try:
-        if argv[:1] == ["--probe"]:
+        if argv[:1] == ["--gpu"]:
+            emit(stage="gpu", gpu=tela.first_gpu())
+        elif argv[:1] == ["--probe"]:
             probe(argv[1], argv[2] if len(argv) > 2 else None)
         else:
             render(argv[0])

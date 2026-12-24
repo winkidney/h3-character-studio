@@ -55,7 +55,7 @@ class Bundle:
         return self.folder / name
 
     def parse_tela(self, value):
-        self.tela_tools = None
+        self.tela_tools = self.tela_library = None
         if value is None:
             return None
         _, asset = install.tela_asset()
@@ -68,15 +68,28 @@ class Bundle:
             if not isinstance(tools, dict) or any(tools.get(key) != pinned[key] for key in ("name", "size", "sha256")):
                 raise Notice("bundle.telaMismatch", "The bundle's FFmpeg tools do not match this Studio build")
             self.tela_tools = self.folder / pinned["name"]
+        library = value.get("rtx20")
+        if library is not None:
+            _, pinned = install.rtx20_asset()
+            if not isinstance(library, dict) or any(library.get(key) != pinned[key] for key in ("name", "size", "sha256")):
+                raise Notice("bundle.telaMismatch", "The bundle's tela library for RTX 20 does not match this Studio build")
+            self.tela_library = self.folder / pinned["name"]
         return self.folder / name
 
     def tela_status(self, tela):
         if not self.tela:
             return dict(included=False)
-        status = dict(included=True, installed=bool(tela and tela.ready()), size=tela.missing_size() if tela else 0,
+        status = dict(included=True, installed=bool(tela and tela.complete()), size=tela.missing_size() if tela else 0,
                       issue=None, skipped=tela is None or bool(tela.override))
         if not status["installed"] and not status["skipped"]:
-            wanted = [(self.tela, tela.asset["size"])] if not tela.engine_ready() else []
+            wanted = []
+            if not tela.issue() and not tela.engine_ready():
+                wanted.append((self.tela, tela.asset["size"]))
+                if tela.beta and self.tela_library:
+                    wanted.append((self.tela_library, tela.library_asset["size"]))
+                elif tela.beta:
+                    # Only cards of the RTX 20 series need this file, so a bundle may leave it out.
+                    status["download"] = tela.library_asset["size"]
             if self.tela_tools and not tela.tools_ready():
                 wanted.append((self.tela_tools, tela.tools_asset["size"]))
             for path, size in wanted:
@@ -193,7 +206,8 @@ class Bundle:
             pack.install(self.runtime, progress, cancelled=cancelled, step=step, steps=steps)
         if tela_step:
             step += 1
-            tela.install(self.tela, progress, cancelled=cancelled, step=step, steps=steps, tools_archive=self.tela_tools)
+            tela.install(self.tela, progress, cancelled=cancelled, step=step, steps=steps, tools_archive=self.tela_tools,
+                         library_archive=self.tela_library)
         if mode == "reference":
             # Do not change the active model folder until all requested H3 components have passed.
             install.check_stop(cancelled)

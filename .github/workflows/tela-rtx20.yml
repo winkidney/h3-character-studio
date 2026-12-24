@@ -1,0 +1,142 @@
+name: tela library for RTX 20-series
+
+# Official tela releases contain code for RTX 30/40/50 only, although the source supports Turing (sm_75). This builds
+# just the engine library from the pinned upstream commit; Studio puts it into the official package on those cards.
+# The archives are published by hand and pinned in src/rift_frame/data/tela.lock.json.
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/tela-rtx20.yml, desktop/verify_tela_library.py]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tela-rtx20-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TELA_TAG: v0.5.26
+  TELA_COMMIT: 653beed99c32d467e848fbab55383c0b1ef86e99
+
+jobs:
+  build:
+    name: ${{ matrix.os }} library
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            os: linux
+            official: tela-linux-x86_64.tar.gz
+          - runner: windows-2022
+            os: windows
+            official: tela-windows-x86_64.zip
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: sfumato-ai/tela
+          ref: ${{ env.TELA_COMMIT }}
+          path: tela
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      # The toolchain follows the cu128 job of upstream's release.yml.
+      - name: Install the Linux toolchain
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo add-apt-repository -y -n ppa:ubuntu-toolchain-r/test
+          curl -fsSL https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86_64/cuda-keyring_1.1-1_all.deb -o /tmp/cuda-keyring.deb
+          sudo dpkg -i /tmp/cuda-keyring.deb
+          for attempt in 1 2 3 4 5; do
+            sudo apt-get -o Acquire::Retries=10 update && sudo apt-get -o Acquire::Retries=10 install -y \
+              ninja-build g++-13 gcc-13 cuda-nvcc-12-8 cuda-cuobjdump-12-8 cuda-cudart-dev-12-8 libcublas-dev-12-8 \
+              cuda-nvml-dev-12-8 && break
+            [ "$attempt" = 5 ] && exit 1
+            sleep 15
+          done
+          echo /usr/local/cuda-12.8/bin >> "$GITHUB_PATH"
+          { echo CC=gcc-13; echo CXX=g++-13; echo CUDAHOSTCXX=g++-13; echo CUDACXX=/usr/local/cuda-12.8/bin/nvcc; } >> "$GITHUB_ENV"
+      - name: Install the Windows CUDA toolkit
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = "$env:RUNNER_TEMP\cuda.exe"
+          curl.exe -fsSL https://developer.download.nvidia.com/compute/cuda/12.8.1/network_installers/cuda_12.8.1_windows_network.exe -o $installer
+          $p = Start-Process -FilePath $installer -ArgumentList '-s nvcc_12.8 cuobjdump_12.8 cudart_12.8 cublas_12.8 cublas_dev_12.8 nvml_dev_12.8' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "CUDA installer failed with exit code $($p.ExitCode)" }
+          $cuda = 'C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8'
+          "CUDA_PATH=$cuda" >> $env:GITHUB_ENV
+          "CUDA_PATH_V12_8=$cuda" >> $env:GITHUB_ENV
+          "CUDACXX=$cuda\bin\nvcc.exe" >> $env:GITHUB_ENV
+          "$cuda\bin" >> $env:GITHUB_PATH
+          # Keep the MSVC environment for the later steps.
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+            $name, $value = $_ -split '=', 2
+            if ($name -match '^(INCLUDE|LIB|LIBPATH|VC\w*|VSCMD\w*|VSINSTALLDIR|WindowsS\w*|UCRTVersion|UniversalCRTSdkDir)$') { "$name=$value" >> $env:GITHUB_ENV }
+            if ($name -ieq 'PATH') { ($value -split ';') | Where-Object { $_ -and ($env:PATH -split ';') -notcontains $_ } | ForEach-Object { $_ >> $env:GITHUB_PATH } }
+          }
+      - name: Build the library
+        run: |
+          set -euo pipefail
+          test "$(git -C tela rev-parse HEAD)" = "$TELA_COMMIT"
+          # Named by file: on Linux plain "tela" would be the command-line program.
+          if [ '${{ matrix.os }}' = linux ]; then
+            target=libtela.so
+            flags=(-DCMAKE_SHARED_LINKER_FLAGS='-static-libstdc++ -static-libgcc')
+          else
+            target=tela.dll
+            flags=(-DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl)
+          fi
+          cmake -S tela/native -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=75 \
+            -DTELA_TESTS=OFF -DTELA_ROOFLINE_BENCH=OFF "${flags[@]}"
+          cmake --build build --parallel --target "$target"
+          test -f "build/$target"
+      - name: Check the library inside the official package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python -m pip install .
+          library=$(find build -maxdepth 2 \( -name libtela.so -o -name tela.dll \) -print -quit)
+          cuobjdump --list-elf "$library" > elf.txt
+          grep -q 'sm_75' elf.txt
+          if grep -oE 'sm_[0-9]+' elf.txt | grep -vx 'sm_75'; then echo 'Unexpected GPU code'; exit 1; fi
+          mkdir official
+          gh release download "$TELA_TAG" -R sfumato-ai/tela --pattern '${{ matrix.official }}' --dir official
+          if [ '${{ matrix.os }}' = linux ]; then strip --strip-unneeded "$library"; fi
+          python desktop/verify_tela_library.py 'official/${{ matrix.official }}' "$library"
+          folder=bin
+          if [ '${{ matrix.os }}' = linux ]; then folder=lib; fi
+          mkdir -p "pack/$folder" dist
+          cp "$library" "pack/$folder/"
+          cp tela/LICENSE tela/THIRD_PARTY_NOTICES.txt pack/
+          printf '%s\n' "tela $TELA_TAG for NVIDIA Turing (sm_75), built by SlassGear for Rift Frame." \
+            "Unmodified source: https://github.com/sfumato-ai/tela/tree/$TELA_COMMIT" \
+            'Options: CUDA 12.8, CMAKE_CUDA_ARCHITECTURES=75, target tela, no codec gazer.' \
+            'Not an official tela release. Use it inside the official package of the same version.' > pack/BUILD.txt
+          python - <<'PY'
+          # Fixed timestamps and order, so the same library always gives the same archive.
+          import pathlib, zipfile
+          root = pathlib.Path("pack")
+          with zipfile.ZipFile("dist/tela-v0.5.26-rtx20-${{ matrix.os }}-x64.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=9) as out:
+              for path in sorted(p for p in root.rglob("*") if p.is_file()):
+                  row = zipfile.ZipInfo(path.relative_to(root).as_posix(), (2026, 12, 20, 0, 0, 0))
+                  row.compress_type, row.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
+                  out.writestr(row, path.read_bytes())
+          PY
+          (cd dist && sha256sum *.zip | tee "SHA256SUMS-${{ matrix.os }}.txt")
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tela-rtx20-${{ matrix.os }}
+          path: dist
+          if-no-files-found: error

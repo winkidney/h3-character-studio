@@ -128,7 +128,7 @@ Studio 启动时向 `https://slassgear.com/downloads/h3-character-studio/latest.
 - **选择离线包**。点 **获取离线包** 打开官方下载页。在有网络的设备下载匹配 Studio 版本和平台的整包，原样拷贝目录，再选其中的 `rift-frame-offline-<版本>-<平台>.json`。运行包清单和 `.partNN` 分卷以及 `models/`（如有）须留在旁边。找不到匹配整包时可联网补齐，或展开页面上的制作说明。
 - **审阅离线包**。先看将导入和仍需补齐的资源，逐项内容可展开查看。带权重时默认 **复制到模型目录**，不覆盖已有文件。完整权重也可 **原地使用**，此后不要移动离线包。重选当前正在原地使用的包时会显示实际方式。若换了模型目录、补了缺失文件或腾出了空间，点 **重新审阅**。包内抠图工坊或节拍台损坏不会阻止有效的 H3 资源导入。格式和校验规则见下文[离线包格式](#离线包格式)。
 - **联网补齐缺项**。页面显示预估大小。按固定 SHA-256 校验运行包和缺少的权重，可取消，之后可续传。NVIDIA 驱动由系统提供，不需要 CUDA Toolkit。
-- **高级设置**默认折叠，里面可以选本地运行环境、导入旧式运行包清单、选择模型文件夹、准备参考动作的两组可选模型和配置下载源。模型下载源默认为自动：每个文件依次尝试 ModelScope、hf-mirror 和 Hugging Face，连不上、缺文件或内容不符时换下一个，并从已下载的位置继续。填了自定义地址（兼容 Hugging Face）就只用它，失败时不换源；想固定用 Hugging Face 可填 `https://huggingface.co`。ModelScope 按 `master` 取文件，所有来源的内容都按固定 SHA-256 校验。0.12.0 及更早版本保存的 ModelScope 选项按自动处理。首次使用的模型目录为 `~/Models/shared`，文件结构为 `diffusion_models/`、`text_encoders/`、`vae/` 和 `toonout/toonout.pth`。四份权重约 51.8 GB。直接引用已有权重时仅检查预期文件是否存在，导入与下载仍校验内容。ToonOut 加工缓存按文件元数据和运行环境区分输入，不把它当作内容校验。
+- **高级设置**默认折叠，里面可以选本地运行环境、导入旧式运行包清单、选择模型文件夹、准备参考动作的两组可选模型和配置下载源。模型下载源默认为自动：每个文件依次尝试 ModelScope、hf-mirror 和 Hugging Face，连不上、缺文件或内容不符时换下一个，并从已下载的位置继续。填了自定义地址（兼容 Hugging Face）就只用它，失败时不换源；想固定用 Hugging Face 可填 `https://huggingface.co`。运行包、tela 和 FFmpeg 发布在 GitHub，默认先走公共镜像 `gh-proxy.com` 的两个节点，连不上、内容不符或持续低于 512 KB/s 时换下一个，最后直连 GitHub；都慢时用其中最快的。镜像由第三方运营，能看到你的 IP 和下载的文件名。运行包填了自定义地址就只用它，tela 和 FFmpeg 不受影响。ModelScope 按 `master` 取文件，所有来源的内容都按固定 SHA-256 校验。0.12.0 及更早版本保存的 ModelScope 选项按自动处理。首次使用的模型目录为 `~/Models/shared`，文件结构为 `diffusion_models/`、`text_encoders/`、`vae/` 和 `toonout/toonout.pth`。四份权重约 51.8 GB。直接引用已有权重时仅检查预期文件是否存在，导入与下载仍校验内容。ToonOut 加工缓存按文件元数据和运行环境区分输入，不把它当作内容校验。
 
 ### 离线包格式
 
@@ -147,6 +147,7 @@ Studio 启动时向 `https://slassgear.com/downloads/h3-character-studio/latest.
 **设置 → H3 生成 → H3 引擎** 可选 ComfyUI（默认）、tela（实验）或外部 H3 API（见下节）。前两者使用同一套权重、提示词、种子和采样日程；抠图、像素加工和导出不变，ToonOut 仍由 H3 运行包执行，所以 tela 也需要运行包。
 
 - tela 是 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的原生 CUDA 引擎，版本和压缩包 SHA-256 固定在 `src/rift_frame/data/tela.lock.json`。选中后在同一页 **下载 tela**，或导入带 tela 的离线包；解压到 Studio 数据目录的 `engines/tela-<版本>/`。开发时可用环境变量 `RIFT_FRAME_TELA_ENGINE=<解压目录>` 指向已有构建。
+- **显卡**：tela 支持 RTX 20 系及更新的显卡，Studio 通过 NVIDIA 驱动识别第一块显卡。**RTX 20 系为 Beta**（含 TITAN RTX、Quadro RTX、T4 和 CMP 40HX／50HX），尚未在真机上测试：官方发布包没有这一系的代码，Studio 会多下载一个用同版源码编译的小文件，装到 `engines/tela-<版本>-rtx20/`。生成失败时请改用 ComfyUI，并反馈任务目录里的 `tela.log`。GTX 16 系和更早的显卡没有所需的计算单元，A100 也不受支持，设置页会直接说明。
 - tela 读首尾帧和姿势图时按名字调用 `ffprobe` 和 `ffmpeg`，它的发布包不带这两个程序。Studio 固定一份 LGPL 版 FFmpeg（同在 `tela.lock.json`），和 tela 一起下载或随离线包导入，解压到 `engines/ffmpeg-<版本>/`；渲染子进程启动前把它的 `bin/` 放到 PATH 最前，就绪检查时先运行一次 `ffprobe -version` 和 `ffmpeg -version`。0.4.0 装好的 tela 只缺这一项，设置页只补下载 FFmpeg。`RIFT_FRAME_TELA_ENGINE` 开发模式下没装固定版本时用 PATH 里的 FFmpeg。
 - Windows 上数据目录、项目目录和模型目录可以含中文：Studio 加载 `tela.dll` 前把进程的 C 运行库切到 UTF-8。tela 拼 ffprobe 命令行时默认用系统代码页（简体中文 Windows 是 GBK），读回时却按 UTF-8，不切换的话中文路径会变成乱码，报 `ffprobe failed (status 1)`。
 - tela 每次在独立子进程里渲染，结束即释放显存，再交给 ToonOut。**显存上限** 和 **内存上限** 收在 **内存与显存上限** 里，默认都是自动、速度优先：显存自动时，空闲显存不足约 4.3 GB 时按空闲量减 640 MB 定上限（tela 自己的自动档要求至少 4 GB 空闲才启动），否则由 tela 按空闲显存选择最快的方案，6 GB 显卡也能生成；内存自动时 tela 按本机内存尽量多放常驻权重，大内存机器上约占 18 GB。手动可选显存 3–24 GB、内存 16 GB 或 8 GB（约占 13 GB / 5.5 GB）。上限只决定多少 DiT 块常驻显存或内存、其余流式读取，不改变生成结果。**加速采样** 打开 tela 的稀疏注意力，默认关闭：开启后效果接近，但和不开启时不再逐帧相同。
@@ -174,7 +175,7 @@ Studio 启动时向 `https://slassgear.com/downloads/h3-character-studio/latest.
 - **不重复扣费**：每个任务只发送一次。没收到服务商确认的任务标为结果未知，不会自动重发；重启后只查询原任务。取消只是停止等待，服务商可能仍会完成并计费。
 - **key**：明文保存在 Studio 数据目录的 `api-keys.json`（Linux 上仅本人可读），不写进项目、任务记录和日志。
 
-制作离线包：在有完整权重和运行包的机器上执行 `python desktop/package.py offline-bundle --runtime-manifest <运行包清单> --models-root <模型目录> --output <空目录>`（分发时目录名用 `rift-frame-offline`），加 `--tela-archive <tela 压缩包> --ffmpeg-archive <FFmpeg 压缩包>` 可同时带上 tela 和它需要的 FFmpeg（两者都须与锁定的版本一致）。三项可任意组合。同一磁盘上用硬链接，不重复占用空间，并会生成 `SHA256SUMS.txt`。许可文件会自动写入根目录并计入 `SHA256SUMS.txt`。离线包超过 GitHub Release 的单文件上限，由 SlassGear 通过官方网盘分发；自己制作的只能在本单位内部使用，不能转给他人，见 [LICENSE](../LICENSE)。
+制作离线包：在有完整权重和运行包的机器上执行 `python desktop/package.py offline-bundle --runtime-manifest <运行包清单> --models-root <模型目录> --output <空目录>`（分发时目录名用 `rift-frame-offline`），加 `--tela-archive <tela 压缩包> --ffmpeg-archive <FFmpeg 压缩包>` 可同时带上 tela 和它需要的 FFmpeg（两者都须与锁定的版本一致），再加 `--tela-rtx20-archive <文件>` 带上 RTX 20 系所需的 tela 库；不带时，RTX 20 系用户导入时需要联网下载它。三项可任意组合。同一磁盘上用硬链接，不重复占用空间，并会生成 `SHA256SUMS.txt`。许可文件会自动写入根目录并计入 `SHA256SUMS.txt`。离线包超过 GitHub Release 的单文件上限，由 SlassGear 通过官方网盘分发；自己制作的只能在本单位内部使用，不能转给他人，见 [LICENSE](../LICENSE)。
 - 任务和失败记录保存在工程。暂停派发不终止当前任务。已知原生任务可查询，未确认的提交不会自动再跑。取消或失败的任务可点 **按原设置重试**，用提交时冻结的参数和参考图重跑，结果是新版本；之后换过参考图的任务会注明，并多一个 **用当前参考图重新生成**（等待中的任务是 **用当前参考图重新排队**），它使用动作的当前设置；要用新配方，请在卡片上重新生成或加工。已结束的任务可以逐条 **移除记录**，或用 **清除已结束** 一次清掉，文件、生成的片段和版本都保留，进行中的任务不会被清除。**删除…** 和 **删除全部失败稿件** 则连文件一起永久删除，后者也包括已从列表清除的失败任务；删除已完成的任务会同时删除它生成的原片或版本。生成中途 ComfyUI 崩溃、Studio 被关闭或电脑睡眠后，H3 任务会显示 **结果未知**：先点 **查找原任务**；原 ComfyUI 已不在时（报 “Cannot find the original ComfyUI instance”）点 **作废** 不再等它，之后可按原设置重试，或直接 **移除记录**。作废不会停止仍在原 ComfyUI 里运行的任务。顶部的失败数只算还没重试、也没清除的失败。CUDA 内存不足时减少 H3 画布、帧数或步数，并在 GPU 空闲时重试。
 
 ## 命令行工具
