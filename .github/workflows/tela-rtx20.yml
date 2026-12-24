@@ -89,14 +89,18 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C tela rev-parse HEAD)" = "$TELA_COMMIT"
+          # Named by file: on Linux plain "tela" would be the command-line program.
           if [ '${{ matrix.os }}' = linux ]; then
+            target=libtela.so
             flags=(-DCMAKE_SHARED_LINKER_FLAGS='-static-libstdc++ -static-libgcc')
           else
+            target=tela.dll
             flags=(-DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl)
           fi
           cmake -S tela/native -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=75 \
             -DTELA_TESTS=OFF -DTELA_ROOFLINE_BENCH=OFF "${flags[@]}"
-          cmake --build build --parallel --target tela
+          cmake --build build --parallel --target "$target"
+          test -f "build/$target"
       - name: Check the library inside the official package
         env:
           GH_TOKEN: ${{ github.token }}
