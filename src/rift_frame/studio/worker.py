@@ -938,11 +938,11 @@ class Studio:
                     result = self.models.choose_file(args.get("model"), args.get("path"))
                 elif method == "models.optionalDownload":
                     result = self.models.obtain_group(args.get("group"), self.update_setup, cancelled=cancelled,
-                                                      endpoint=self.sources.models())
+                                                      sources=self.sources.models())
                 elif method in ("runtime.select", "runtime.auto"):
                     result = self.runtime.locations.select(args["path"] if method == "runtime.select" else None)
                 elif method == "models.download":
-                    result = self.models.obtain(self.update_setup, cancelled=cancelled, endpoint=self.sources.models())
+                    result = self.models.obtain(self.update_setup, cancelled=cancelled, sources=self.sources.models())
                 elif method == "bundle.install":
                     offline = bundle.Bundle(args["path"])
                     result = offline.install(self.models, self.pack, self.update_setup, tela=self.tela,
@@ -975,7 +975,8 @@ class Studio:
                     raise
                 raise Notice("setup.cancelled", "Setup stopped. Downloaded parts are kept for resuming.") from error
             except urllib.error.URLError as error:
-                raise Notice("setup.network", f"Download failed: {getattr(error, 'reason', error)}") from error
+                detail = install.network_detail(error)
+                raise Notice("setup.network", f"Download failed: {detail}", {"detail": detail}) from error
             finally:
                 self.setup_progress = None
                 self.setup_cancel.clear()
@@ -1407,7 +1408,7 @@ class Studio:
             self.pack.install(None, self.update_setup, cancelled=cancelled, base=self.sources.runtime(), step=step, steps=steps)
         if need_models:
             step += 1
-            self.models.obtain(self.update_setup, cancelled=cancelled, endpoint=self.sources.models(), step=step, steps=steps)
+            self.models.obtain(self.update_setup, cancelled=cancelled, sources=self.sources.models(), step=step, steps=steps)
         return {"runtime": self.pack.ready(), "models": self.models.inspect()["ready"], "tela": self.tela.ready()}
 
     def matte(self, p, attempt, source, cancelled, progress, *, max_edge_fit_error, needs_masks=False):

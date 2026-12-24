@@ -235,7 +235,7 @@ class InstallTests(unittest.TestCase):
         (folder / "vae").mkdir(parents=True)
         (folder / "vae/local.bin").write_bytes(existing)
         response = io.BytesIO(new)
-        response.status = 200
+        response.status, response.headers = 200, {}
         with mock.patch.object(install.setup, "models", return_value=rows), \
                 mock.patch.object(install.urllib.request, "urlopen", return_value=response), \
                 mock.patch.object(core, "digest", wraps=core.digest) as digest:

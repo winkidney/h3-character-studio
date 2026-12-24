@@ -56,6 +56,7 @@
         "matting"
       ],
       "repo": "joelseytre/toonout",
+      "modelscope_repo": "winkidney/toonout",
       "revision": "cbf720eca394edcde66b861a8a8c20fbabe9c748",
       "file": "birefnet_finetuned_toonout.pth",
       "subdir": "toonout",

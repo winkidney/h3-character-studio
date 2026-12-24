@@ -57,7 +57,7 @@ A source-available, offline-first desktop workshop (Windows & Linux), free for c
 2. **零 GPU 体验内置示例**：打开软件后可从首页项目库直接打开内置离线示例（阿澄、DeepSeek 大肥鱼、月饰少女、守门人等），沿画布顶部引导条体验加工与导出。
 3. **准备本地生成引擎（NVIDIA GPU）**：点击顶栏引擎状态灯（`ComfyUI / tela`）进入设置：
    - **离线包导入（推荐）**：选择离线包内的 `rift-frame-offline-*.json`，支持「复制到模型目录」或「原地使用」。
-   - **联网补齐**：在设置内一键续传下载缺失的运行包与模型权重（国内可在高级设置切换 ModelScope 镜像，所有文件均做固定 SHA-256 校验）。
+   - **联网补齐**：在设置内一键续传下载缺失的运行包与模型权重（模型依次尝试 ModelScope、hf-mirror 和 Hugging Face，所有文件均做固定 SHA-256 校验）。
    - **从 H3 Character Studio 升级**：首次启动时搬迁旧数据（见上）。Windows 上旧版不会被自动卸载，确认 Rift Frame 能打开后到「设置 → 应用」卸载 H3 Character Studio 即可，详见[桌面版手册](docs/desktop.md#从-h3-character-studio-升级)。
 4. **导出游戏资源**：在项目导出卡一键导出透明 PNG 序列、图集 PNG、无损透明动态 WebP、`character.json`、逐段 `metadata.json` 与 `SHA256SUMS.txt`。
 

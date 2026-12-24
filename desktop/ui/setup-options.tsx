@@ -6,7 +6,6 @@ import {translate, useI18n, type MessageKey} from './i18n';
 import {formatBytes} from './setup-guide';
 import type {Invoke, ModelGroupName, State} from './types';
 
-const MODELSCOPE='https://modelscope.cn/models';
 const optionalGroups:ModelGroupName[]=['reference-motion','reference-video'];
 
 export function AdvancedResources({state,run,background,busy}:{state:State;run:Invoke;background:Invoke;busy:boolean}) {
@@ -86,28 +85,30 @@ function Sources({state,background,busy}:{state:State;background:Invoke;busy:boo
   const {t}=useI18n();
   const [models,setModels]=useState(state.sources.models??'');
   const [runtime,setRuntime]=useState(state.sources.runtime??'');
+  const [custom,setCustom]=useState(!!state.sources.models);
   const [saving,setSaving]=useState(false);
   const save=async(reset=false)=>{
     setSaving(true);
     try {
       const ok=await background('setup.sources',{models:reset?null:models.trim()||null,runtime:reset?null:runtime.trim()||null});
-      if(ok&&reset){setModels('');setRuntime('');}
+      if(ok&&reset){setCustom(false);setModels('');setRuntime('');}
     } finally {setSaving(false);}
   };
   const disabled=busy||saving;
-  const preset=!models.trim()?'default':models.trim().replace(/\/+$/,'')===MODELSCOPE?'modelscope':'custom';
+  const preset=custom?'custom':'auto';
   return <details className="download-sources setup-group">
     <summary>{t('setup.sources')}</summary>
     <p>{t('setup.sourcesHelp')}</p>
     <div className="inline wrap" role="radiogroup" aria-label={t('setup.modelSource')}>
-      {(['default','modelscope','custom'] as const).map(value=><Button key={value} size="sm" variant="outline" role="radio"
+      {(['auto','custom'] as const).map(value=><Button key={value} size="sm" variant="outline" role="radio"
         aria-checked={preset===value} aria-pressed={preset===value} disabled={disabled}
-        onClick={()=>setModels(value==='default'?'':value==='modelscope'?MODELSCOPE:preset==='custom'?models:'https://')}>
+        onClick={()=>{setCustom(value==='custom');setModels(value==='auto'?'':custom?models:'https://');}}>
         {t(`setup.sourcePreset.${value}` as MessageKey)}</Button>)}
     </div>
-    {preset==='modelscope'&&<small className="field-hint">{t('setup.modelscopeHint')}</small>}
-    <Label>{t('setup.modelSource')}<Input value={models} placeholder={state.sources.default_models}
-      onChange={event=>setModels(event.target.value)} disabled={disabled}/></Label>
+    <small className="field-hint">{preset==='auto'
+      ?t('setup.sourceAutoHint',{sources:state.sources.default_models.map(url=>new URL(url).hostname).join(' → ')}):t('setup.sourceCustomHint')}</small>
+    {preset==='custom'&&<Label>{t('setup.modelSource')}<Input value={models}
+      onChange={event=>setModels(event.target.value)} disabled={disabled}/></Label>}
     {state.pack.installable&&<Label>{t('setup.runtimeSource')}<Input value={runtime} placeholder={state.sources.default_runtime}
       onChange={event=>setRuntime(event.target.value)} disabled={disabled}/></Label>}
     <div className="inline wrap">
