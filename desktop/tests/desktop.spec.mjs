@@ -3233,11 +3233,18 @@ test('a reference video becomes a project card, drives a motion card and needs i
     }
     await expect(settings.getByTestId('model-group-reference-motion').getByRole('listitem')).toHaveCount(3);
     await settings.getByText('Download sources (optional mirrors)',{exact:true}).click();
-    await settings.getByRole('radio',{name:'ModelScope (China)'}).click();
-    await expect(settings.getByRole('textbox',{name:'Model weights (Hugging Face compatible)'})).toHaveValue('https://modelscope.cn/models');
+    await expect(settings.getByRole('radio',{name:'Automatic'})).toBeChecked();
+    await expect(settings.getByText('modelscope.cn → hf-mirror.com → huggingface.co')).toBeVisible();
+    const address=settings.getByRole('textbox',{name:'Model weights (Hugging Face compatible)'});
+    await expect(address).toHaveCount(0);
+    await page.screenshot({path:testInfo.outputPath('sources-automatic.png'),animations:'disabled'});
+    await settings.getByRole('radio',{name:'Custom'}).click();
+    await address.fill('https://huggingface.co');
+    await expect(settings.getByText('Only this address is used; there is no fallback.')).toBeVisible();
+    await page.screenshot({path:testInfo.outputPath('sources-custom.png'),animations:'disabled'});
     await settings.getByRole('button',{name:'Save sources',exact:true}).click();
-    await expect.poll(async()=>(await state(page)).sources.models).toBe('https://modelscope.cn/models');
-    await settings.getByRole('radio',{name:'Default'}).click();
+    await expect.poll(async()=>(await state(page)).sources.models).toBe('https://huggingface.co');
+    await settings.getByRole('radio',{name:'Automatic'}).click();
     await settings.getByRole('button',{name:'Save sources',exact:true}).click();
     await expect.poll(async()=>(await state(page)).sources.models).toBeNull();
     await settings.getByRole('button',{name:'Close settings'}).click();

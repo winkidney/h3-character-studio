@@ -1,6 +1,7 @@
 """Local model references and atomic, verified runtime pack installation."""
 import contextlib
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -23,7 +24,11 @@ from .web_tools import STALE_STAGING, remove_tree
 
 RELEASE = "v0.12.0"
 RELEASE_ASSETS = f"https://github.com/SlassGear/rift-frame/releases/download/{RELEASE}/"
-MODEL_ENDPOINT = "https://huggingface.co"
+MODELSCOPE = "https://modelscope.cn/models"
+# Tried in this order for every file, unless the user names an address of their own.
+MODEL_SOURCES = (MODELSCOPE, "https://hf-mirror.com", "https://huggingface.co")
+# A source that was delivering gets this many more tries after a dropped connection before the next one takes over.
+SOURCE_RETRIES = 2
 CHUNK_CAP = 1536 * 1024**2
 BLOCK = 4 * 1024**2
 # Seconds between tries when Windows refuses a file; a virus scan usually lets go within a few of them.
@@ -103,6 +108,10 @@ class Meter:
         self.mark, self.mark_done, self.last = time.monotonic(), self.done, 0.0
         self.send(force=True)
 
+    def rewind(self, done, resumed=0):
+        """Go back to `done` for another try; the `resumed` bytes it counts again are not download speed."""
+        self.done, self.mark, self.mark_done = done, time.monotonic(), done + resumed
+
     def stage(self, key, **values):
         self.key, self.values = key, {**self.values, **values}
         self.send(force=True)
@@ -134,29 +143,66 @@ def free_space(path):
     return shutil.disk_usage(path).free
 
 
-MODELSCOPE = "https://modelscope.cn/models"
+def is_modelscope(endpoint):
+    return urllib.parse.urlsplit(endpoint).hostname in ("modelscope.cn", "www.modelscope.cn")
 
 
 def model_url(endpoint, item):
     base = endpoint.rstrip("/")
+    if not is_modelscope(base):
+        return f'{base}/{item["repo"]}/resolve/{item["revision"]}/{item["file"]}'
     # ModelScope mirrors the same repositories under its own commit ids; the pinned size and
     # SHA-256 still decide what gets installed, so a changed upstream file fails instead of landing.
-    revision = "master" if urllib.parse.urlsplit(base).hostname in ("modelscope.cn", "www.modelscope.cn") else item["revision"]
-    return f'{base}/{item["repo"]}/resolve/{revision}/{item["file"]}'
+    return f'{base}/{item.get("modelscope_repo", item["repo"])}/resolve/master/{item["file"]}'
 
 
-def fetch_model(endpoint, item, path, progress, *, cancelled, meter):
-    """Mirrors do not carry every repository (ModelScope has no ToonOut); a file a mirror lacks comes from the default
-    source, verified against the same lock."""
-    done = meter.done
-    try:
-        download(model_url(endpoint, item), path, item["size"], item["sha256"], progress, cancelled=cancelled, meter=meter)
-    except urllib.error.HTTPError as error:
-        if error.code != 404 or endpoint.rstrip("/") == MODEL_ENDPOINT.rstrip("/"):
-            raise
-        meter.done = done
-        download(model_url(MODEL_ENDPOINT, item), path, item["size"], item["sha256"], progress, cancelled=cancelled,
-                 meter=meter)
+class SourceFault(ValueError):
+    """The download source answered with something other than the pinned file."""
+
+
+class WrongContent(SourceFault):
+    """All bytes arrived, but they are not the pinned file."""
+
+
+def fetch_model(sources, item, path, progress, *, cancelled, meter):
+    """Download one weight from the first of `sources` that delivers it. The next one continues the same partial file.
+
+    Only faults of a source move on; a cancelled setup, a full disk or an unwritable folder stop right away."""
+    part, start, failures = part_of(path), meter.done, []
+    for endpoint in sources:
+        tries = 0
+        while True:
+            before = part.stat().st_size if part.exists() else 0
+            meter.rewind(start, before)
+            try:
+                return download(model_url(endpoint, item), path, item["size"], item["sha256"], progress,
+                                cancelled=cancelled, meter=meter)
+            except (urllib.error.URLError, SourceFault) as error:
+                fault = error
+            if isinstance(fault, WrongContent):
+                # Resuming it could never succeed. The wrong bytes may predate this source, so it gets a clean try.
+                part.unlink(missing_ok=True)
+                fault = WrongContent(f"The downloaded file is not the pinned version: {path.name}")
+                again = before > 0
+            else:
+                again = part.exists() and part.stat().st_size > before
+            if not again or tries == SOURCE_RETRIES:
+                break
+            tries += 1
+        failures.append((endpoint, fault))
+    if len(failures) == 1:
+        raise fault
+    raise urllib.error.URLError("; ".join(f"{urllib.parse.urlsplit(endpoint).hostname}: {network_detail(error)}"
+                                          for endpoint, error in failures)) from fault
+
+
+def network_detail(error):
+    """What went wrong, without urllib's "<urlopen error ...>" wrapping but with the status of an HTTP error."""
+    return str(error if isinstance(error, urllib.error.HTTPError) else getattr(error, "reason", error))
+
+
+def part_of(path):
+    return path.with_name(path.name + ".part")
 
 
 def mirror_url(value, *, slash=False):
@@ -176,19 +222,25 @@ class Sources:
 
     def get(self):
         stored = read_json(self.path) if self.path.exists() else {}
-        return {"models": stored.get("models") or None, "runtime": stored.get("runtime") or None,
-                "default_models": MODEL_ENDPOINT, "default_runtime": RELEASE_ASSETS}
+        models = stored.get("models") or None
+        if models and "schema_version" not in stored and is_modelscope(models):
+            # Up to 0.12.0 ModelScope was a preset with a fallback, not an address the user insists on.
+            models = None
+        return {"models": models, "runtime": stored.get("runtime") or None,
+                "default_models": list(MODEL_SOURCES), "default_runtime": RELEASE_ASSETS}
 
     def set(self, models=None, runtime=None):
         value = {"models": mirror_url(models), "runtime": mirror_url(runtime, slash=True)}
         if any(value.values()):
-            core.write_json(self.path, value)
+            core.write_json(self.path, {"schema_version": 2, **value})
         else:
             self.path.unlink(missing_ok=True)
         return self.get()
 
     def models(self):
-        return (self.get()["models"] or MODEL_ENDPOINT).rstrip("/")
+        """Where weights come from, in order. An address the user set is the only one."""
+        custom = self.get()["models"]
+        return (custom.rstrip("/"),) if custom else MODEL_SOURCES
 
     def runtime(self):
         return self.get()["runtime"] or RELEASE_ASSETS
@@ -234,6 +286,16 @@ def hash_verified(path, size, sha, meter, *, cancelled=lambda: False):
         raise ValueError(f"Bundle file failed its SHA-256 check: {Path(path).name}")
 
 
+def from_source(action):
+    """Run a network step. A dropped connection is a URLError, never mistaken for a local file error."""
+    try:
+        return action()
+    except urllib.error.URLError:
+        raise
+    except (OSError, http.client.HTTPException) as error:
+        raise urllib.error.URLError(error) from error
+
+
 def download(url, path, size, sha, progress=lambda _: None, *, cancelled=lambda: False, meter=None):
     """Resume only the caller's .part file. A bad download cannot replace a good file."""
     check_stop(cancelled)
@@ -244,7 +306,7 @@ def download(url, path, size, sha, progress=lambda _: None, *, cancelled=lambda:
             return
         raise ValueError(f"Existing file does not match the pinned manifest: {path.name}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_name(path.name + ".part")
+    part = part_of(path)
     if part.is_symlink():
         raise ValueError("Choose a destination without symlinked partial files")
     offset = part.stat().st_size if part.exists() else 0
@@ -258,25 +320,33 @@ def download(url, path, size, sha, progress=lambda _: None, *, cancelled=lambda:
         if shutil.disk_usage(path.parent).free < needed + 32 * 1024**2:
             raise ValueError(f"Not enough space for {path.name}")
         req = urllib.request.Request(url, headers={"Range": f"bytes={offset}-"} if offset else {})
-        with urllib.request.urlopen(req, timeout=60) as response:
+        with from_source(lambda: urllib.request.urlopen(req, timeout=60)) as response:
             status = response.status
             if offset and (status != 206 or response.headers.get("Content-Range") != f"bytes {offset}-{size-1}/{size}"):
-                raise ValueError("Download source did not honor the resume range. Keep the partial or move it to start again.")
+                raise SourceFault("Download source did not honor the resume range. Keep the partial or move it to start again.")
+            if "text/html" in (response.headers.get("Content-Type") or ""):
+                # A sign-in or error page; its text must not end up inside the partial file.
+                raise SourceFault(f"Download source sent a web page instead of {path.name}")
+            length = response.headers.get("Content-Length")
+            if not offset and length and int(length) != size:
+                raise SourceFault(f"Download source has another version of {path.name}: {length} bytes, expected {size}")
             with part.open("ab") as stream:
-                while block := response.read(4 * 1024**2):
+                while block := from_source(lambda: response.read(4 * 1024**2)):
                     check_stop(cancelled)
                     if offset + len(block) > size:
-                        raise ValueError("Download exceeded its declared size")
+                        raise SourceFault("Download exceeded its declared size")
                     stream.write(block)
                     offset += len(block)
                     if meter:
                         meter.add(len(block))
                     else:
                         progress({"key": "progress.download", "values": {"file": path.name, "percent": offset * 100 // size}})
+        if offset < size:
+            raise urllib.error.URLError(f"Connection closed after {offset} of {size} bytes")
     if meter:
         meter.stage("progress.verifyDownload", file=path.name)
     if part.stat().st_size != size or core.digest(part, cancelled=cancelled) != sha:
-        raise ValueError(f"Download failed its SHA-256 check. Partial kept: {part.name}")
+        raise WrongContent(f"Download failed its SHA-256 check. Partial kept: {part.name}")
     if path.exists():
         raise FileExistsError(f"Destination appeared during download: {path.name}")
     check_stop(cancelled)
@@ -369,7 +439,7 @@ class Models:
         core.write_json(self.path, {**stored, "reference_files": chosen})
         return self.groups()
 
-    def obtain_group(self, group, progress, *, cancelled=lambda: False, endpoint=MODEL_ENDPOINT):
+    def obtain_group(self, group, progress, *, cancelled=lambda: False, sources=MODEL_SOURCES):
         """Download the missing files of one optional group into the selected model folder."""
         groups = self.groups()
         if group not in groups:
@@ -385,7 +455,7 @@ class Models:
         meter = Meter(progress, "progress.prepareDownload", needed)
         for row in files:
             item = by_id[row["id"]]
-            fetch_model(endpoint, item, Path(row["path"]), progress, cancelled=cancelled, meter=meter)
+            fetch_model(sources, item, Path(row["path"]), progress, cancelled=cancelled, meter=meter)
         return self.groups()
 
     def optional_paths(self):
@@ -397,7 +467,7 @@ class Models:
                     found[row["id"]] = dict(path=row["path"], identity=fingerprint(Path(row["path"])), subdir=row["subdir"])
         return found
 
-    def obtain(self, progress, *, cancelled=lambda: False, endpoint=MODEL_ENDPOINT, step=1, steps=1):
+    def obtain(self, progress, *, cancelled=lambda: False, sources=MODEL_SOURCES, step=1, steps=1):
         check_stop(cancelled)
         by_id = {m["id"]: m for m in setup.models()}
         summary = self.inspect()
@@ -410,7 +480,7 @@ class Models:
         for row in files:
             if row["status"] == "missing":
                 item = by_id[row["id"]]
-                fetch_model(endpoint, item, Path(row["path"]), progress, cancelled=cancelled, meter=meter)
+                fetch_model(sources, item, Path(row["path"]), progress, cancelled=cancelled, meter=meter)
         return self.inspect()
 
     def paths(self):

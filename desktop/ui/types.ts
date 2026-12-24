@@ -152,7 +152,7 @@ export type State = {project: Project | null; recent: string[]; release: string;
     missing_bytes:number; free_bytes:number|null;
     files: {id:string; status:'found'|'missing'|'unreadable'; path:string; size:number}[]};
   model_groups: Record<ModelGroupName, ModelGroup>;
-  sources: {models:string|null; runtime:string|null; default_models:string; default_runtime:string};
+  sources: {models:string|null; runtime:string|null; default_models:string[]; default_runtime:string};
   export_progress?: SetupProgress|null;
   matting?: MattingStatus; cadence_tool?: MattingStatus;
   h3: H3Readiness | null; setup_progress: SetupProgress | null; native_active:boolean;
