@@ -5,7 +5,7 @@
   "description": "SG-01 Rift Frame: pixel character animation desktop workshop",
   "desktopName": "io.github.slassgear.rift-frame.desktop",
   "author": "SlassGear (winkidney)",
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "FSL-1.1-MIT",
   "main": "main.cjs",
   "scripts": {
     "dev": "vite",

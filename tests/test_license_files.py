@@ -3,7 +3,6 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
-import re
 import tempfile
 import tomllib
 from types import SimpleNamespace
@@ -71,11 +70,12 @@ class LicenseFilesTest(unittest.TestCase):
 
     def test_every_manifest_names_the_same_license(self):
         text = (REPO / "LICENSE").read_text(encoding="utf-8")
-        self.assertTrue(text.startswith("SlassGear Source-Available License (No Redistribution)"))
-        self.assertIn("including\nv0.11.0) remain permanently licensed under the MIT", text)
-        self.assertIsNone(re.search(r"<[A-Z_]+>", text))
-        self.assertIn('license = "LicenseRef-SlassGear-Source-Available-1.0"', (REPO / "pyproject.toml").read_text(encoding="utf-8"))
-        self.assertEqual(json.loads((REPO / "desktop/package.json").read_text(encoding="utf-8"))["license"], "SEE LICENSE IN LICENSE")
+        self.assertTrue(text.startswith("# Functional Source License, Version 1.1, MIT Future License\n"))
+        self.assertIn("Copyright 2026 winkidney / SlassGear (https://slassgear.com)", text)
+        # GitHub and SPDX tools match the exact official text, so only the copyright line may be ours.
+        self.assertIn("to deal in\nthe Software without restriction", text)
+        self.assertIn('license = "FSL-1.1-MIT"', (REPO / "pyproject.toml").read_text(encoding="utf-8"))
+        self.assertEqual(json.loads((REPO / "desktop/package.json").read_text(encoding="utf-8"))["license"], "FSL-1.1-MIT")
 
     def test_the_wheel_lists_files_only(self):
         # A pattern that also matches __pycache__ breaks the build in every checkout that has run the tests.

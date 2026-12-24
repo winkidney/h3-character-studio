@@ -3430,12 +3430,13 @@ test('SG-01 VI header lockup, About nameplate, Plan A loading, SG-02 badge, and 
     await expect(about.getByTestId('about-unit-plate').locator('.sg-mech path').first()).toBeAttached();
     await expect(about.locator('.about-unit-chip')).toHaveCount(7);
     await expect(about.locator('.about-unit-chip.current')).toContainText('SG-01');
-    await expect(about.getByTestId('about-license')).toHaveText('源码可见 · 免费商用 · 禁止二次分发');
+    await expect(about.getByTestId('about-license')).toHaveText('FSL-1.1-MIT · 源码可见 · 免费商用');
+    await expect(about.getByTestId('about-h3-note')).toContainText('美国、欧盟、英国和韩国');
     await about.getByRole('button',{name:'查看许可文件'}).click();
     // Checked on disk, so an installer that left the files out fails here too.
     await expect.poll(()=>app.evaluate(()=>globalThis.shownLicense??'')).toMatch(/LICENSE$/);
     const license=await app.evaluate(()=>globalThis.shownLicense);
-    expect(await readFile(license,'utf8')).toContain('SlassGear Source-Available License (No Redistribution)');
+    expect(await readFile(license,'utf8')).toContain('Functional Source License, Version 1.1, MIT Future License');
     expect(await readFile(path.join(path.dirname(license),'THIRD_PARTY.md'),'utf8')).toContain('ComfyUI');
     await page.screenshot({path:testInfo.outputPath('vi-about-nameplate.png'),animations:'disabled'});
     await about.getByRole('button',{name:/SG-02/}).click();

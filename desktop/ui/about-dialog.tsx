@@ -60,6 +60,7 @@ export function AboutDialog({
                 {t('about.licenseFiles')}
               </button>
             </p>
+            <p className="about-license-note" data-testid="about-h3-note">{t('about.h3Note')}</p>
           </div>
         </div>
         <div className="about-hangar" aria-label={t('about.suiteLabel')}>

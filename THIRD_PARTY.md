@@ -1,6 +1,6 @@
 # 第三方与来源
 
-Rift Frame 自 v0.12.0 起采用 [SlassGear Source-Available License](LICENSE)，v0.11.0 及更早版本永久保持 MIT。这份许可只覆盖 Rift Frame 自己的代码、文档和素材。下面列出的第三方组件、模型权重和单独授权的插件各按自己的许可使用，它们给你的权利不受影响。
+Rift Frame 在 v0.14.0 之后发布的版本采用 [FSL-1.1-MIT](LICENSE)；v0.12.0–v0.14.0 按随附的 SlassGear Source-Available License，v0.11.0 及更早版本永久保持 MIT。FSL-1.1-MIT 只覆盖 Rift Frame 自己的代码、文档和素材。下面列出的第三方组件、模型权重和单独授权的插件各按自己的许可使用，它们给你的权利不受影响。
 
 ## 组件许可一览
 
@@ -19,7 +19,7 @@ Rift Frame 自 v0.12.0 起采用 [SlassGear Source-Available License](LICENSE)�
 | Asset Workbench、shadcn/ui 源码 | MIT | 主程序 |
 | Electron、React 等前端依赖 | 见 `desktop/package-lock.json`，Electron 和 Chromium 的许可文件在安装目录 | 主程序 |
 | Studio Han、Z Labs Pixel 12px 字体 | SIL OFL 1.1 | 主程序、视频示例 |
-| SG-02 Null Matte 编译版 | v0.5.1 起为 SlassGear 闭源许可，v0.5.0 及更早为 MIT；不含源码 | 联网下载、安装包或离线包 |
+| SG-02 Null Matte 编译版 | v0.5.1 之后为 FSL-1.1-MIT，v0.5.1 按随附的 SlassGear EULA，v0.5.0 及更早为 MIT；不含源码 | 联网下载、安装包或离线包 |
 | SG-06 Beat Cel 编译版 | v0.2.1 起为 SlassGear 闭源许可，v0.2.0 为 MIT；不含源码 | 联网下载、安装包或离线包 |
 
 ## 主程序和 GPL 组件的边界
@@ -37,11 +37,11 @@ Rift Frame 自 v0.12.0 起采用 [SlassGear Source-Available License](LICENSE)�
 
 MiniMax H3 is licensed under the MiniMax H3 Community License Agreement, Copyright © 2026 MiniMax. All Rights Reserved.
 
-使用 H3 权重前请读[许可全文](third_party/minimax-h3-LICENSE)。以下几条最容易忽略，以原文为准：
+使用 H3 功能即表示同意[许可全文](third_party/minimax-h3-LICENSE)，包括其中的使用限制（第 V 节）和可接受使用政策（Exhibit A）。这些限制针对 H3 及其输出，与 Rift Frame 自己的 FSL-1.1-MIT 分开适用。以下几条最容易忽略，以原文为准：
 
 - **地域**：许可不覆盖欧盟、英国、韩国和美国。不能在这些地区使用、复制、分发或展示 H3 及其输出（V.4）。
 - **收入**：年收入超过 2000 万美元的公司，商用前需向 MiniMax 取得书面授权（IV.1）。
-- **输出**：不能用 H3 的输出训练或改进其他 AI 模型（V.3）。
+- **输出**：不能用 H3 的输出训练或改进其他 AI 模型（V.3）；公开发布时要明确标注由 AI 生成（Exhibit A 第 12 条）。
 - **转交他人**：把权重交给别人时，要附上许可全文和 NOTICE，并让对方同样遵守使用限制（III、V.2）。
 
 离线包根目录附有 `MiniMax-H3-LICENSE.txt` 和 `NOTICE`。用 MiniMax 官方或魔搭的 H3 API 时，另外适用服务商的条款。

@@ -7,7 +7,7 @@ name = "rift-frame"
 version = "0.14.0"
 description = "SG-01 Rift Frame: H3-driven character animation, native pixel extraction and geometric normal authoring"
 requires-python = ">=3.12,<3.13"
-license = "LicenseRef-SlassGear-Source-Available-1.0"
+license = "FSL-1.1-MIT"
 license-files = ["LICENSE", "THIRD_PARTY.md", "third_party/*", "comfyui-rift-frame/LICENSE"]
 dependencies = ["numpy>=2,<3", "Pillow>=11,<13", "PyYAML>=6,<7", "opencv-python-headless>=4.10,<6"]
 

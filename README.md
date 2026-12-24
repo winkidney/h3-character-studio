@@ -14,7 +14,7 @@
 <p>
   <a href="https://github.com/SlassGear/rift-frame/actions/workflows/ci.yml"><img src="https://github.com/SlassGear/rift-frame/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/SlassGear/rift-frame/releases"><img src="https://img.shields.io/github/v/release/SlassGear/rift-frame?style=flat-square&labelColor=14171D&color=F43F5E" alt="Latest Release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Source--Available-252A34?style=flat-square&labelColor=14171D" alt="SlassGear Source-Available License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-FSL--1.1--MIT-3B82F6?style=flat-square&labelColor=14171D" alt="License: FSL-1.1-MIT" /></a>
   <a href="https://slassgear.com"><img src="https://img.shields.io/badge/SlassGear-SG--01-F43F5E?style=flat-square&labelColor=14171D" alt="SlassGear SG-01" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-252A34?style=flat-square&labelColor=14171D" alt="Windows and Linux" />
   <img src="https://img.shields.io/badge/Mode-Offline--First-252A34?style=flat-square&labelColor=14171D" alt="Offline-First" />
@@ -29,9 +29,9 @@
 
 ---
 
-**Rift Frame** 是一款面向独立游戏开发者的**离线优先像素角色动画桌面工坊**，支持 Windows 与 Linux，**源码可见 · 免费商用 · 禁止二次分发**。在无限制作画布上完成角色参考管理、八向走跑与独立动作生成、抠图、真像素采样、色板后处理、逐帧预览与游戏图集导出；桌面版的全部功能都有对应的 `rift-frame` 命令，并附带 Agent Skill，可以[让 AI 代理代为操作](#让-ai-代理使用-rift-frame)。
+**Rift Frame** 是一款面向独立游戏开发者的**离线优先像素角色动画桌面工坊**，支持 Windows 与 Linux，**Fair Source（源码可见）· 免费商用 · 禁止收费倒卖、套壳竞品和收费托管**。在无限制作画布上完成角色参考管理、八向走跑与独立动作生成、抠图、真像素采样、色板后处理、逐帧预览与游戏图集导出；桌面版的全部功能都有对应的 `rift-frame` 命令，并附带 Agent Skill，可以[让 AI 代理代为操作](#让-ai-代理使用-rift-frame)。
 
-A source-available, offline-first desktop workshop (Windows & Linux), free for commercial use but not for redistribution, for authoring character references, generating eight-direction walks, runs, and standalone actions, matting, native pixel sampling, palette post-processing, and exporting game-ready sprite sheets and Godot-friendly metadata. Everything the app does is also a `rift-frame` command, and the bundled Agent Skill lets [AI agents drive it](#让-ai-代理使用-rift-frame).
+A Fair Source (source-available), offline-first desktop workshop (Windows & Linux), free for personal and commercial use with no commercial competing use, paid reselling, or hosted substitutes, for authoring character references, generating eight-direction walks, runs, and standalone actions, matting, native pixel sampling, palette post-processing, and exporting game-ready sprite sheets and Godot-friendly metadata. Everything the app does is also a `rift-frame` command, and the bundled Agent Skill lets [AI agents drive it](#让-ai-代理使用-rift-frame).
 
 ## 核心特性
 
@@ -151,16 +151,29 @@ make wheel
 | 项目当前状态与案例记录 | [docs/production-status.md](docs/production-status.md) · [青绿少女实录](docs/jade-traveler-production.md) |
 | 第三方许可与来源说明 | [THIRD_PARTY.md](THIRD_PARTY.md) · [SOURCE.json](SOURCE.json) |
 
-## 许可
+## 许可 / License
 
-**源码可见 · 免费商用 · 禁止二次分发**，全文见 [LICENSE](LICENSE)。
+**简体中文说明**：本软件采用 **[`FSL-1.1-MIT`](LICENSE)**（功能源许可，2 年后自动转 MIT），以英文许可正文为准。个人、独立团队和公司都可以免费使用，包括商用；保留版权和许可声明即可免费转发。每个版本发布后 2 年内，禁止收费倒卖、套壳竞品和收费托管；满 2 年后该版本自动转为 MIT。SlassGear 对你的产出不主张任何权利；第三方组件和 AI 模型各按 [THIRD_PARTY.md](THIRD_PARTY.md) 所列的原许可。旧版本不变：v0.11.0 及更早版本永久保持 MIT，v0.12.0–v0.14.0 按各自随附的 SlassGear 协议，v0.14.0 之后发布的版本采用 FSL-1.1-MIT。 `comfyui-rift-frame/` 插件仍是 [MIT](comfyui-rift-frame/LICENSE)，tela 的免费商用有收入门槛。
 
-- **可以**：个人和公司免费使用，包括商用；查看、修改源码并自行编译给自己或本单位用；用它做出的作品归你，我们不抽成。
-- **不可以**：把源码、安装包、离线包或修改版再分发、搬运到网盘、重新打包或转卖，收费和免费都不行。想推荐给别人，请直接分享[官方下载页](https://slassgear.com/downloads/)。
-- **旧版本不变**：v0.11.0 及更早版本永久保持 MIT。v0.12.0 起改用这份源码可见许可，是为了防止免费的安装包被打成「整合包」转卖，让人花冤枉钱还收不到更新。
-- **第三方组件**：ComfyUI、tela、FFmpeg 和模型权重各按自己的许可。`comfyui-rift-frame/` 插件仍是 MIT。MiniMax H3 权重不授权在欧盟、英国、韩国和美国使用，tela 的免费商用有收入门槛，用前请看 [THIRD_PARTY.md](THIRD_PARTY.md)。
+Rift Frame is licensed under the **[Functional Source License, Version 1.1, MIT Future License (`FSL-1.1-MIT`)](LICENSE)** (Fair Source / Source-Available):
 
-Source-available: free for personal and commercial use, no redistribution or resale of the source, installers or offline packs. v0.11.0 and earlier stay under MIT permanently; v0.12.0 and later use the [SlassGear Source-Available License](LICENSE), adopted to discourage resold bundles. Third-party components and model weights keep [their own licenses](THIRD_PARTY.md).
+- **Free for personal & commercial use**: individuals, indie teams and studios may use it free of charge, and may pass on free copies that keep the copyright notice and the license.
+- **No commercial competing use, paid reselling, or hosted substitutes**: for 2 years from each version's release, you may not sell it, repackage or rebrand it as a competing commercial product, or offer it as a paid hosted service.
+- **Converts to MIT after 2 years**: each version becomes available under the MIT License on the second anniversary of its release.
+- **Your outputs**: SlassGear claims no rights or royalties over what you create.
+- **Third-party components and models** stay under their own licenses, listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+- **Earlier versions**: versions up to v0.11.0 were released under MIT and stay under MIT permanently; v0.12.0–v0.14.0 remain under the SlassGear license shipped with them; versions released after v0.14.0 use FSL-1.1-MIT.
+- **ComfyUI plugin**: `comfyui-rift-frame/` stays under [MIT](comfyui-rift-frame/LICENSE).
+
+### MiniMax H3
+
+Motion generation uses MiniMax H3. By using these features you agree to the [MiniMax H3 Community License](third_party/minimax-h3-LICENSE), including its Acceptable Use Policy; these limits cover H3 and its outputs, not Rift Frame's own code:
+
+- **Region**: not licensed for the United States, the European Union, the United Kingdom or South Korea. H3 and its outputs may not be used, copied, distributed or displayed there.
+- **Outputs**: may not be used to improve any other AI model, and must be clearly disclosed as machine-generated when published.
+- **Revenue**: products and services earning more than US$20 million a year need prior written authorization from MiniMax.
+
+**MiniMax H3 使用限制**：使用 H3 功能即表示同意 [MiniMax H3 社区许可](third_party/minimax-h3-LICENSE)及其可接受使用政策。H3 未授权在美国、欧盟、英国和韩国使用，其输出也不能在这些地区使用、复制、分发或展示；不得用输出改进其他 AI 模型；公开发布的输出要明确标注由 AI 生成；相关产品或服务年收入超过 2000 万美元须先取得 MiniMax 书面授权。
 
 ## More from SlassGear
 

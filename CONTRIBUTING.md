@@ -4,7 +4,7 @@
 
 ## 许可边界
 
-主程序是[源码可见许可](LICENSE)，ComfyUI 是 GPL-3.0，两者不能在同一个进程里运行：
+主程序采用 [FSL-1.1-MIT](LICENSE)，ComfyUI 是 GPL-3.0，两者不能在同一个进程里运行：
 
 - 在 ComfyUI 进程里运行的代码只放 `comfyui-rift-frame/`（MIT），不引用 `rift_frame`；
 - `src/rift_frame/` 不导入 ComfyUI 的模块，也不导入 PyAV，读视频用 `ffprobe` 和 `ffmpeg` 程序；
