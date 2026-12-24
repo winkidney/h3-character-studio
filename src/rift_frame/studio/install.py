@@ -26,7 +26,7 @@ from ..workflow import COMFY_REVISION, NODE_REVISION
 from .messages import Notice
 from .web_tools import STALE_STAGING, remove_tree
 
-RELEASE = "v0.12.0"
+RELEASE = "v0.14.0"
 RELEASE_ASSETS = f"https://github.com/SlassGear/rift-frame/releases/download/{RELEASE}/"
 # Public mirrors that pass GitHub release files on, tried before GitHub itself, which is slow or blocked in China.
 GITHUB_MIRRORS = ("https://edgeone.gh-proxy.com/", "https://hk.gh-proxy.com/")
