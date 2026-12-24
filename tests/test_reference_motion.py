@@ -276,7 +276,7 @@ class ModelFallbackTest(unittest.TestCase):
     def test_a_web_page_never_reaches_the_partial_file(self):
         page = Answer(b"<html>")
         page.headers = {"Content-Type": "text/html; charset=utf-8"}
-        with self.assertRaisesRegex(ValueError, "web page"):
+        with self.assertRaisesRegex(urllib.error.URLError, "web page"):
             self.fetch({"x.test": [lambda _: page]}, ("https://x.test",))
         self.assertFalse(self.part.exists())
 

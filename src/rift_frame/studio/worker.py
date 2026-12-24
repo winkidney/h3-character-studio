@@ -976,7 +976,7 @@ class Studio:
                 raise Notice("setup.cancelled", "Setup stopped. Downloaded parts are kept for resuming.") from error
             except urllib.error.URLError as error:
                 detail = install.network_detail(error)
-                raise Notice("setup.network", f"Download failed: {detail}", detail=detail) from error
+                raise Notice("setup.network", f"Download failed: {detail}", {"detail": detail}) from error
             finally:
                 self.setup_progress = None
                 self.setup_cancel.clear()

@@ -85,23 +85,24 @@ function Sources({state,background,busy}:{state:State;background:Invoke;busy:boo
   const {t}=useI18n();
   const [models,setModels]=useState(state.sources.models??'');
   const [runtime,setRuntime]=useState(state.sources.runtime??'');
+  const [custom,setCustom]=useState(!!state.sources.models);
   const [saving,setSaving]=useState(false);
   const save=async(reset=false)=>{
     setSaving(true);
     try {
       const ok=await background('setup.sources',{models:reset?null:models.trim()||null,runtime:reset?null:runtime.trim()||null});
-      if(ok&&reset){setModels('');setRuntime('');}
+      if(ok&&reset){setCustom(false);setModels('');setRuntime('');}
     } finally {setSaving(false);}
   };
   const disabled=busy||saving;
-  const preset=models.trim()?'custom':'auto';
+  const preset=custom?'custom':'auto';
   return <details className="download-sources setup-group">
     <summary>{t('setup.sources')}</summary>
     <p>{t('setup.sourcesHelp')}</p>
     <div className="inline wrap" role="radiogroup" aria-label={t('setup.modelSource')}>
       {(['auto','custom'] as const).map(value=><Button key={value} size="sm" variant="outline" role="radio"
         aria-checked={preset===value} aria-pressed={preset===value} disabled={disabled}
-        onClick={()=>setModels(value==='auto'?'':preset==='custom'?models:'https://')}>
+        onClick={()=>{setCustom(value==='custom');setModels(value==='auto'?'':custom?models:'https://');}}>
         {t(`setup.sourcePreset.${value}` as MessageKey)}</Button>)}
     </div>
     <small className="field-hint">{preset==='auto'

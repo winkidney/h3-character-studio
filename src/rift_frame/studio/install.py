@@ -191,7 +191,9 @@ def fetch_model(sources, item, path, progress, *, cancelled, meter):
             tries += 1
         failures.append((endpoint, fault))
     if len(failures) == 1:
-        raise fault
+        if isinstance(fault, urllib.error.URLError):
+            raise fault
+        raise urllib.error.URLError(fault) from fault
     raise urllib.error.URLError("; ".join(f"{urllib.parse.urlsplit(endpoint).hostname}: {network_detail(error)}"
                                           for endpoint, error in failures)) from fault
 

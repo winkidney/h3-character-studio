@@ -3239,6 +3239,7 @@ test('a reference video becomes a project card, drives a motion card and needs i
     await expect(address).toHaveCount(0);
     await page.screenshot({path:testInfo.outputPath('sources-automatic.png'),animations:'disabled'});
     await settings.getByRole('radio',{name:'Custom'}).click();
+    await address.fill('');
     await address.fill('https://huggingface.co');
     await expect(settings.getByText('Only this address is used; there is no fallback.')).toBeVisible();
     await page.screenshot({path:testInfo.outputPath('sources-custom.png'),animations:'disabled'});

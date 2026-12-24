@@ -16,6 +16,7 @@ import urllib.request
 
 from rift_frame import core, generation
 from comfy_plugin import plugin
+from rift_frame.studio.messages import Notice
 from rift_frame.studio import install, runtime, worker
 
 
@@ -68,6 +69,17 @@ class WorkerShutdownTest(unittest.TestCase):
         self.root = Path(self.sandbox.name)
         self.studio = worker.Studio(self.root / "studio", REPO / "examples/desktop")
         self.addCleanup(self.studio.close)
+
+    def test_a_failed_download_is_a_translated_notice_that_names_the_reason(self):
+        self.studio.models.select(self.root)
+        with mock.patch.object(install.setup, "models", return_value=[dict(
+                id="new", repo="a/b", revision="rev", file="new.bin", subdir="vae", size=3, sha256="0" * 64)]), \
+                mock.patch.object(install.urllib.request, "urlopen", side_effect=ConnectionRefusedError("refused")):
+            for method in ("models.download", "tela.install"):
+                with self.subTest(method), self.assertRaises(Notice) as raised:
+                    self.studio.handle(method, {})
+                self.assertEqual(raised.exception.key, "setup.network")
+                self.assertIn("refused", raised.exception.values["detail"])
 
     def test_close_releases_all_open_project_databases(self):
         stores = []
