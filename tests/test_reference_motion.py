@@ -112,18 +112,17 @@ class GraphTest(unittest.TestCase):
             graphs.attach_control(self.identity_graph(), "c.json", "ab", SETTINGS, strength=3)
 
     def test_reference_video_feeds_the_clip_and_keeps_the_first_frame_guide(self):
-        g = graphs.attach_reference_video(self.identity_graph(), "clip.mp4", start=32.0, end=57.2, speed=0.3,
+        g = graphs.attach_reference_video(self.identity_graph(), dict(timeline="clip.json", timeline_sha256="ab"),
                                           unet="ref2va.safetensors", lora="turbo.safetensors")
         self.assertEqual(g["3"]["inputs"]["unet_name"], "ref2va.safetensors")
         self.assertEqual(g["7"]["inputs"]["model"], [graphs.VIDEO_LORA, 0])
         self.assertEqual(g["8"]["inputs"]["model"], [graphs.VIDEO_LORA, 0])
         self.assertEqual(g["6"]["inputs"]["ref_videos.ref_video_0"], [graphs.VIDEO_LOADER, 0])
         self.assertEqual(g["6"]["inputs"]["vae"], ["5", 0])
-        self.assertEqual(g[graphs.VIDEO_LOADER]["inputs"]["speed"], 0.3)
+        self.assertEqual(g[graphs.VIDEO_LOADER]["inputs"], dict(timeline="clip.json", timeline_sha256="ab"))
         self.assertTrue(any(n["class_type"] == "MiniMaxH3AddGuide" and n["inputs"]["frame_idx"] == 0 for n in g.values()))
         with self.assertRaises(ValueError):
-            graphs.attach_reference_video(workflow.graph("view.png", "r-1", SETTINGS, "p", 41), "clip.mp4",
-                                          start=0, end=1, speed=1, unet="x")
+            graphs.attach_reference_video(workflow.graph("view.png", "r-1", SETTINGS, "p", 41), {}, unet="x")
 
     def test_plain_graphs_are_unchanged(self):
         plain = workflow.graph("view.png", "r-1", SETTINGS, "p", 41)

@@ -842,6 +842,7 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .about-archive {margin:4px 0; font-size:.85rem; line-height:1.5; color:var(--foreground)}
 .about-tags {display:flex; flex-wrap:wrap; gap:6px; margin-top:2px}
 .about-tags span {font-size:.7rem; padding:2px 6px; border-radius:4px; border:1px solid var(--border); background:var(--quiet); color:var(--muted-ink)}
+.about-license-note {margin:2px 0 0; font-size:.74rem; line-height:1.5; color:var(--muted-ink)}
 .about-hangar {border-top:1px solid var(--border); padding:12px 16px; background:var(--quiet); display:grid; gap:10px}
 .about-hangar-grid {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px}
 .about-unit-chip {display:flex; align-items:center; gap:6px; padding:6px 7px; border-radius:6px; border:1px solid var(--border);

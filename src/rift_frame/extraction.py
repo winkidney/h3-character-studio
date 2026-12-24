@@ -90,7 +90,7 @@ def extract(raw, output, palette_path, *, runtime=None, prepared_rgba=False, fps
             os.environ.setdefault("NUMBA_NUM_THREADS", "4")
             os.environ.setdefault("OMP_NUM_THREADS", "4")
             predict = matting.predictor("toonout", 1024, "cuda", "float32", models=model.parent,
-                node_source=backend["sources"]["birefnet"], comfy_source=backend["sources"]["comfyui"])
+                node_source=backend["sources"]["birefnet"])
             for folder in ("neural-soft-mask", "soft-mask", "foreground", "rgba-soft", "rgba-hard"):
                 (output / folder).mkdir()
             for index, path in enumerate(files):

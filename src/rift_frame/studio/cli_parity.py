@@ -156,6 +156,7 @@ DESKTOP = {
     "studio:reveal": GuiOnly("Shows a file in the file manager; commands print its path"),
     "studio:offline-downloads": GuiOnly("Opens a web page in the browser"),
     "studio:open-slassgear": GuiOnly("Opens a web page in the browser"),
+    "studio:licenses": GuiOnly("Shows the license files in the file manager; they ship as files with every installation"),
     "studio:confirm-edits": GuiOnly("Asks about unsaved edits; commands save at once"),
     "studio:pending-edits": GuiOnly("Remembers unsaved edits for that question"),
     "studio:invalid-raw": GuiOnly("Remembers half-typed values for that question"),

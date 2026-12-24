@@ -17,7 +17,7 @@ from urllib.parse import quote
 import yaml
 
 from .. import core, generation, prompts, setup, workflow
-from ..motion_ref import graphs as motion_graphs
+from ..motion_ref import graphs as motion_graphs, timeline
 from . import install
 from .install import read_json
 from .messages import Notice, Progress
@@ -53,12 +53,15 @@ class PendingSubmission(RuntimeError):
     """Never resubmit automatically when the first outcome is not provable."""
 
 
-def env_for(home, source):
+def env_for(home, source=None):
+    """The environment of a GPU runtime process. `source` puts Rift Frame's own code on its path; ComfyUI never gets it."""
     env = os.environ.copy()
     for k in ("PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP", "CONDA_PREFIX", "VIRTUAL_ENV"):
         env.pop(k, None)
+    if source:
+        env["PYTHONPATH"] = str(source)
     return dict(env, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HOME=str(home / "hf-cache"),
-                PYTHONNOUSERSITE="1", PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=str(source),
+                PYTHONNOUSERSITE="1", PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1",
                 NO_PROXY="localhost,127.0.0.1,::1", no_proxy="localhost,127.0.0.1,::1")
 
 
@@ -200,14 +203,7 @@ class Runtime:
         folders = {name: base / name for name in ("input", "output", "temp", "user", "data")}
         for folder in folders.values():
             folder.mkdir(parents=True)
-        nodes = folders["data"] / "custom_nodes/RiftFrame"
-        nodes.mkdir(parents=True)
-        (nodes / "__init__.py").write_text(
-            "import os\nfrom server import PromptServer\n"
-            "from rift_frame.comfy_nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS\n"
-            "from rift_frame.studio.comfy_bridge import install_bridge\n"
-            "install_bridge(PromptServer.instance, os.environ['RIFT_FRAME_RUNTIME_INSTANCE'], os.environ['RIFT_FRAME_RUNTIME_KEY'])\n",
-            encoding="utf-8")
+        setup.write_nodes(folders["data"] / "custom_nodes/RiftFrame")
         model_paths = {m["id"]: {m["subdir"]: str(Path(refs[m["id"]]["path"]).parent)}
                        for m in setup.models() if m["id"] in refs and m["subdir"] != "toonout"}
         model_paths.update({key: {row["subdir"]: str(Path(row["path"]).parent)} for key, row in optional.items()})
@@ -226,7 +222,7 @@ class Runtime:
         self.starting_instance = instance
         try:
             with (base / "comfy.log").open("ab") as log:
-                process = subprocess.Popen(arguments, cwd=base, env=dict(env_for(self.home, self.source),
+                process = subprocess.Popen(arguments, cwd=base, env=dict(env_for(self.home),
                                            RIFT_FRAME_RUNTIME_INSTANCE=instance, RIFT_FRAME_RUNTIME_KEY=key), stdin=subprocess.DEVNULL,
                                            stdout=log, stderr=subprocess.STDOUT, creationflags=FLAGS)
             self.process = process
@@ -599,7 +595,7 @@ def equivalent_graph(attempt, spec, frozen):
 def tela_request(attempt, spec, frozen, pack, choice, models):
     """The tela render for this frozen task. Its keyframes and references match workflow.graph()."""
     from . import tela
-    from ..comfy_nodes import prepare_reference
+    from ..reference import prepare_reference
     settings = spec["settings"]
     # The skeleton and reference-video inputs exist only in the ComfyUI graph.
     blocked = tela.unsupported(settings) or next(
@@ -713,7 +709,7 @@ def h3_tela(pack, choice, models, root, attempt, spec, *, cancelled, progress, c
 def h3_api(pack, provider, keys, root, attempt, spec, *, cancelled, progress, closing=lambda: False, send_gate=nullcontext):
     """Render with a hosted H3 service. The request is sent once; a restarted task only asks for its result."""
     from . import h3_api as api
-    from ..comfy_nodes import prepare_reference
+    from ..reference import prepare_reference
     job, target, request_file = attempt / "job.json", attempt / "api", attempt / "api-request.json"
     state = read_json(job) if job.exists() else None
     provider = state["provider"] if state else provider
@@ -885,7 +881,7 @@ def run_motion_graph(service, run_id, graph, *, cancelled, limit=30 * 60):
 
 def build_control(service, attempt, spec, frozen, run_id, cancelled):
     """Read the character's own skeleton from the exact first frame H3 gets, and fit the clip onto it."""
-    from ..comfy_nodes import prepare_reference
+    from ..reference import prepare_reference
     from ..motion_ref import fit
     settings, control = spec["settings"], spec["motion_control"]
     with read_png(frozen["upload"]) as image:
@@ -908,21 +904,21 @@ def build_control(service, attempt, spec, frozen, run_id, cancelled):
     return name
 
 
-def reference_video_graph(runtime, attempt, service, run_id, graph, clip):
+def reference_video_graph(runtime, attempt, service, run_id, graph, clip, tools, cancelled):
     files = runtime.models.optional_paths()
     if "singularity_h3_ref2va_v1_3_int8" not in files:
         raise Notice("motionRef.videoModelMissing", "Choose the reference video model in Settings first")
     lora = files.get("minimax_h3_ref2v_turbo_4step_v0_1") if clip.get("turbo", True) else None
     local = next(attempt.glob("reference-video.*"))
-    name = f"{run_id}-reference{local.suffix}"
-    shutil.copyfile(local, Path(service["base"]) / "input" / name)
+    sampled = timeline.prepare(local, Path(service["base"]) / "input", f"{run_id}-reference", clip["start"], clip["end"],
+                               clip["speed"], tools=tools(), cancelled=cancelled)
     return motion_graphs.attach_reference_video(
-        graph, name, start=clip["start"], end=clip["end"], speed=clip["speed"],
-        unet=Path(files["singularity_h3_ref2va_v1_3_int8"]["path"]).name,
+        graph, sampled, unet=Path(files["singularity_h3_ref2va_v1_3_int8"]["path"]).name,
         lora=Path(lora["path"]).name if lora else None)
 
 
-def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: False, send_gate=None):
+def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: False, send_gate=None, tools=None):
+    """`tools` returns the ffprobe and ffmpeg paths; only a reference video needs them."""
     job = attempt / "job.json"
     state = read_json(job) if job.exists() else None
     if state and state.get("submission_attempts"):
@@ -959,7 +955,7 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: Fal
                                          control["strength"])
         clip = spec.get("reference_video")
         if clip:
-            graph = reference_video_graph(runtime, attempt, service, run_id, graph, clip)
+            graph = reference_video_graph(runtime, attempt, service, run_id, graph, clip, tools, cancelled)
         info = generation.request(service["url"], "/object_info")
         missing = sorted({node["class_type"] for node in graph.values()} - set(info))
         if missing:
@@ -1019,4 +1015,8 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: Fal
         state = generation.follow(attempt, seconds=6)
     except OSError:
         pass  # Verified completed frame receipt remains portable after shutdown.
+    try:  # the sampled reference video, uncompressed; its clip stays frozen beside the task
+        (Path(service["base"]) / "input" / f"{state['run_id']}-reference.npy").unlink(missing_ok=True)
+    except OSError:
+        pass
     return ingest_raw(root, attempt, spec, raw_dir, state, workflow_file=attempt / "workflow.json")

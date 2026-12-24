@@ -18,7 +18,7 @@ import urllib.error
 
 from .. import core, generation, reference, workflow
 from . import bundle, cadence, cadence_exchange, canvas, cli_parity, tela, edge_worker, h3_api, home_lock, install, intake, library, matte_exchange, motion, pixels, presets, project, reference_motion, references, runtime, samples, shares, takes, updates, web_tools
-from ..motion_ref import graphs as motion_graphs
+from ..motion_ref import graphs as motion_graphs, preview, timeline
 from . import postprocess
 from .aw import chroma, dark_edges
 from .messages import Notice, Progress
@@ -1439,7 +1439,7 @@ class Studio:
         target = attempt / "foreground"
         conf = attempt / "foreground-request.json"
         core.write_json(conf, dict(root=str(p.root), target=str(target), source=source, master=master, model=model,
-            birefnet=str(layout.birefnet), comfy=str(layout.comfy), background=recipe["background"],
+            birefnet=str(layout.birefnet), background=recipe["background"],
             max_edge_fit_error=max_edge_fit_error))
         if self.runtime.state() and runtime.identify(self.runtime.state()):
             status = generation.request(self.runtime.state()["url"], "/queue")
@@ -1516,7 +1516,8 @@ class Studio:
                                              cancelled=cancelled, progress=progress, closing=self.stop.is_set)
                 else:
                     source = runtime.h3(self.runtime, p.root, attempt, spec, cancelled=cancelled, progress=progress,
-                                        closing=self.stop.is_set, send_gate=send_gate)
+                                        closing=self.stop.is_set, send_gate=send_gate,
+                                        tools=lambda: self.video_tools(cancelled, progress))
             p.complete_h3(id, source, spec.get("auto_pixels"), pixel_options=spec.get("pixel_options"))
             return None
         if kind == "motion-preview":
@@ -1525,14 +1526,20 @@ class Studio:
             with self.gpu:
                 service = self.runtime.ensure(cancelled=cancelled)
                 clip = self.verified_clip(p, spec["clip"])
-                name = f"{id}-clip{clip.suffix}"
-                shutil.copyfile(clip, Path(service["base"]) / "input" / name)
+                folder, name = Path(service["base"]) / "input", f"{id}-clip"
+                tools = self.video_tools(cancelled, progress)
                 progress(Progress("progress.motionExtract", "Reading poses from the reference clip", {}))
-                graph = motion_graphs.extraction(name, id, start=spec["start"], end=spec["end"], speed=spec["speed"],
-                                                 subject_box=spec["subject_box"],
-                                                 area="track" if spec["area"] == "track" else "fixed",
-                                                 letterbox=spec["area"] == "full")
-                out = runtime.run_motion_graph(service, id, graph, cancelled=cancelled)
+                sampled = timeline.prepare(clip, folder, name, spec["start"], spec["end"], spec["speed"], tools=tools,
+                                           pad=spec["area"] == "full", cancelled=cancelled)
+                graph = motion_graphs.extraction(sampled, id, subject_box=spec["subject_box"],
+                                                 area="track" if spec["area"] == "track" else "fixed")
+                try:
+                    out = runtime.run_motion_graph(service, id, graph, cancelled=cancelled)
+                finally:
+                    try:  # uncompressed frames; a cancelled ComfyUI on Windows may still hold them
+                        (folder / f"{name}.npy").unlink(missing_ok=True)
+                    except OSError:
+                        pass
             record = reference_motion.finish_extraction(p, spec["reference_motion"], spec, out)
             return {"motion": record["id"]}
         if kind == "pixels":
@@ -1559,35 +1566,36 @@ class Studio:
             raise ValueError("The reference clip has changed")
         return path
 
+    def video_tools(self, cancelled, progress):
+        """The ffprobe and ffmpeg that read clips. The pinned build is fetched once, like the runtime, when it is missing."""
+        try:
+            return h3_api.tools(self.tela)
+        except Notice:
+            pass
+        # Never wait here: a setup operation may itself be waiting for the GPU this task holds.
+        if not self.setup_lock.acquire(blocking=False):
+            raise Notice("error.setupBusy", "A setup operation is already running")
+        try:
+            self.tela.install_tools(None, lambda _: progress(Progress("progress.videoTools", "Downloading the FFmpeg tools", {})),
+                                    cancelled, 1, 1)
+        except OSError as error:
+            if isinstance(error, InterruptedError):
+                raise
+            raise Notice("h3Setup.apiToolsMissing", f"Download the FFmpeg tools in Settings first ({error})") from error
+        finally:
+            self.setup_lock.release()
+        return h3_api.tools(self.tela)
+
     def motion_preview(self, p, attempt, spec, cancelled, progress):
-        """Probe the clip and make a playable preview in the runtime's Python (it has PyAV)."""
+        """Probe the clip and make a playable preview with the FFmpeg programs."""
         clip = self.verified_clip(p, spec["clip"])
         out = attempt / "preview"
-        command = [str(self.runtime.layout().python), "-m", "rift_frame.motion_ref.preview", str(clip), str(out)]
-        error = None
-        with (attempt / "preview.log").open("ab") as log:
-            proc = subprocess.Popen(command, cwd=attempt, env=runtime.env_for(self.home, self.runtime.source),
-                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, creationflags=runtime.FLAGS)
-            try:
-                for line in proc.stdout:
-                    if cancelled():
-                        raise InterruptedError("Clip preview cancelled")
-                    try:
-                        event = json.loads(line)
-                    except ValueError:
-                        continue
-                    if event.get("stage") == "encode":
-                        progress(Progress("progress.motionPreview", f"Preparing the clip preview {event['percent']}%",
-                                          {"percent": event["percent"]}))
-                    elif event.get("stage") == "error":
-                        error = event.get("message")
-                proc.wait(timeout=60)
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
-                    proc.wait()
-        if proc.returncode or not (out / "probe.json").is_file():
-            raise Notice("motionRef.unreadable", "Studio could not read this video: " + (error or "see preview.log"))
+        tools = self.video_tools(cancelled, progress)
+        try:
+            preview.make(clip, out, tools=tools, cancelled=cancelled, progress=lambda percent: progress(
+                Progress("progress.motionPreview", f"Preparing the clip preview {percent}%", {"percent": percent})))
+        except (ValueError, KeyError) as error:
+            raise Notice("motionRef.unreadable", f"Studio could not read this video: {error}") from error
         reference_motion.finish_preview(p, spec["reference_motion"], out)
         return {"reference_motion": spec["reference_motion"]}
 

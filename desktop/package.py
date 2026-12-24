@@ -15,6 +15,7 @@ import urllib.error
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(REPO / "src"))
+from rift_frame.setup import PLUGIN
 from rift_frame.workflow import COMFY_REVISION, NODE_REVISION
 
 VERSION = "v0.11.0"
@@ -110,6 +111,8 @@ def chunk(path, output, prefix):
 def make_desktop(args, stage, scratch, seed):
     python_tree(stage / "python", seed, args.uv, HERE / "locks/cpu.txt")
     shutil.copytree(REPO / "src/rift_frame", stage / "source/rift_frame", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    # Copied into ComfyUI at start; it keeps its own MIT license and never shares a process with source/.
+    shutil.copytree(REPO / PLUGIN, stage / PLUGIN, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     shutil.copytree(REPO / "examples/desktop", stage / "sample")
     shutil.copytree(REPO / "examples/presets", stage / "presets")
     shutil.copytree(REPO / "skills", stage / "skills")
@@ -172,6 +175,18 @@ def place(source, target):
         shutil.copyfile(source, target)
 
 
+# Every offline bundle carries these beside its JSON, whatever else is inside. The MiniMax H3 license (section III)
+# asks for its full text and a file named NOTICE with every copy of the weights.
+BUNDLE_NOTICES = {"LICENSE": "LICENSE", "THIRD_PARTY.md": "THIRD_PARTY.md", "NOTICE": "third_party/minimax-h3-NOTICE",
+                  "MiniMax-H3-LICENSE.txt": "third_party/minimax-h3-LICENSE"}
+
+
+def bundle_notices(out):
+    for name, source in BUNDLE_NOTICES.items():
+        shutil.copyfile(REPO / source, out / name)
+    return {name: sha256(out / name) for name in BUNDLE_NOTICES}
+
+
 def make_bundle(args):
     """Offline bundle: one JSON beside runtime parts and unpacked weights (docs/desktop.md, section 离线包格式)."""
     from rift_frame import setup
@@ -183,7 +198,7 @@ def make_bundle(args):
     out.mkdir(parents=True, exist_ok=True)
     platform = OS + "-x64-cu130"
     info = dict(schema="rift-frame-offline-bundle", schema_version=1, release=VERSION, platform=platform, runtime=None, models=[])
-    sums = {}
+    sums = bundle_notices(out)
     if args.runtime_manifest:
         manifest = json.loads(args.runtime_manifest.read_text(encoding="utf-8"))
         if manifest.get("release") != VERSION:

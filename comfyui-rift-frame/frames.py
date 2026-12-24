@@ -1,10 +1,10 @@
-"""Only reference preparation and lossless raw output run inside ComfyUI."""
-import json
+"""Reference preparation and lossless raw output."""
 from pathlib import Path
+
 import numpy as np
 from PIL import Image
-from . import core
-from .recipe import identifier
+
+from .files import digest, identifier, prepare_reference, write_json
 
 
 class RiftFrameReference:
@@ -29,18 +29,6 @@ class RiftFrameReference:
         return (torch.from_numpy(np.asarray(result).astype(np.float32) / 255)[None],)
 
 
-def prepare_reference(image, background, width, height, *, allow_upscale=True):
-    """Fit an RGBA reference onto the key-colour canvas; both H3 engines feed this exact image."""
-    image = image.convert("RGBA")
-    scale = min(width / image.width, height / image.height)
-    if not allow_upscale:
-        scale = min(scale, 1.0)
-    image = image.resize((round(image.width * scale), round(image.height * scale)), Image.Resampling.NEAREST)
-    result = Image.new("RGBA", (width, height), (*core.rgb(background), 255))
-    result.alpha_composite(image, ((width - image.width) // 2, (height - image.height) // 2))
-    return result.convert("RGB")
-
-
 class RiftFrameRawFrames:
     CATEGORY = "Rift Frame"
     RETURN_TYPES = ("STRING",)
@@ -59,7 +47,7 @@ class RiftFrameRawFrames:
         target = Path(folder_paths.get_output_directory()) / "rift-frame" / identifier(run_id)
         # Never overwrite outputs or accept a frame count silently rounded by H3.
         target.mkdir(parents=True, exist_ok=False)
-        core.write_json(target / "request.json", dict(prompt=prompt, fps=fps, expected_frames=expected_frames))
+        write_json(target / "request.json", dict(prompt=prompt, fps=fps, expected_frames=expected_frames))
         if len(images) != expected_frames:
             raise ValueError("H3 frame count changed; output retained for diagnosis")
         raw = target / "raw"
@@ -69,8 +57,8 @@ class RiftFrameRawFrames:
             image = Image.fromarray(np.rint(frame.detach().cpu().numpy() * 255).clip(0, 255).astype(np.uint8))
             path = raw / f"{index:05d}.png"
             image.save(path)
-            records.append(dict(path=str(path.relative_to(target)), sha256=core.digest(path), index=index))
-        core.write_json(target / "raw.json", dict(schema_version=1, fps=fps, frames=records,
+            records.append(dict(path=str(path.relative_to(target)), sha256=digest(path), index=index))
+        write_json(target / "raw.json", dict(schema_version=1, fps=fps, frames=records,
                                                  generation_complete=True, visual_approval="pending"))
         # Free generation weights before the separate ToonOut worker is launched.
         import comfy.model_management
@@ -82,10 +70,3 @@ class RiftFrameRawFrames:
 
 
 NODE_CLASS_MAPPINGS = {"RiftFrameReference": RiftFrameReference, "RiftFrameRawFrames": RiftFrameRawFrames}
-try:
-    from .motion_ref.nodes import NODE_CLASS_MAPPINGS as MOTION_NODES
-except ImportError as error:  # pragma: no cover - reported by the runtime's node check
-    print("Rift Frame: reference motion nodes unavailable:", error)
-else:
-    NODE_CLASS_MAPPINGS.update(MOTION_NODES)
-NODE_DISPLAY_NAME_MAPPINGS = {k: k for k in NODE_CLASS_MAPPINGS}

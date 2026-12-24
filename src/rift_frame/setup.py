@@ -83,12 +83,25 @@ def checkout(path, url, revision):
 
 
 NODES = "data/custom_nodes/RiftFrame"
+PLUGIN = "comfyui-rift-frame"
 
 
-def write_nodes(runtime):
-    (runtime / NODES).mkdir(parents=True, exist_ok=True)
-    (runtime / NODES / "__init__.py").write_text(
-        "from rift_frame.comfy_nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS\n")
+def plugin_source():
+    """The separately licensed ComfyUI package: beside `src` in a checkout and `source` in the app, else in the wheel's share."""
+    beside = Path(__file__).resolve().parents[2] / PLUGIN
+    shared = Path(sys.prefix) / "share/rift-frame" / PLUGIN
+    for folder in (beside, shared):
+        if (folder / "__init__.py").is_file():
+            return folder
+    raise ValueError(f"This Rift Frame installation lacks its ComfyUI nodes ({shared}). Reinstall it.")
+
+
+def write_nodes(target):
+    """Copy the nodes into ComfyUI's custom_nodes. ComfyUI then runs them without the application on its path."""
+    target = Path(target)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(plugin_source(), target, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
 
 
 def refresh_nodes(runtime, ignored=()):
@@ -105,7 +118,7 @@ def refresh_nodes(runtime, ignored=()):
     if not importable:
         raise ValueError(f"{python or 'The runtime Python'} cannot import rift_frame. Install this release's wheel "
                          f"first: {python or '<runtime python>'} -m pip install --no-deps dist/rift_frame-*.whl")
-    write_nodes(runtime)
+    write_nodes(runtime / NODES)
     return dict(record, updated=[NODES])
 
 
@@ -139,7 +152,7 @@ def prepare(runtime, models_root, overrides=None, *, install_gpu=False, source_c
         # Caller provides the same built wheel in a separate explicit command.
     for name in ("input", "output", "temp", "user"):
         (runtime / name).mkdir(parents=True, exist_ok=True)
-    write_nodes(runtime)
+    write_nodes(runtime / NODES)
     paths = {}
     for row in models():
         if row["subdir"] != "toonout":

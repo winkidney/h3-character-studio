@@ -7,7 +7,7 @@ rift-frame assemble delivery.yaml --output output/jade-traveler-v1
 rift-frame verify output/jade-traveler-v1
 ```
 
-独立项目只交付相对路径资源包。hd-2d-godot 的私有场景不进入开源项目；以下接入发生在游戏自己的临时演示副本中。
+独立项目只交付相对路径资源包。hd-2d-godot 的私有场景不进入本仓库；以下接入发生在游戏自己的临时演示副本中。
 
 ## 临时接入
 

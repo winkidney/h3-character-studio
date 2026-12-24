@@ -8,7 +8,7 @@
 .venv/bin/python examples/video/build_review.py --root .
 ```
 
-输入必须显式准备在代码列出的本地制作目录：`output/jade-traveler-owned-surfaces-v8/`、`output/clean-frame-review-v8/`、历史失败样例和隔离 Godot 副本的 GPU 证据。这个剪辑示例消费本次案例的真实素材，不能冒充运行 H3 后自动得到完全相同的影片。游戏世界本身不在开源包中。
+输入必须显式准备在代码列出的本地制作目录：`output/jade-traveler-owned-surfaces-v8/`、`output/clean-frame-review-v8/`、历史失败样例和隔离 Godot 副本的 GPU 证据。这个剪辑示例消费本次案例的真实素材，不能冒充运行 H3 后自动得到完全相同的影片。游戏世界本身不在本仓库中。
 
 字体为 jibijibi-game 当前主界面及 HUD 使用的 Z Labs Pixel 12px 简体中文，原文件、来源 SHA256 和 SIL OFL 原文保留在 `fonts/`。原生 12px 单色字形用最近邻整数放大：主标题 60px、正文 36px、命令／图注 24px；镜头标题 36px、进度条标题 24px。检查实际文字覆盖，不使用字体回退。
 

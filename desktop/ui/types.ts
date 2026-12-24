@@ -185,6 +185,7 @@ declare global {
       reveal: (path: string) => Promise<boolean>;
       openOfflineDownloads: () => Promise<boolean>;
       openSlassgear: (pathSuffix?: string) => Promise<boolean>;
+      showLicenses: () => Promise<boolean>;
       matting: (project: string, source: string, label: string) =>
         Promise<{ok: true; result: {status: 'imported'|'cancelled'|'busy'; source?: string}} | {ok: false; issue: Issue}>;
       cadence: (request: {project: string; render: string; size: number; rate: number; label: string}) =>

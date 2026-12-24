@@ -38,6 +38,20 @@ def frame_motion_reference(image, bounds, layout):
     return result
 
 
+def prepare_reference(image, background, width, height, *, allow_upscale=True):
+    """Fit an RGBA reference onto the key-colour canvas; every H3 engine starts from this exact picture.
+
+    ComfyUI's RiftFrameReference node makes the same one (tests/test_comfy_plugin.py)."""
+    image = image.convert("RGBA")
+    scale = min(width / image.width, height / image.height)
+    if not allow_upscale:
+        scale = min(scale, 1.0)
+    image = image.resize((round(image.width * scale), round(image.height * scale)), Image.Resampling.NEAREST)
+    result = Image.new("RGBA", (width, height), (*core.rgb(background), 255))
+    result.alpha_composite(image, ((width - image.width) // 2, (height - image.height) // 2))
+    return result.convert("RGB")
+
+
 MASTER_SIZE, MASTER_HEIGHT = 768, 600
 MASTER_WIDTH = 7 * MASTER_SIZE // 8
 

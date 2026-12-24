@@ -17,7 +17,7 @@ import time
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-from rift_frame.comfy_nodes import prepare_reference  # noqa: E402
+from rift_frame.reference import prepare_reference  # noqa: E402
 from rift_frame.studio import tela  # noqa: E402
 
 MODEL_FILES = {

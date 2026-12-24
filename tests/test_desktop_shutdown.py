@@ -15,7 +15,8 @@ from unittest import mock
 import urllib.request
 
 from rift_frame import core, generation
-from rift_frame.studio import comfy_bridge, install, runtime, worker
+from comfy_plugin import plugin
+from rift_frame.studio import install, runtime, worker
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -265,7 +266,7 @@ class BridgeShutdownTest(unittest.IsolatedAsyncioTestCase):
         server = SimpleNamespace(routes=routes, app=SimpleNamespace(middlewares=[]),
                                  prompt_queue=SimpleNamespace(get_current_queue=lambda: (queued, [])))
         with mock.patch.dict(sys.modules, {"aiohttp": SimpleNamespace(web=web)}):
-            comfy_bridge.install_bridge(server, "id", "key")
+            plugin("bridge").install_bridge(server, "id", "key")
 
         async def command(path, **body):
             async def payload():

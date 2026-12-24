@@ -13,7 +13,7 @@ Rift Frame 从 0.9.0 起使用新名字，0.8.0 及更早的版本叫 H3 Charact
 - **Windows 安装**：安装包的应用标识随改名变了，Rift Frame 的安装程序认不出旧版，不会替换或卸载它，两者并存，开始菜单和桌面上的 H3 Character Studio 快捷方式也还在。确认 Rift Frame 能正常打开后，到 **设置 → 应用** 卸载 H3 Character Studio；卸载不会删除数据目录。固定到任务栏的旧图标要换成新的。
 - **Linux**：压缩包里的可执行文件改名为 `rift-frame-desktop`，桌面文件改为 `io.github.slassgear.rift-frame.desktop`；自己写的启动器或快捷方式要跟着改，旧的 AppImage 可以直接删除。
 - **离线包**：只认 `rift-frame-offline-*.json`。离线包本来就只能用于同版本的安装包，旧版的 `h3-offline-*.json` 不再适用；已经导入的权重和 tela 原地复用。
-- **ComfyUI 节点**：Studio 自带节点改名为 `RiftFrameReference`、`RiftFrameRawFrames` 和 `RiftFrameMotion…`，分类为 **Rift Frame**。自己保存的 ComfyUI 工作流里的旧节点（`H3Character…`、`H3Motion…`）要删掉后重新选新节点；升级前生成的任务用 **打开原生 ComfyUI** 时同样会显示缺节点。**按原设置重试** 会按新节点重新生成工作流，不受影响。
+- **ComfyUI 节点**：Studio 自带节点改名为 `RiftFrameReference`、`RiftFrameRawFrames` 和 `RiftFrameMotion…`，分类为 **Rift Frame**。自己保存的 ComfyUI 工作流里的旧节点（`H3Character…`、`H3Motion…`）要删掉后重新选新节点；升级前生成的任务用 **打开原生 ComfyUI** 时同样会显示缺节点。0.12.0 起 `RiftFrameMotionTimeline` 改读采样好的帧（输入为 `timeline` 和 `timeline_sha256`），自己保存的工作流里要重新添加这个节点。**按原设置重试** 会按新节点重新生成工作流，不受影响。
 - **升级前没完成的任务**：升级前已经提交给 ComfyUI、还没完成或结果未知的 H3 任务，升级后都显示 **结果未知**，详情说明它来自改名前的版本。点 **作废**，再点 **按原设置重试**；不会自动重送。还没提交的排队任务不受影响。
 - **命令行和开发变量**：命令只剩 `rift-frame`，Python 包名为 `rift-frame`（模块 `rift_frame`）。环境变量统一改用 `RIFT_FRAME_` 前缀（如 `RIFT_FRAME_PYTHON`、`RIFT_FRAME_DEV_RUNTIME`、`RIFT_FRAME_TELA_ENGINE`），旧的 `H3_STUDIO_…` 等不再读取。用 `rift-frame prepare-runtime` 准备过的环境：先把新版 wheel 装进它的 `venv`，再对同一目录只带 `--runtime` 运行一次 `rift-frame prepare-runtime --runtime <目录>`（venv 里还没有新 wheel 时会报错）。目录已准备过时，这条命令只补写新的节点目录 `data/custom_nodes/RiftFrame`，源码、依赖和模型路径不变；旧的 `H3CharacterStudio` 节点目录不再加载，可以删掉。
 
@@ -93,7 +93,7 @@ Studio 启动时向 `https://slassgear.com/downloads/h3-character-studio/latest.
 
 让动作卡跟着一段真人或参考视频做动作。不导入视频的工程画布不变。
 
-- **导入**：**添加动作 → 从参考视频创建…** 选一段 MP4、MOV、WebM、MKV 或 M4V（不超过 4 GB），Studio 新建一张单向自定义动作卡，并在角色参考卡下方出现 **参考动作** 卡；该卡也可直接 **导入视频**。视频复制进工程 `assets/`，由运行环境转出一段 VP9 预览供界面播放和拖动，原视频不改。每个工程最多 16 段。
+- **导入**：**添加动作 → 从参考视频创建…** 选一段 MP4、MOV、WebM、MKV 或 M4V（不超过 4 GB），Studio 新建一张单向自定义动作卡，并在角色参考卡下方出现 **参考动作** 卡；该卡也可直接 **导入视频**。视频复制进工程 `assets/`，再转出一段 VP9 预览供界面播放和拖动，原视频不改。读视频用固定版本的 FFmpeg 组件（和 tela、外部 H3 API 用的是同一份），没有时在首次使用参考视频时自动下载（约 57–82 MB）；离线使用要先导入带 FFmpeg 的离线包。每个工程最多 16 段。
 - **选片段**：在视频上定开始和结束（可取播放位置），填 **素材速度**：慢放素材填 0.3，Studio 按真实速度换算帧数，选出不超过的最大 H3 帧数（17k+5，22–260），并显示末尾不用的秒数。**镜头看到的是人物的** 正面、背面、左侧或右侧，用来提示哪个方向的卡适合骨骼控制。
 - **框人物与提取**：在片段首帧上拖框圈住人物（**整个画面** 适合单人、固定镜头）。选 **跟随部位**：全身、上半身、右臂或左臂，只跟部分时腿和站姿保持角色自己的。**提取骨骼** 是一项 GPU 任务（RT-DETR 跟踪 + SDPose 全身关键点），需要 **参考动作模型**。改片段、速度、框或跟踪方式都会作废已有骨骼。
 - **审阅**：原视频按真实速度循环，旁边是骨骼和叠加动图，下面列出有出界点或跳点的帧。**确认可用** 后卡片标为已确认；卡片在有骨骼控制动作卡依赖它且未确认时提示下一步。
@@ -137,6 +137,7 @@ Studio 启动时向 `https://slassgear.com/downloads/h3-character-studio/latest.
 - 离线包 JSON 本身不受信任。运行包清单必须等于安装包内固定的 SHA-256，每份权重的 id、大小、SHA-256 和路径必须与 `models.lock.json` 一致，所以离线包带不进别的权重或运行环境。
 - 导入时边读边校验。复制模式先写 `.part`，通过后再改名，不覆盖已有权重；原地使用先在原位置校验全部权重，再把 `models/` 设为模型目录，免得重复占用约 52 GB。用户自己放好的权重仍只按路径引用、不读内容；导入和下载的文件都校验后才用。
 - 运行包分卷直接流式解压，每片结束时核对哈希，不拼临时整包。失败时丢弃整个暂存目录，并指出出错的分卷。Studio 自己下载的分卷在安装后删除，用户离线目录里的文件不动。
+- 根目录总是附有 `LICENSE`、`THIRD_PARTY.md`、`MiniMax-H3-LICENSE.txt` 和 `NOTICE`。拷贝离线包时要一起保留；导入不检查它们。
 - 联网准备、导入和下载都在后台进行，显示进度，可以取消，再次开始时续传已下载的部分。镜像只改变下载地址，内容仍按固定哈希校验。
 
 安装运行包、tela 或 FFmpeg 时提示 **系统拒绝写入或移动** 某个文件（例如 `vcruntime140.dll`），通常是安全软件拦下了刚解压的程序文件。Studio 会先自动重试约 10 秒；仍被拒绝时，在安全软件的拦截或隔离记录里放行该文件，把提示中的 `workshop` 文件夹加入信任区，再重试。已下载的分卷会保留，不用重新下载。
@@ -173,7 +174,7 @@ Studio 启动时向 `https://slassgear.com/downloads/h3-character-studio/latest.
 - **不重复扣费**：每个任务只发送一次。没收到服务商确认的任务标为结果未知，不会自动重发；重启后只查询原任务。取消只是停止等待，服务商可能仍会完成并计费。
 - **key**：明文保存在 Studio 数据目录的 `api-keys.json`（Linux 上仅本人可读），不写进项目、任务记录和日志。
 
-制作离线包：在有完整权重和运行包的机器上执行 `python desktop/package.py offline-bundle --runtime-manifest <运行包清单> --models-root <模型目录> --output <空目录>`（分发时目录名用 `rift-frame-offline`），加 `--tela-archive <tela 压缩包> --ffmpeg-archive <FFmpeg 压缩包>` 可同时带上 tela 和它需要的 FFmpeg（两者都须与锁定的版本一致）。三项可任意组合。同一磁盘上用硬链接，不重复占用空间，并会生成 `SHA256SUMS.txt`。离线包超过 GitHub Release 的单文件上限，用网盘或移动硬盘分发。
+制作离线包：在有完整权重和运行包的机器上执行 `python desktop/package.py offline-bundle --runtime-manifest <运行包清单> --models-root <模型目录> --output <空目录>`（分发时目录名用 `rift-frame-offline`），加 `--tela-archive <tela 压缩包> --ffmpeg-archive <FFmpeg 压缩包>` 可同时带上 tela 和它需要的 FFmpeg（两者都须与锁定的版本一致）。三项可任意组合。同一磁盘上用硬链接，不重复占用空间，并会生成 `SHA256SUMS.txt`。许可文件会自动写入根目录并计入 `SHA256SUMS.txt`。离线包超过 GitHub Release 的单文件上限，由 SlassGear 通过官方网盘分发；自己制作的只能在本单位内部使用，不能转给他人，见 [LICENSE](../LICENSE)。
 - 任务和失败记录保存在工程。暂停派发不终止当前任务。已知原生任务可查询，未确认的提交不会自动再跑。取消或失败的任务可点 **按原设置重试**，用提交时冻结的参数和参考图重跑，结果是新版本；之后换过参考图的任务会注明，并多一个 **用当前参考图重新生成**（等待中的任务是 **用当前参考图重新排队**），它使用动作的当前设置；要用新配方，请在卡片上重新生成或加工。已结束的任务可以逐条 **移除记录**，或用 **清除已结束** 一次清掉，文件、生成的片段和版本都保留，进行中的任务不会被清除。**删除…** 和 **删除全部失败稿件** 则连文件一起永久删除，后者也包括已从列表清除的失败任务；删除已完成的任务会同时删除它生成的原片或版本。生成中途 ComfyUI 崩溃、Studio 被关闭或电脑睡眠后，H3 任务会显示 **结果未知**：先点 **查找原任务**；原 ComfyUI 已不在时（报 “Cannot find the original ComfyUI instance”）点 **作废** 不再等它，之后可按原设置重试，或直接 **移除记录**。作废不会停止仍在原 ComfyUI 里运行的任务。顶部的失败数只算还没重试、也没清除的失败。CUDA 内存不足时减少 H3 画布、帧数或步数，并在 GPU 空闲时重试。
 
 ## 命令行工具

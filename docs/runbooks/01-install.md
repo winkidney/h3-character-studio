@@ -45,6 +45,6 @@ make wheel
 .venv/bin/rift-frame doctor --runtime .runtime --url http://127.0.0.1:8197 --verify-models
 ```
 
-浏览器进入 `http://127.0.0.1:8197`。服务仅绑定本机，只加载项目自带两个节点，使用独立 input、output、temp、user 和数据库。默认 lowvram、reserve-vram=1、关闭预览、关闭节点缓存；不接管占用同一端口的服务。启动失败时保留日志并选一个未占用端口。
+浏览器进入 `http://127.0.0.1:8197`。服务仅绑定本机，只加载项目自带的 `RiftFrame` 节点目录（由 `comfyui-rift-frame/` 复制而来），使用独立 input、output、temp、user 和数据库。默认 lowvram、reserve-vram=1、关闭预览、关闭节点缓存；不接管占用同一端口的服务。启动失败时保留日志并选一个未占用端口。
 
 终止服务前通过 `/queue` 确认没有运行或排队作业，再在服务终端 Ctrl+C。观察命令退出不会取消 GPU 作业；不要为了重新观察而重启服务或重新提交。
