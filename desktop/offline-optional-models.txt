@@ -1,0 +1,24 @@
+Rift Frame {version} 离线包：可选模型（参考动作 / 参考视频）
+
+本离线包的 models 文件夹里已带上 0.6 新增的两组可选模型：
+- 参考动作模型（约 6.6 GB）：读取骨骼和骨骼控制
+  models/checkpoints/sdpose_wholebody_fp16.safetensors
+  models/diffusion_models/rt_detr_v4-x-hgnet_fp16.safetensors
+  models/model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors
+- 参考视频生成模型（约 36 GB）：Singularity Ref2VA 和 turbo LoRA
+  models/diffusion_models/Minimax-h3_Singularity_ref2va_v1.3_int8.safetensors
+  models/loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors
+只用参考动作的话，可以不下载参考视频那两个文件。
+
+一键使用：
+设置 → H3 生成 → 选择离线包… → 选 rift-frame-offline 里的 rift-frame-offline-v{version}-windows-x64-cu130.json
+→ 权重的使用方式选「原地使用」→ 导入。导入后两组可选模型自动就绪（请保留离线包的位置）。
+
+已经用「复制到模型目录」导入过的：
+- 重新导入一次并选「原地使用」；或
+- 把上面的文件按同样的子文件夹复制进你的模型目录；或
+- 在 设置 → H3 生成 → 参考动作模型 / 参考视频生成模型 里，逐个点「选择已有文件…」指向这里的文件。
+
+校验：SHA256SUMS-optional-models.txt
+许可：SDPose MIT；RT-DETR Apache-2.0；FunControlNet 与 turbo LoRA 使用 MiniMax H3 社区许可；
+Singularity Ref2VA 模型页标注 Apache-2.0，基于 MiniMax-H3。

@@ -11,10 +11,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  RUNTIME_TAG: v0.14.0
-  RUNTIME_PREFIX: h3-runtime-v0.14.0-windows-x64-cu130
-  # Known once the release is built; until it is updated the check below refuses the download.
-  RUNTIME_SHA256: 8d56e6d6012b437e6b7930badec2581beef129a8f9e20388fa30ce824473df2b
+  # Known once a release is built. After a version bump the check refuses the download until
+  # `python desktop/release.py pin-runtime` has written the new value.
+  RUNTIME_SHA256: 99c731909ba6517bb71a037e7815d52f9b43c628cd04935aca8824af9ea82a48
 
 jobs:
   windows:
@@ -25,6 +24,11 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Read the runtime release from the version
+        run: |
+          tag="v$(python -c "import json; print(json.load(open('desktop/package.json'))['version'])" | tr -d '\r')"
+          echo "RUNTIME_TAG=$tag" >> "$GITHUB_ENV"
+          echo "RUNTIME_PREFIX=h3-runtime-$tag-windows-x64-cu130" >> "$GITHUB_ENV"
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'

@@ -208,7 +208,7 @@ Studio 启动时向 `https://slassgear.com/downloads/h3-character-studio/latest.
 
 在目标平台先执行 `python desktop/package.py runtime --output desktop/release --cache BUILD_CACHE`，再执行 `python desktop/package.py desktop --output desktop/resources --cache BUILD_CACHE --runtime-manifest MANIFEST` 和 `npm --prefix desktop run pack`。`MANIFEST` 指前一步生成的平台 JSON，安装包内固定其 SHA-256。加 `--matting-tool DIR`（抠图工坊 `pnpm build:studio` 的 `output/studio`）会内置一份抠图工坊，首次离线也能打开；`offline-bundle` 同样接受这个参数，把工坊放进离线包的 `matting/`。`--cadence-tool DIR` 同样内置像素动画节拍台（beat-cel 的 `output/studio`，离线包里放在 `cadence/`），开发时用 `RIFT_FRAME_CADENCE_TOOL`。开发时可用 `RIFT_FRAME_MATTING_TOOL=DIR npm --prefix desktop start` 试用本地构建的工坊。运行包构建复用检查过的依赖锁和固定 ComfyUI/BiRefNet 源码。Windows CI 的运行包验证使用 CPU 启动并检查真实节点，不是 CUDA 推理。
 
-Windows 安装与离线加工、Linux 真实生成都通过后才发布。Windows 本机 NVIDIA 完成模型导入、H3 推理和 ToonOut 导出（见下文 Windows 真机跟进）之前，不宣称 Windows GPU 已验证。发布前核对各平台 Release `SHA256SUMS` 及真实样品。先把 main 和发布分支推送到 GitHub，再执行 `gh release create <tag> --draft --target <发布分支的提交 SHA>`，否则草稿指向一个 GitHub 上没有的提交。`desktop.yml` 只在草稿的目标等于所构建提交的 SHA 时上传资源，所以这里填 SHA，不填分支名。大肥鱼的 [制作与质检记录](../examples/authoring/whale-girl/README.md) 说明了母版来源、动作选择和逐帧验证。输出报告不代表视觉批准，不覆盖其他工程的正式美术资源。
+Windows 安装与离线加工、Linux 真实生成都通过后才发布。Windows 本机 NVIDIA 完成模型导入、H3 推理和 ToonOut 导出（见下文 Windows 真机跟进）之前，不宣称 Windows GPU 已验证。发布前核对各平台 Release `SHA256SUMS` 及真实样品。发布步骤见[发布](releasing.md)。大肥鱼的 [制作与质检记录](../examples/authoring/whale-girl/README.md) 说明了母版来源、动作选择和逐帧验证。输出报告不代表视觉批准，不覆盖其他工程的正式美术资源。
 
 ### 抠图工坊与节拍台接口
 

@@ -2,7 +2,7 @@ name: Native desktop release candidates
 
 on:
   push:
-    branches: [release/desktop-studio-v0.14]
+    branches: ['release/desktop-studio-v*']
   workflow_dispatch:
 
 permissions:
@@ -11,9 +11,6 @@ permissions:
 concurrency:
   group: desktop-candidate-${{ github.ref }}
   cancel-in-progress: true
-
-env:
-  RELEASE_TAG: v0.14.0
 
 jobs:
   native:
@@ -35,6 +32,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Read the release tag from the version
+        run: echo "RELEASE_TAG=v$(python -c "import json; print(json.load(open('desktop/package.json'))['version'])")" | tr -d '\r' >> "$GITHUB_ENV"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'

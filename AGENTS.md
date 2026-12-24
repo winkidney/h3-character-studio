@@ -9,4 +9,6 @@
 
 桌面版和 `rift-frame` 命令的功能必须对齐，改动能力前先读 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
+发布新版本按 [docs/releasing.md](docs/releasing.md) 执行，从构建一直做到离线包和官网。
+
 用 Studio 写 H3 提示词、做待机动画、抠图或导出前，先读 [docs/pixel-animation-guide.md](docs/pixel-animation-guide.md)。
