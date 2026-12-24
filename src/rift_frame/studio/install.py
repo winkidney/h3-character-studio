@@ -21,7 +21,7 @@ from ..workflow import COMFY_REVISION, NODE_REVISION
 from .messages import Notice
 from .web_tools import STALE_STAGING, remove_tree
 
-RELEASE = "v0.11.0"
+RELEASE = "v0.12.0"
 RELEASE_ASSETS = f"https://github.com/SlassGear/rift-frame/releases/download/{RELEASE}/"
 MODEL_ENDPOINT = "https://huggingface.co"
 CHUNK_CAP = 1536 * 1024**2

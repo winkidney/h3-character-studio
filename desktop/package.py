@@ -18,7 +18,7 @@ sys.path.insert(0, str(REPO / "src"))
 from rift_frame.setup import PLUGIN
 from rift_frame.workflow import COMFY_REVISION, NODE_REVISION
 
-VERSION = "v0.11.0"
+VERSION = "v0.12.0"
 PYTHON_VERSION = "3.12.12"
 PACK_LIMIT = 1536 * 1024**2
 OS = "windows" if sys.platform == "win32" else "linux"

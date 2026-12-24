@@ -11,8 +11,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  RUNTIME_TAG: v0.11.0
-  RUNTIME_PREFIX: h3-runtime-v0.11.0-windows-x64-cu130
+  RUNTIME_TAG: v0.12.0
+  RUNTIME_PREFIX: h3-runtime-v0.12.0-windows-x64-cu130
+  # Known once the release is built; until it is updated the check below refuses the download.
   RUNTIME_SHA256: 5aeaa1724d9eed005d5a7aaf71b1c7e5e55ec676d28c7d78c4e23de90e3e202c
 
 jobs:
