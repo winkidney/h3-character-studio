@@ -3276,7 +3276,8 @@ test('a reference video becomes a project card, drives a motion card and needs i
     await settings.getByText('Download sources (optional mirrors)',{exact:true}).click();
     await expect(settings.getByRole('radio',{name:'Automatic'})).toBeChecked();
     await expect(settings.getByText('modelscope.cn → hf-mirror.com → huggingface.co')).toBeVisible();
-    await expect(settings.getByText('edgeone.gh-proxy.com → hk.gh-proxy.com → github.com')).toBeVisible();
+    // Only installers pin a runtime pack; a source checkout has nothing to download there.
+    if((await state(page)).pack.installable)await expect(settings.getByText('edgeone.gh-proxy.com → hk.gh-proxy.com → github.com')).toBeVisible();
     const address=settings.getByRole('textbox',{name:'Model weights (Hugging Face compatible)'});
     await expect(address).toHaveCount(0);
     await page.screenshot({path:testInfo.outputPath('sources-automatic.png'),animations:'disabled'});

@@ -313,7 +313,7 @@ class ModelFallbackTest(unittest.TestCase):
             self.assertIn(text, install.network_detail(raised.exception))
 
     def crawl(self, wait):
-        """Two bytes at a time, `wait` seconds apart."""
+        """Two bytes at a time, `wait` seconds apart; the clock on Windows ticks every 16 ms."""
         def reply(offset):
             answer, body = Answer(self.BODY, offset), self.BODY[offset:]
             blocks = iter([body[i:i + 2] for i in range(0, len(body), 2)])
@@ -334,14 +334,14 @@ class ModelFallbackTest(unittest.TestCase):
         self.assertEqual([host for host, _ in self.asked], [first, second, github])
         self.arrived()
         with patch.object(install, "SLOW_WINDOW", 0), patch.object(install, "SLOW_RATE", 10**12):
-            self.fetch({first: [self.crawl(.01)], second: [self.whole]}, urls=urls)
+            self.fetch({first: [self.crawl(.05)], second: [self.whole]}, urls=urls)
             self.assertEqual(self.asked, [(first, 0), (second, 2)])
             self.arrived()
             # Slow everywhere means a slow connection: the fastest source finishes the file.
-            self.fetch({first: [self.crawl(.1)], second: [self.crawl(.01)] * 2, github: [self.missing]}, urls=urls)
+            self.fetch({first: [self.crawl(.3)], second: [self.crawl(.05)] * 2, github: [self.missing]}, urls=urls)
             self.assertEqual(self.asked, [(first, 0), (second, 2), (github, 4), (second, 4)])
             self.arrived()
-            self.fetch({"x.test": [self.crawl(.01)]}, urls=["https://x.test/x.bin"])
+            self.fetch({"x.test": [self.crawl(.05)]}, urls=["https://x.test/x.bin"])
             self.arrived()
 
     def test_the_runtime_manifest_falls_back_when_a_mirror_fails_or_sends_something_else(self):
