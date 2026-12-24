@@ -186,6 +186,11 @@ class ModelSourceTest(unittest.TestCase):
                          "https://modelscope.cn/models/someone/copy/resolve/master/checkpoints/x.safetensors")
         self.assertIn("/Comfy-Org/SDPose/", install.model_url("https://hf-mirror.com", item))
 
+    def test_toonout_comes_from_the_copy_on_modelscope_and_from_its_authors_elsewhere(self):
+        item = next(m for m in install.setup.models() if m["id"] == "toonout")
+        self.assertIn("/models/winkidney/toonout/resolve/master/", install.model_url(install.MODELSCOPE, item))
+        self.assertIn("huggingface.co/joelseytre/toonout/resolve/" + item["revision"], install.model_url(install.MODEL_SOURCES[-1], item))
+
 
 class Answer:
     """One scripted reply of a download source: `sent` bytes, then an optional dropped connection."""
