@@ -62,6 +62,42 @@ class StabilizeTests(unittest.TestCase):
         np.testing.assert_array_equal(out[:, :, :40], base[:, :, :40])
         self.assertEqual(out[12, 75, 15, 3], 255)
 
+    def test_an_outline_that_blinks_back_and_forth_settles(self):
+        for use_box in (False, True):
+            for period in (2, 3, 4):
+                with self.subTest(use_box=use_box, period=period):
+                    frames = []
+                    for t in range(24):
+                        a = np.zeros((1024, 1024, 4), np.uint8)
+                        a[200:800, 400:600] = (90, 60, 160, 255)
+                        # A column of outline cells covered fully, then by 3/8, in a repeating pattern.
+                        a[300:700, 392:400 if t % period < max(1, period // 2) else 395] = (20, 10, 30, 255)
+                        frames.append(a)
+                    base, out = self.run_clip(frames, use_box=use_box)
+                    before, after = (cells(x[128])[:, 38:87, 49, 3] > 0 for x in (base, out))
+                    self.assertTrue((before != np.roll(before, 1, 0)).any())
+                    self.assertFalse((after != np.roll(after, 1, 0)).any())
+
+    def test_thin_lines_of_a_still_picture_stay(self):
+        a = clip(count=1, side=512)[0]
+        # 1 px strands on the character through cell centers: a quarter of each 4 px cell, kept by nearest neighbor.
+        a[20:50, 122:123] = (20, 10, 30, 255)
+        a[102:103, 150:200] = (20, 10, 30, 255)
+        base, out = self.run_clip([a] * 24)
+        np.testing.assert_array_equal(cells(out[128]), cells(base[128]))
+
+    def test_the_ends_of_a_one_shot_and_a_real_last_frame(self):
+        frames = clip()
+        for t in (0, 29):
+            frames[t][150:152, 98:100] = (255, 255, 255, 255)
+        out = cells(self.run_clip(frames, loop=False)[1][128])
+        self.assertFalse(out[:, 75, 49, 3].any())
+        frames = clip()
+        frames[-1][10:14, 10:14] = (255, 255, 255, 255)   # a loose spark on the last frame only, nothing else differs
+        out = cells(self.run_clip(frames)[1][128])
+        self.assertEqual(out[-1, 6, 6, 3], 255)
+        self.assertEqual(out[0, 6, 6, 3], 0)
+
     def test_every_size_and_uneven_crops(self):
         frames = [a[:510, :510] for a in clip(count=5, side=512)]
         base, out = self.run_clip(frames, sizes=(64, 128, 256))

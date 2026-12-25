@@ -3,9 +3,9 @@
 Every frame is sampled on its own, so an outline that moves by a fraction of a cell between frames turns sprite pixels on
 and off. That shows most where nothing else moves. Each cell is handled by how much its surroundings change:
 
-- still: a state must outlast `HOLD` frames to show (temporal median);
+- still: a state must outlast `HOLD - 1` frames to show (a weighted vote over the frames around it);
 - slow, such as breathing: the original frame is steadied against its motion-matched neighbours before sampling, then
-  leftover one-frame dots are repaired;
+  leftover one-frame dots are repaired and a short vote fixes cells that blink back and forth;
 - fast, such as swings and effects: the sampled cell stays as it is.
 
 Dots detached from the character (snow, sparks, drops) are never touched. Only numpy and Pillow: the packaged worker
@@ -22,7 +22,7 @@ from .aw import sample
 
 GRID = 128            # motion is judged once on this grid, for every sprite size
 STILL, FAST = 20, 60  # blurred change (0-255) up to which a cell is still, and above which it is fast
-HOLD = 3              # frames a state must outlast in still areas
+HOLD, SLOW = 4, 2      # still and slow areas vote over this many frames on each side
 MATCH, REACH, BLOCK = 384, 4, 8  # motion search: working size, reach and block side in pixels
 BAND = 256            # rows per step at source size, to bound memory on large canvases
 
@@ -69,20 +69,22 @@ def label(mask):
     return out.reshape(mask.shape), np.bincount(out)
 
 
-def body(solid):
+def body(solid, check=lambda: None):
     """The largest component of each frame: the character without loose effects."""
     out = np.zeros_like(solid)
     for t, mask in enumerate(solid):
+        check()
         if mask.any():
             labels, sizes = label(mask)
             out[t] = labels == 1 + sizes[1:].argmax()
     return out
 
 
-def small(mask, limit=3):
+def small(mask, check, limit=3):
     """Only the groups of at most `limit` cells: a larger patch that changes together is motion or an effect."""
     out = np.zeros_like(mask)
     for t, frame in enumerate(mask):
+        check()
         if frame.any():
             labels, sizes = label(frame)
             out[t] = frame & (sizes <= limit)[labels]
@@ -94,27 +96,6 @@ def coverage(image, size):
     return np.asarray(image.getchannel("A").resize((size, size), Image.Resampling.BOX), np.float32) / 255
 
 
-def solid_colors(image, size):
-    """The opaque source color nearest each cell center, and where a cell has one; never a blend."""
-    a = np.asarray(image)
-    scale = image.width / size
-    steps = min(int(np.ceil(scale)), 8)
-    offsets = ((np.arange(steps) + .5) / steps - .5) * scale
-    center = (np.arange(size) + .5) * scale
-    points = sorted(((y, x) for y in offsets for x in offsets), key=lambda p: p[0] ** 2 + p[1] ** 2)
-    out = np.zeros((size, size, 3), np.uint8)
-    found = np.zeros((size, size), bool)
-    for limit in (200, 128):  # an almost opaque pixel carries less background
-        for y, x in [(0, 0), *points]:
-            pick = a[(center + y).astype(int)[:, None], (center + x).astype(int)[None]]
-            new = ~found & (pick[..., 3] >= limit)
-            out[new] = pick[new][:, :3]
-            found |= new
-            if found.all():
-                return out, found
-    return out, found
-
-
 class Clip:
     """The square crops of one clip at source size, read on demand: a long clip does not fit in memory."""
 
@@ -123,9 +104,8 @@ class Clip:
         self.kept = OrderedDict()
         self.closed = False
         if loop and count > 2:
-            first, last = (premultiplied(np.asarray(self.frame(i))) for i in (0, count - 1))
-            # Some loops end on a copy of their first frame. Counted twice, it would outvote its neighbours.
-            self.closed = float(np.abs(first - last).mean()) < .05
+            # Some loops end on an exact copy of their first frame. Counted twice, it would outvote its neighbours.
+            self.closed = np.array_equal(np.asarray(self.frame(0)), np.asarray(self.frame(count - 1)))
             self.count -= self.closed
 
     def at(self, t):
@@ -138,6 +118,16 @@ class Clip:
                 self.kept.popitem(last=False)
         self.kept.move_to_end(t)
         return self.kept[t]
+
+    def window(self, t, reach):
+        """The frames within `reach` of t and their weights; the outermost two count half, so a vote over an even
+        number of frames ends in the same place for every frame of a pattern that repeats every 2, 4 or 8 frames."""
+        rows = [(t + d, .5 if abs(d) == reach else 1.) for d in range(-reach, reach + 1)]
+        if self.loop:
+            rows = [(u % self.count, w) for u, w in rows]
+        else:  # a one-shot has nothing before its first frame or after its last
+            rows = [(u, w) for u, w in rows if 0 <= u < self.count]
+        return [u for u, _ in rows], np.array([w for _, w in rows], np.float32)[:, None, None]
 
     def shift(self, stack, by):
         return stack[[self.at(t + by) for t in range(self.count)]]
@@ -225,31 +215,38 @@ def steadied(frame, before, after):
     return Image.fromarray(out)
 
 
-def repair(clip, solid, color, cover, where):
+def repair(clip, solid, color, cover, where, check):
     """Undo dots that last one frame: on the character only, and only where the original edge is undecided."""
     before, after = clip.shift(solid, -1), clip.shift(solid, 1)
     c = color.astype(np.int16)
     last, following = clip.shift(c, -1), clip.shift(c, 1)
     flash = (np.abs(last - following).max(-1) <= 40) & (np.minimum(np.abs(c - last).max(-1), np.abs(c - following).max(-1)) >= 80)
-    dot = small(solid & ~before & ~after & body(solid)) & (cover < .8) & where
-    hole = small(~solid & before & after) & (cover > .2) & where
-    tint = small(solid & before & after & flash) & where
+    dot = small(solid & ~before & ~after & body(solid, check), check) & (cover < .8) & where
+    hole = small(~solid & before & after, check) & (cover > .2) & where
+    tint = small(solid & before & after & flash, check) & where
     fill = hole | tint
     return (solid & ~dot) | hole, np.where(fill[..., None], last, c).astype(np.uint8)
 
 
-def hold(clip, solid, color, frames):
-    """Temporal median of the outline; the color is the window's most typical one, always a color that was there."""
-    if not frames:
+def hold(clip, solid, color, vote, share, reach, step, *, own=False):
+    """Each cell takes the weighted majority of `vote` around its frame, ties going to the average coverage `share`;
+    its color is the window's most typical one, always a color that was there. With `own`, a cell that was already
+    solid keeps its own color: where things move, a neighbour's color would trail behind."""
+    if not reach:
         return solid, color
     out, tint = solid.copy(), color.copy()
     for t in range(clip.count):
-        window = [clip.at(t + d) for d in (0, *(s * d for d in range(1, frames + 1) for s in (-1, 1)))]
+        step(t)
+        window, weight = clip.window(t, reach)
+        score = (vote[window] * weight).sum(0) / weight.sum()
+        tie = np.abs(score - .5) < 1e-4
+        out[t] = (score > .5) | (tie & ((share[window] * weight).sum(0) / weight.sum() >= .5))
         on, c = solid[window], color[window].astype(np.int16)
-        out[t] = on.sum(0) > frames
         cost = np.stack([(np.abs(c - own).sum(-1, dtype=np.int32) * on).sum(0) for own in c])
         cost[~on] = 1 << 30
-        tint[t] = np.take_along_axis(c, cost.argmin(0)[None, ..., None], 0)[0]
+        pick = np.take_along_axis(c, cost.argmin(0)[None, ..., None], 0)[0]
+        keep = ~on.any(0) | (solid[t] if own else False)
+        tint[t] = np.where(keep[..., None], color[t], pick)
     return out, tint
 
 
@@ -269,16 +266,16 @@ def stabilize(load, sprites, *, loop, use_box, cancelled=lambda: False, progress
         steady = steadied(frame, before, after)
         rows = {}
         for size in sprites:
+            # Sampled as the frame was, so a thin line kept by nearest neighbor is not lost here.
             if use_box:
                 a = np.asarray(sample.sample(steady, size, (0, 0, steady.width, steady.height))[0])
-                solid, color = a[..., 3] > 0, a[..., :3]
+                solid, share = a[..., 3] > 0, coverage(steady, size)
+                vote = share
             else:
-                color, found = solid_colors(steady, size)
-                share = coverage(steady, size)
-                center = np.asarray(steady.resize((size, size), Image.Resampling.NEAREST))[..., 3] >= 128
-                # A cell covered by exactly half goes with plain sampling, or a straight edge would shift by a cell.
-                solid = np.where(np.abs(share - .5) < .01, center, share > .5) & found
-            rows[size] = solid, color, coverage(frame, size)
+                a = np.asarray(steady.resize((size, size), Image.Resampling.NEAREST))
+                solid, share = a[..., 3] >= 128, coverage(steady, size)
+                vote = solid.astype(np.float32)
+            rows[size] = solid, a[..., :3], coverage(frame, size), vote, share
         return soften(frame), rows
 
     done = []
@@ -289,21 +286,38 @@ def stabilize(load, sprites, *, loop, use_box, cancelled=lambda: False, progress
                 raise InterruptedError("Pixel processing cancelled")
             batch = [tuple(clip.frame(clip.at(t + d)) for d in (0, -1, 1)) for t in range(start, min(start + lanes, n))]
             done += pool.map(work, batch)
-            progress(len(done), n)
+            progress(len(done), n * (1 + 2 * len(sprites)))
     level = change(clip, np.stack([soft for soft, _ in done]))
-    frames = min(HOLD if n >= 8 * HOLD else 2, (n - 1) // 2)
-    result = {}
-    for size, original in base.items():
+    reach = min(HOLD if n >= 3 * HOLD else SLOW, (n - 1) // 2)
+    slow = min(SLOW, reach)
+
+    def check():
         if cancelled():
             raise InterruptedError("Pixel processing cancelled")
-        solid, color, cover = (np.stack([rows[size][i] for _, rows in done]) for i in range(3))
+
+    def step(index):
+        def tick(t):
+            check()
+            if t % 8 == 7 or t == n - 1:
+                progress(n * (1 + index) + t + 1, n * (1 + 2 * len(sprites)))
+        return tick
+
+    result = {}
+    for index, (size, original) in enumerate(base.items()):
+        check()
+        solid, color, cover, vote, share = (np.stack([rows[size][i] for _, rows in done]) for i in range(5))
         start = original[..., 3] > 0, original[..., :3]
         moving, fast = area(level, STILL, size), area(level, FAST, size)
-        figure = body(start[0])
-        now = choose(dilate(figure | body(solid)), (solid, color), start)
-        now = repair(clip, *now, cover, ~fast)
-        now = choose(~moving & dilate(figure), hold(clip, *now, frames), now)
-        now = repair(clip, *now, cover, ~fast)
+        figure = body(start[0], check)
+        now = choose(dilate(figure | body(solid, check)), (solid, color), start)
+        now = repair(clip, *now, cover, ~fast, check)
+        # The vote follows what was repaired, and the plain sampling outside the character.
+        vote = np.where(now[0] != solid, now[0], vote)
+        near = dilate(figure)
+        still = hold(clip, *now, vote, share, reach, step(2 * index))
+        steady = hold(clip, *now, vote, share, slow, step(2 * index + 1), own=True)
+        now = choose(~moving & near, still, choose(moving & ~fast & near, steady, now))
+        now = repair(clip, *now, cover, ~fast, check)
         now = choose(~fast, now, start)
         out = np.concatenate([now[1], now[0][..., None] * np.uint8(255)], -1)
         out[~now[0]] = 0
