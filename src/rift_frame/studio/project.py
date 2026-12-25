@@ -405,6 +405,7 @@ class Project:
             row["source"] = spec["source"].get("id")
             options = spec.get("options", {})
             row["edge_finish"] = options.get("edge_finish", False)
+            row["stabilize"] = options.get("stabilize", False)
             if spec["source"].get("mode") == "toonout":
                 row["max_edge_fit_error"] = options.get("max_edge_fit_error", DEFAULT_MAX_EDGE_FIT_ERROR)
         return row

@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image, UnidentifiedImageError
 
 from ..core import contained, digest, write_json
-from . import locomotion, tail_sway
+from . import locomotion, stabilize, tail_sway
 from .aw import chroma, dark_edges, direct, motion_constraints, sample
 from .aw.core import export_frames
 from .messages import Notice, Progress
@@ -56,6 +56,8 @@ def options_from_draft(mode, settings, *, loop=True):
         options["motion_regions"] = regions
     if "finish" in settings:
         options["edge_finish"] = settings["finish"]
+    if "stabilize" in settings:
+        options["stabilize"] = settings["stabilize"]
     if mode == "toonout":
         if "edge" in settings:
             options["max_edge_fit_error"] = float(text("edge"))
@@ -100,6 +102,10 @@ def freeze_options(source, options, *, new_job=False):
         options["dark_edge_repair"] = dark_edges.parameters(options.get("dark_edge_repair"))
     elif "dark_edge_repair" in options:
         raise ValueError("Dark edge settings require edge finishing on a ToonOut source")
+    if type(options.get("stabilize", False)) is not bool:
+        raise ValueError("Flicker reduction must be on or off")
+    if not options.get("stabilize"):
+        options.pop("stabilize", None)
     return options
 
 
@@ -378,6 +384,8 @@ def process(root, target, source, options, *, recovered=None, repaired=None, can
         paths = verified(root, repaired["frames"])
     else:
         paths = raw if recovered is None else verified(root, recovered)
+    if options.get("stabilize"):
+        finishing = {**finishing, "stabilized": True}
     if len(paths) != len(raw):
         raise ValueError("Recovered sequence does not cover the original")
     target.mkdir(parents=True, exist_ok=False)
@@ -418,6 +426,15 @@ def process(root, target, source, options, *, recovered=None, repaired=None, can
             check_silhouette(frame, open_sides)
             by_size[size].append(frame)
         progress(Progress("progress.resize", f"Resizing {i + 1}/{len(chosen)}", {"count":i + 1, "total":len(chosen)}))
+    if options.get("stabilize"):
+        by_size = stabilize.stabilize(
+            lambda i: read_png(paths[chosen[i]]).convert("RGBA").crop(crop), by_size,
+            loop=options.get("loop", True), use_box=use_box, cancelled=cancelled,
+            progress=lambda done, total: progress(
+                Progress("progress.stabilize", f"Reducing flicker {done}/{total}", {"count": done, "total": total})))
+        for frames in by_size.values():
+            for frame in frames:
+                check_silhouette(frame, open_sides)
     motion = None
     if "foot_contact" in options:
         by_size[128], motion = locomotion.register(by_size[128], options["foot_contact"])

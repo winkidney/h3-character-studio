@@ -83,7 +83,7 @@ export function Preview({project,picked}: {project:Project;picked:string}) {
           {render?.cadence.frames&&<Label className="toggle"><Checkbox data-testid="preview-whole" checked={whole}
             onCheckedChange={value=>setWhole(value===true)}/> {t('cadence.whole',{count:render.frame_count})}</Label>}</>}
         {variant&&peers.length>0&&<NativeSelect size="sm" aria-label={t('preview.compare')} value={peer?.id||''} onChange={e=>setComparison(e.target.value)}>
-          <option value="">{t('preview.another')}</option>{peers.map(r=><option key={r.id} value={r.id}>v{r.version?.number??0} · {t(`pixel.finish.${r.finishing?.mode??'nearest'}`)}</option>)}
+          <option value="">{t('preview.another')}</option>{peers.map(r=><option key={r.id} value={r.id}>v{r.version?.number??0} · {t(`pixel.finish.${r.finishing?.mode??'nearest'}`)}{r.finishing?.stabilized?' · '+t('pixel.stabilized'):''}</option>)}
         </NativeSelect>}
         <PreviewBackgroundSwitch/>
       </>}
@@ -100,7 +100,7 @@ export function Preview({project,picked}: {project:Project;picked:string}) {
           <img alt={t('preview.spriteFrame')} src={chosen.painted?asset(project.id,chosen.path):frameAsset(project,chosen.path)}/>
           {anchor && <i className="pivot" title={t('preview.footPivot')} style={{left:variant.pivot[0]*zoom,top:variant.pivot[1]*zoom}}/>}
         </div><figcaption>{t('preview.spriteCaption',{size:t('unit.px',{size}),approval:t(knownMessage(approval)?approval:'preview.unreviewed')})}
-          {render&&<> · {t(`pixel.finish.${render.finishing?.mode??'nearest'}`)}</>} <PostBadge project={project}/>{!whole&&<CadenceBadge render={render}/>}</figcaption></figure>}
+          {render&&<> · {t(`pixel.finish.${render.finishing?.mode??'nearest'}`)}{render.finishing?.stabilized&&<> · {t('pixel.stabilized')}</>}</>} <PostBadge project={project}/>{!whole&&<CadenceBadge render={render}/>}</figcaption></figure>}
         {peer&&<figure><div className="checker pixel-screen" style={{width:size*zoom,height:size*zoom}}>
           {previous?<img alt={t('preview.matched')} src={frameAsset(project,previous.path)}/>:<small>{t('preview.unmatched')}</small>}
         </div><figcaption>{t('preview.compareCaption',{version:peer.version?.number??0})}</figcaption></figure>}

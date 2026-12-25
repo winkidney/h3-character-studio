@@ -52,7 +52,7 @@ Every command beside what it does in the desktop app. Options: `rift-frame <comm
 | `source pin`, `source unpin` | Choose the raw clip | Otherwise the newest is used |
 | `source matte-export`, `source matte-import` | Matting workshop | ZIP exchange; the workshop itself needs a person |
 | `pixels run` | Process | Without targets: every clip not finished yet |
-| `pixels set` | Finishing settings | On a motion for all its clips, on a clip for that clip. Affects the next `pixels run` |
+| `pixels set` | Finishing settings | On a motion for all its clips, on a clip for that clip. Affects the next `pixels run`. `--stabilize` (off by default) removes pixels that flicker where the picture holds still |
 | `pixels failure` | Why matting failed | Suggests an `--edge` value |
 | `clip sheet` | Frame-by-frame preview | One numbered PNG; shows the palette pass when it is on |
 

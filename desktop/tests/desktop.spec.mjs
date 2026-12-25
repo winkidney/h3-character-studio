@@ -191,6 +191,9 @@ test('installed canvas applies version choices at once and exports what the card
     // Optional fields say so; a bad value is explained under the field and blocks rendering with a way back.
     await editor.locator('summary').filter({hasText:'Advanced finishing'}).first().click();
     const crop=editor.getByLabel('Square source crop',{exact:true});
+    const steady=editor.getByRole('checkbox',{name:'Reduce flicker in still areas'});
+    await expect(steady).not.toBeChecked();
+    await steady.check();
     await expect(editor.locator('.field-need.optional').first()).toBeVisible();
     await crop.fill('1,2');
     await expect(crop).toHaveAttribute('aria-invalid','true');
@@ -209,6 +212,8 @@ test('installed canvas applies version choices at once and exports what the card
     const result=(await state(page)).project.renders.find(r=>r.source===south.id&&r.version.number===2);
     expect(result).toBeTruthy();
     const older=before.renders.find(r=>r.source===south.id);
+    expect(result.finishing.stabilized).toBe(true);
+    expect(older.finishing.stabilized).toBeUndefined();
     const finished=panel.getByLabel('Finished version',{exact:true});
     // The finished version follows the newest render of the shown take until one is chosen.
     await expect(finished).toHaveValue('');
@@ -217,6 +222,7 @@ test('installed canvas applies version choices at once and exports what the card
     const dialog=page.getByRole('dialog');
     const sprite=dialog.getByRole('img',{name:'Rendered sprite frame'});
     await expect.poll(()=>sprite.evaluate(img=>img.naturalWidth)).toBe(128);
+    await expect(dialog.getByText(/Flicker reduced/)).toBeVisible();
     const frame=await sprite.getAttribute('src');
     await dialog.getByRole('button',{name:'Next frame'}).click();
     await expect(sprite).not.toHaveAttribute('src',frame);
@@ -284,7 +290,7 @@ test('installed canvas applies version choices at once and exports what the card
     await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
     const saved=(await state(page)).project;
     expect(saved.renders).toHaveLength(before.renders.length+1);
-    expect(saved.pixel_draft[south.id]).toMatchObject({start:'2',stop:'8'});
+    expect(saved.pixel_draft[south.id]).toMatchObject({start:'2',stop:'8',stabilize:true});
     expect(saved.canvas_draft.inputs[walk.id]).toBe(south.id);
     expect(saved.canvas_draft.export_ids).toEqual([older.id]);
     expect(saved.canvas_draft.export_skip).toEqual([walk.id+'/N']);

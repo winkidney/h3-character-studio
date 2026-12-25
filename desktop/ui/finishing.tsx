@@ -63,6 +63,8 @@ function PixelFields({value,edit,state,mode,source,problems}:{value:PixelSetting
         value={value.regions??''} onChange={e=>edit({regions:e.target.value})}/></Field>
       <Label className="toggle"><Checkbox checked={useBox} onCheckedChange={checked=>edit({finish:checked===true})}/>{t(toonout?'pixel.edgeBox':'pixel.boxSampling')}</Label>
       <small>{t(toonout?'pixel.edgeBoxHelp':'pixel.boxSamplingHelp')}</small>
+      <Label className="toggle"><Checkbox checked={value.stabilize??false} onCheckedChange={checked=>edit({stabilize:checked===true})}/>{t('pixel.stabilize')}</Label>
+      <small>{t('pixel.stabilizeHelp')}</small>
       {toonout&&<>
         <Field label={t('pixel.edgeFitLimit')} need="required" hint={t('pixel.edgeFitHelp',{value:edgeLimit.default})} error={error('edge')}>
           <Input type="number" inputMode="decimal" step="0.001" min={edgeLimit.min} max={edgeLimit.max}
