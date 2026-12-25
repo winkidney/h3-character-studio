@@ -373,7 +373,8 @@ def stabilize(load, sprites, *, loop, use_box, cancelled=lambda: False, progress
         figure = body(start[0], check)
         now = choose(dilate(figure | body(solid, check)), (solid, color), start)
         now = repair(clip, *now, cover, ~fast, check)
-        near = dilate(figure)
+        # Around the character in this frame or the next to it, so a part that jumps away for a frame can be held back.
+        near = dilate(figure | clip.shift(figure, -1) | clip.shift(figure, 1))
         still, slow_area = ~moving & near, moving & ~fast & near
         held = hold(clip, *now, share, reach, still, step(2 * index))
         steady = hold(clip, *now, share, slow, slow_area, step(2 * index + 1), own=True)
@@ -382,19 +383,18 @@ def stabilize(load, sprites, *, loop, use_box, cancelled=lambda: False, progress
         now = choose(~fast, now, start)
         # A thin strand that sweeps across cells shows in each only briefly, and steadying or voting can drop it; such a
         # strand stays as sampled. Judged on the sampled frames, as they are what steadying may have lost.
-        flipped = np.nonzero(now[0] != start[0])
-        if len(flipped[0]):
+        flipped = now[0] != start[0]
+        if flipped.any():
             check()
-            passing = np.zeros_like(now[0])
-            radius = 2 * max(1, size // GRID)  # the same distance on the source for every size
-            passing[tuple(c[moving_detail(clip, start[0], *runs(clip, start[0]), flipped, radius)] for c in flipped)] = True
+            radius = max(2, 4 * size // GRID)  # about the same distance on the source for every size
+            spread = lambda mask: [mask := dilate(mask) for _ in range(radius)][-1]
+            judged = np.nonzero(flipped)
+            passing = np.zeros_like(flipped)
+            passing[tuple(c[moving_detail(clip, start[0], *runs(clip, start[0]), judged, radius)] for c in judged)] = True
             passing &= ~small(passing, check, DETAIL - 1)
-            # The cells a restored strand just left or is about to take are empty as sampled too.
-            around = passing
-            for _ in range(radius):
-                around = dilate(around)
+            # The cells a passing strand just left or is about to take are empty as sampled too.
             left = clip.shift(start[0], -1) | clip.shift(start[0], 1)
-            now = choose(passing | (around & now[0] & ~start[0] & left), start, now)
+            now = choose(passing | (spread(passing) & now[0] & ~start[0] & left), start, now)
         out = np.concatenate([now[1], now[0][..., None] * np.uint8(255)], -1)
         out[~now[0]] = 0
         # Sampling already checked the canvas border; nothing new may appear on it.

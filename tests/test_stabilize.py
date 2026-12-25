@@ -97,7 +97,9 @@ class StabilizeTests(unittest.TestCase):
             # turns back at each end, resting on a cell or two there
             ("sways, box False", strand([200 + round(12 * math.sin(2 * math.pi * t / 16)) for t in range(32)]), False, True, 128),
             ("sways, box True", strand([200 + 4 * abs(t % 12 - 6) for t in range(24)]), True, True, 128),
-            # three cells a frame at 256
+            # three cells a frame, at 128 and at 256
+            ("sweeps fast", strand([200 + 12 * t for t in range(12)]), False, False, 128),
+            ("swings wide", strand([200 + round(28 * math.sin(2 * math.pi * t / 12)) for t in range(24)]), False, True, 128),
             ("sweeps fast at 256", strand([150 + 6 * t for t in range(24)], 2), False, False, 256),
         ]
         for name, frames, use_box, loop, size in cases:
@@ -105,6 +107,17 @@ class StabilizeTests(unittest.TestCase):
                 base, out = self.run_clip(frames, use_box=use_box, loop=loop, sizes=(size,))
                 band = slice(size * 80 // 128, size * 100 // 128)
                 np.testing.assert_array_equal(cells(out[size])[:, :, band, 3] > 0, cells(base[size])[:, :, band, 3] > 0)
+
+    def test_a_strand_that_jumps_away_for_a_frame_stays_in_place(self):
+        frames = []
+        for t in range(24):
+            a = np.zeros((512, 512, 4), np.uint8)
+            a[100:400, 200:300] = (90, 60, 160, 255)
+            y = 200 + (8 if t == 10 else 0)   # two cells away for one frame
+            a[y:y + 4, 300:420] = (20, 10, 30, 255)
+            frames.append(a)
+        base, out = self.run_clip(frames, loop=False)
+        np.testing.assert_array_equal(cells(out[128])[10, 50, 80:100, 3] > 0, True)
 
     def test_blinks_crawling_along_an_outline_go(self):
         # Each outline row, or run of four rows, blinks a frame after the one above: it looks like motion along the edge.
