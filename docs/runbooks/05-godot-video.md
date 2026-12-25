@@ -1,5 +1,7 @@
 # Godot 临时导入与录制
 
+> 🌐 [English](../en/runbooks/05-godot-video.md) | **简体中文**
+
 四方向行走、静态待机、法线和金属蒙版都通过人工审查后，填写 `delivery.template.yaml`。每方向明确颜色目录、法线目录和待机帧，四方向使用同一色板和 `[128,240]` 锚点。
 
 ```sh

@@ -1,5 +1,7 @@
 # 像素角色动画：给代理的规则
 
+> 🌐 [English](en/pixel-animation-guide.md) | **简体中文**
+
 代理用 Studio 写 H3 提示词、做 2D 像素待机动画、抠图和导出时，按下面的规则做。提示词怎么组装见[编辑 H3 提示词](desktop.md#编辑-h3-提示词)，验收方法见[角色动作验收](animation-quality.md)。
 
 ## 写提示词

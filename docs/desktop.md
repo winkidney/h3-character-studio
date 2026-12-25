@@ -1,5 +1,7 @@
 # SG-01 Rift Frame（像素角色工坊）桌面版
 
+> 🌐 [English](en/desktop.md) | **简体中文**
+
 Windows x64 下载 NSIS 的 `Rift-Frame-*-win-x64.exe`。Linux x64 下载 `Rift-Frame-*-linux-x64.AppImage`，赋予执行权限再打开。没有 FUSE 时，选择 `.tar.gz`，解压到自己的目录并运行 `rift-frame-desktop`。从 H3 Character Studio 升级见下一节。安装包含桌面和本地 CPU 加工环境，打开离线示例不需要账号、另外安装解释器或下载模型。预览版没有 Windows GPU 实测结论。
 
 ## 从 H3 Character Studio 升级
