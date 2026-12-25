@@ -1,5 +1,7 @@
 # 安装、模型与环境
 
+> 🌐 [English](../en/runbooks/01-install.md) | **简体中文**
+
 ## 工具环境
 
 准备 Linux x86_64、Python 3.12、Git、可运行 CUDA 13.0 PyTorch 的 NVIDIA 驱动，以及 FFmpeg。无需管理员安装项目，不修改系统 Python，不修改现有 ComfyUI。CPU 命令在项目 `.venv`，GPU 服务和抠图命令在独立 `.runtime/venv`。

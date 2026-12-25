@@ -1,5 +1,7 @@
 # ComfyUI 生成与动画提取
 
+> 🌐 [English](../en/runbooks/03-generation.md) | **简体中文**
+
 ## 冻结输入
 
 银饰少女流程的参数基线是 768×768、56 帧、24 FPS、40 步、simple scheduler、res_multistep sampler；首尾使用同一方向母版，27 帧处可加入同一母版作为中间引导。H3 合法帧数为 `17k+5`，最少 22。新角色先测试 right 方向，确认运动和设计后逐方向串行制作。

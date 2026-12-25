@@ -1,5 +1,7 @@
 # 互动设计与四方向母版
 
+> 🌐 [English](../en/runbooks/02-character-design.md) | **简体中文**
+
 先选定角色设计，再制作四方向。第一稿是 `examples/jade-traveler/concepts/right-v1.png`。用户要求保留整体、增加金属饰品并改双马尾，修订稿保存为 `right-v2.png`。用户于 2026-10-13 明确回复“用这一稿继续”，将其选为本次设计。
 
 ## 设计要点
