@@ -6,6 +6,7 @@ and off. That shows most where nothing else moves. Each cell is handled by how m
 - still: a state must outlast `HOLD` frames to show (a weighted vote over the frames around it);
 - slow, such as breathing: the original frame is steadied against its motion-matched neighbours before sampling, then
   leftover one-frame dots are repaired and a short vote fixes cells that blink back and forth;
+- a thin detail sweeping across cells (a swaying strand) keeps its sampled cells in either area;
 - fast, such as swings and effects: the sampled cell stays as it is.
 
 Dots detached from the character (snow, sparks, drops) are never touched. Only numpy and Pillow: the packaged worker
@@ -25,6 +26,7 @@ STILL, FAST = 20, 60  # blurred change (0-255) up to which a cell is still, and 
 HOLD, SLOW = 4, 2      # still and slow areas vote over this many frames on each side
 MATCH, REACH, BLOCK = 384, 4, 8  # motion search: working size, reach and block side in pixels
 BAND = 256            # rows per step at source size, to bound memory on large canvases
+DETAIL = 4            # cells that move on together, at least, to count as a passing detail rather than a blink
 
 
 def dilate(mask):
@@ -273,10 +275,11 @@ def runs(clip, state):
     return back, ahead
 
 
-def moving_detail(clip, state, back, ahead, cells):
-    """Which of `cells` (frame, y, x) hold a detail passing through rather than a blink: the state came from a
-    neighbouring cell that let it go when it arrived, and moves on to another that did not have it before. A pixel
-    that hops to a neighbour and back returns to where it came from, so that stays a blink."""
+def moving_detail(clip, state, back, ahead, cells, radius):
+    """Which of `cells` (frame, y, x) may hold a detail passing through: the state came from a cell within `radius`
+    that let it go when it arrived, and moves on to a cell that takes it when it leaves. A swaying strand may go back
+    the way it came. Only thin details hand their state over like this: a thick edge that grows or shrinks keeps its
+    inner cells. Single cells along an edge can blink in turn the same way, so the caller also asks for a group."""
     t, y, x = cells
     n, height, width = state.shape
     first, last = t - back[cells], t + ahead[cells]
@@ -287,16 +290,16 @@ def moving_detail(clip, state, back, ahead, cells):
     before, start, end, after = ((first - 1) % n, first % n, last % n, (last + 1) % n)
     own = state[cells]
     came, goes = ~opened, ~closed
-    for dy in range(-2, 3):
-        for dx in range(-2, 3):
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
             if dy == dx == 0:
                 continue
             ny, nx = y + dy, x + dx
             inside = (ny >= 0) & (ny < height) & (nx >= 0) & (nx < width)
             ny, nx = ny.clip(0, height - 1), nx.clip(0, width - 1)
             had, kept, held, took = (state[f, ny, nx] == own for f in (before, start, end, after))
-            came |= inside & opened & had & ~kept & ~(~held & took)
-            goes |= inside & closed & ~held & took & ~had
+            came |= inside & opened & had & ~kept
+            goes |= inside & closed & ~held & took
     return came & goes
 
 
@@ -363,17 +366,18 @@ def stabilize(load, sprites, *, loop, use_box, cancelled=lambda: False, progress
         still, slow_area = ~moving & near, moving & ~fast & near
         held = hold(clip, *now, share, reach, still, step(2 * index))
         steady = hold(clip, *now, share, slow, slow_area, step(2 * index + 1), own=True)
-        voted = choose(still, held, choose(slow_area, steady, now))
-        # A thin strand that crosses a cell per frame shows in each cell only briefly; keep it.
-        flipped = np.nonzero(voted[0] != now[0])
-        if len(flipped[0]):
-            check()
-            keep = np.zeros_like(now[0])
-            keep[tuple(c[moving_detail(clip, now[0], *runs(clip, now[0]), flipped)] for c in flipped)] = True
-            voted = choose(keep, now, voted)
-        now = voted
+        now = choose(still, held, choose(slow_area, steady, now))
         now = repair(clip, *now, cover, ~fast, check)
         now = choose(~fast, now, start)
+        # A thin strand that sweeps across cells shows in each only briefly, and steadying or voting can drop it; such a
+        # strand stays as sampled. Judged on the sampled frames, as they are what steadying may have lost.
+        flipped = np.nonzero(now[0] != start[0])
+        if len(flipped[0]):
+            check()
+            passing = np.zeros_like(now[0])
+            radius = 2 * max(1, size // GRID)  # the same distance on the source for every size
+            passing[tuple(c[moving_detail(clip, start[0], *runs(clip, start[0]), flipped, radius)] for c in flipped)] = True
+            now = choose(passing & ~small(passing, check, DETAIL - 1), start, now)
         out = np.concatenate([now[1], now[0][..., None] * np.uint8(255)], -1)
         out[~now[0]] = 0
         # Sampling already checked the canvas border; nothing new may appear on it.

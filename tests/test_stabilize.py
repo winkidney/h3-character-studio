@@ -1,3 +1,4 @@
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -81,19 +82,46 @@ class StabilizeTests(unittest.TestCase):
                     self.assertTrue((before != np.roll(before, 1, 0)).any())
                     self.assertFalse((after != np.roll(after, 1, 0)).any())
 
-    def test_a_thin_strand_passing_through_stays(self):
+    def test_thin_strands_that_move_stay(self):
+        def strand(rows, height=4):
+            frames = []
+            for y in rows:
+                a = np.zeros((512, 512, 4), np.uint8)
+                a[100:400, 200:300] = (90, 60, 160, 255)
+                a[y:y + height, 300:420] = (20, 10, 30, 255)
+                frames.append(a)
+            return frames
+        cases = [(f"slides a cell every {k} frames, box {box}", strand([(40 + t // k) * 4 for t in range(24)]), box, False, 128)
+                 for box in (False, True) for k in (1, 2)]
+        cases += [
+            # turns back at each end, resting on a cell or two there
+            ("sways, box False", strand([200 + round(12 * math.sin(2 * math.pi * t / 16)) for t in range(32)]), False, True, 128),
+            ("sways, box True", strand([200 + 4 * abs(t % 12 - 6) for t in range(24)]), True, True, 128),
+            # three cells a frame at 256
+            ("sweeps fast at 256", strand([150 + 6 * t for t in range(24)], 2), False, False, 256),
+        ]
+        for name, frames, use_box, loop, size in cases:
+            with self.subTest(name):
+                base, out = self.run_clip(frames, use_box=use_box, loop=loop, sizes=(size,))
+                band = slice(size * 80 // 128, size * 100 // 128)
+                np.testing.assert_array_equal(cells(out[size])[:, :, band, 3] > 0, cells(base[size])[:, :, band, 3] > 0)
+
+    def test_blinks_crawling_along_an_outline_go(self):
+        # Each outline row blinks one frame after the row above: it looks like motion along the edge, cell by cell.
+        frames = []
+        for t in range(24):
+            a = np.zeros((512, 512, 4), np.uint8)
+            a[100:400, 200:300] = (90, 60, 160, 255)
+            for r in range(75):
+                width = 4 if (t + r) % 3 == 0 else 1
+                a[100 + 4 * r:104 + 4 * r, 200 - width:200] = a[100 + 4 * r:104 + 4 * r, 300:300 + width] = (20, 10, 30, 255)
+            frames.append(a)
         for use_box in (False, True):
-            for frames_per_cell in (1, 2):
-                with self.subTest(use_box=use_box, frames_per_cell=frames_per_cell):
-                    frames = []
-                    for t in range(24):
-                        a = np.zeros((512, 512, 4), np.uint8)
-                        a[100:400, 200:300] = (90, 60, 160, 255)
-                        y = (40 + t // frames_per_cell) * 4   # one cell tall, a cell further down every step
-                        a[y:y + 4, 300:420] = (20, 10, 30, 255)
-                        frames.append(a)
-                    base, out = self.run_clip(frames, use_box=use_box, loop=False)
-                    np.testing.assert_array_equal(cells(out[128])[:, :, 80:100], cells(base[128])[:, :, 80:100])
+            with self.subTest(use_box=use_box):
+                base, out = self.run_clip(frames, use_box=use_box)
+                toggles = lambda x: int((cells(x)[..., 3] != np.roll(cells(x)[..., 3], 1, 0)).sum())
+                self.assertGreater(toggles(base[128]), 1000)
+                self.assertEqual(toggles(out[128]), 0)
 
     def test_box_keeps_the_timing_of_real_changes(self):
         def column(count, covered):
