@@ -120,7 +120,7 @@ export function TaskCenter({project,state,run,locate,details,recipe,restart,busy
           :job.edge_finish?'pixel.boxSampling':'pixel.finish.nearest')}{job.stabilize&&<> · {t('pixel.stabilized')}</>}</small>}
         {job.max_edge_fit_error!==undefined&&<small>{t('pixel.edgeFitUsed',{limit:job.max_edge_fit_error})}</small>}
         {job.progress&&<small>{translate(t,job.progress)}</small>}
-        <TaskProgress job={job}/>
+        <TaskProgress job={job} title={title}/>
         {job.issue&&<IssueText issue={job.issue}/>}
         {job.outdated&&!job.retried&&<p className="card-issue" data-testid="task-outdated">{t('reference.taskOutdated')}</p>}
         {job.detail&&<details className="diagnostics"><summary>{t('error.details')}</summary><p>{job.detail}</p></details>}

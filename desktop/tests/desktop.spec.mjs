@@ -164,9 +164,9 @@ test('installed canvas applies version choices at once and exports what the card
       const eta=page.getByTestId('card-eta');
       await expect(eta.first()).toBeVisible({timeout:60_000});
       await expect(tasks.getByTestId('task-progress').first()).toBeVisible();
-      await expect(tasks.getByTestId('task-eta').filter({hasText:/^Starts in /}).first()).toBeVisible({timeout:120_000});
+      await expect(tasks.getByTestId('task-eta').filter({hasText:/^Starts in |^Starting soon$/}).first()).toBeVisible({timeout:120_000});
       await tasks.screenshot({path:testInfo.outputPath('task-eta.png'),animations:'disabled'});
-      await expect(eta.filter({hasText:/ left · done at |^All done around |^Starts in /}).first()).toBeVisible({timeout:120_000});
+      await expect(eta.filter({hasText:/ left · done at |^Starts in |^Starting soon$/}).first()).toBeVisible({timeout:120_000});
       await expect(page.locator('.card-running .job-bar[data-known=true]').first()).toBeVisible({timeout:60_000});
       await page.getByRole('button',{name:/^Task queue ·/}).click();
       // This is a full CPU batch on a cold Windows runner.
@@ -626,6 +626,11 @@ test('processes, previews and exports a native 64 px sprite without changing the
     await expect(page.getByRole('tooltip')).toHaveCount(0);
     await help.focus();
     await expect(page.getByRole('tooltip')).toContainText('new finished version');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    // People click a "?" too; that opens it instead of closing it.
+    await help.click();
+    await expect(page.getByRole('tooltip')).toContainText('Removes the background');
     await page.keyboard.press('Escape');
     await panel.getByRole('button',{name:'Finish',exact:true}).click();
     await expect.poll(async()=>(await state(page)).project.renders.length).toBe(1);

@@ -16,6 +16,10 @@ from .. import core
 LEARN = .15           # how much older tasks fade each time one finishes
 SETTLE_UNITS, SETTLE_SECONDS = 2, 15  # a phase's own pace counts after this many units, or seconds and one unit
 SMOOTH = 10.          # seconds over which a shown finish time follows a changed estimate
+STUCK = 30.           # seconds without a new count, beyond three units' worth, after which a counted phase is overdue
+# Phases a task may skip: ToonOut reuses a cached matte, and edge repair only runs on a plain green or magenta
+# background. Until this machine has timed one, a task that may need it is not held back as "at least".
+OPTIONAL = {"toonout", "edgeRepair"}
 SIZES = (128, 256)    # pixels.DEFAULT_SIZES; repeated so this module stays free of image code
 
 # Which phase each progress report belongs to. Reports not listed here (checking a submission, fitting a motion,
@@ -97,11 +101,17 @@ class Phase:
         self.total = None
 
     def report(self, now, done, total):
+        if total is not None:
+            self.total = total
         if done is None:
             return
         if self.first is None:
-            self.first = (now, done)
-        self.last, self.total = (now, done), total
+            self.first = self.last = (now, done)
+        elif done > self.last[1]:
+            # Repeated reports of the same count (ComfyUI and ToonOut repeat theirs while they work) say nothing new;
+            # the time since the count last moved is the unit in progress, or what follows the last one. A count
+            # that goes back (another progress bar in the console) is ignored the same way.
+            self.last = (now, done)
 
     def pace(self):
         """Seconds per unit from this phase's own reports, or None while there are too few of them."""
@@ -115,9 +125,14 @@ class Run:
     """The phases one running task has gone through."""
 
     def __init__(self, family, phases, began):
-        self.family, self.phases, self.began = family, phases, began
+        self.family, self.phases, self.began = family, list(phases or ()), began
         self.seen = [Phase("setup", began)]
         self.learn = True
+
+    def skip(self, name):
+        """The task will not go through this phase after all."""
+        if name != self.seen[-1].name:
+            self.phases = [row for row in self.phases if row[0] != name]
 
     def index(self, name):
         return next((i for i, row in enumerate(self.phases) if row[0] == name), None)
@@ -139,32 +154,40 @@ class Run:
     def remaining(self, timings, now):
         """(seconds left or None, whether the running phase has taken longer than this machine usually needs, whether
         phases still to come are left out because this machine has not timed them yet)."""
+        if not self.family:
+            return None, False, False
         current = self.seen[-1]
         at = self.index(current.name)
-        name, units, weight = self.phases[at]
-        units = current.total or units
-        pace, overdue, rest = current.pace(), False, 0.
-        if pace is not None:
-            stalled = now - current.last[0]
-            rest += max(0., (units - current.last[1]) * pace - stalled)
-        else:
-            usual = timings.get(self.family, name)
-            if usual is None:
-                return None, False, False
-            left = usual * weight * units - (now - current.began)
-            overdue = left < 0
-            rest += max(0., left)
-        partial = False
+        later, partial = 0., False
         for name, units, weight in self.phases[at + 1:]:
             usual = timings.get(self.family, name)
-            if usual is None:
+            if usual is not None:
+                later += usual * weight * units
+            elif name not in OPTIONAL:
                 partial = True
-            else:
-                rest += usual * weight * units
-        return rest, overdue, partial
+        name, units, weight = self.phases[at]
+        units = current.total or units
+        pace = current.pace()
+        if pace is not None:
+            stalled = now - current.last[0]
+            own = (units - current.last[1]) * pace
+            if own <= 0:
+                # Every unit is counted, yet the phase has not handed over (ComfyUI decodes after its last step
+                # without a report of its own): the time since then comes out of what follows.
+                left = later - stalled
+                return max(0., left), left < 0, partial
+            left = own - stalled
+            return max(0., left) + later, left < 0 and stalled > max(STUCK, 3 * pace), partial
+        usual = timings.get(self.family, name)
+        if usual is None:
+            return None, False, False
+        left = usual * weight * units - (now - current.began)
+        return max(0., left) + later, left < 0, partial
 
     def learned(self, ended):
         """The (seconds, units) of each phase this task went through, once it has finished at `ended`."""
+        if not self.family:
+            return {}
         rows, weights = {}, {name: (units, weight) for name, units, weight in self.phases}
         for i, phase in enumerate(self.seen):
             units, weight = weights[phase.name]
@@ -191,9 +214,15 @@ class Estimator:
         from here on but teaches nothing."""
         family, phases = plan(kind, spec, engine)
         with self.lock:
-            if family:
-                run = self.runs[id] = Run(family, phases, self.clock())
-                run.learn = learn
+            # A kind without a plan is still timed, so its elapsed time shows.
+            run = self.runs[id] = Run(family, phases, self.clock())
+            run.learn = learn and bool(family)
+
+    def skip(self, id, phase):
+        with self.lock:
+            run = self.runs.get(id)
+            if run:
+                run.skip(phase)
 
     def update(self, id, key, values):
         with self.lock:
@@ -208,21 +237,26 @@ class Estimator:
         if run and succeeded and run.learn:
             self.timings.learn(run.family, run.learned(self.clock()))
 
-    def planned(self, job, spec_of, engine):
-        """Seconds a queued task should take, or None when this machine has not timed every phase of it yet."""
+    def plan_of(self, job, spec_of, engine):
         key = (job["id"], engine)
         if key not in self.plans:
             try:
                 self.plans[key] = plan(job["kind"], spec_of(job["id"]), engine)
-            except (KeyError, TypeError, ValueError):
+            except Exception:  # an estimate must never break the state it is part of
                 self.plans[key] = (None, None)
-        family, phases = self.plans[key]
+        return self.plans[key]
+
+    def planned(self, job, spec_of, engine):
+        """Seconds a queued task should take, or None when this machine has not timed every phase of it yet."""
+        family, phases = self.plan_of(job, spec_of, engine)
         if not family:
             return None
         total = 0.
         for name, units, weight in phases:
             usual = self.timings.get(family, name)
             if usual is None:
+                if name in OPTIONAL:
+                    continue
                 return None
             total += usual * weight * units
         return total
@@ -234,11 +268,13 @@ class Estimator:
             shown, then = before
             finish = shown + (finish - shown) * (1 - math.exp(-max(0., now - then) / SMOOTH))
         self.shown[id] = finish, now
-        return finish
+        return max(finish, now)  # catching up never shows a time already past
 
-    def etas(self, jobs, *, paused, spec_of, engine):
+    def etas(self, jobs, *, paused, spec_of, engine, running=True, can_start=None):
         """`eta` for each running or queued task, by id. `jobs` are the project's tasks; the queue runs one at a time
-        in the order `Project.next_job` takes them."""
+        in the order `Project.next_job` takes them. Waiting tasks get times only when this process runs the queue
+        (`running`); `can_start(job, phase names)` says whether the queue would take a task now, and one it would
+        pass over gets no time and does not delay the others."""
         now, wall = self.clock(), self.wall()
         out, cursor, partial = {}, None, False
         with self.lock:
@@ -250,7 +286,11 @@ class Estimator:
                        "overdue": False, "partial": False}
                 if run:
                     eta["began"] = round(wall - (now - run.began))
-                if run:
+                    eta["timed"] = bool(run.family)
+                if job["state"] == "cancelling":
+                    eta["stopping"] = True  # it ends as soon as it notices; what waits starts about now
+                    cursor = wall
+                elif run:
                     rest, eta["overdue"], eta["partial"] = run.remaining(self.timings, now)
                     partial = eta["partial"]
                     if rest is not None:
@@ -260,13 +300,17 @@ class Estimator:
                         eta["fraction"] = round(min(1., spent / max(spent + finish - wall, 1e-6)), 3)
                         cursor = finish
                 out[job["id"]] = eta
-            if paused:
+            if paused or not running:
                 return out
             queued = sorted((job for job in jobs if job["state"] in ("queued", "reconcile")),
-                            key=lambda job: (job["state"] != "reconcile", job["created"]))
+                            key=lambda job: (job["state"] != "reconcile", job["created"], job.get("seq", 0)))
             if cursor is None and not any(job["state"] in ("running", "cancelling") for job in jobs):
                 cursor = wall
             for job in queued:
+                phases = [row[0] for row in self.plan_of(job, spec_of, engine)[1] or ()]
+                if can_start is not None and not can_start(job, phases):
+                    out[job["id"]] = {"start": None, "finish": None, "partial": False}
+                    continue
                 took = self.planned(job, spec_of, engine) if cursor is not None and job["state"] == "queued" else None
                 if took is None:
                     cursor = None

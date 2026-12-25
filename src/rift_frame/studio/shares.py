@@ -254,7 +254,7 @@ def sample_result(store, snapshot, recipe_for):
         if key not in chosen or rank >= chosen[key][0]:
             chosen[key] = rank, render
     if not chosen:
-        raise Notice("library.noResults", "Finish a pixel version before sharing an example")
+        raise Notice("library.noResults", "Make a finished version before sharing an example")
     renders = [dict(row) for _, row in chosen.values()]
     included = {}
 

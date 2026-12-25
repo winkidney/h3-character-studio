@@ -287,6 +287,42 @@ class Studio:
             # Files can disappear between or during readiness checks. Leave the task queued.
             return False
 
+    def estimating(self, method, *args, **kwargs):
+        """Call the estimator; it is a convenience, so a fault there is logged and never stops a task or the state."""
+        try:
+            return getattr(self.estimate, method)(*args, **kwargs)
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            return None
+
+    def queue_running(self):
+        scheduler = getattr(self, "scheduler", None)  # the state can be read while the worker still opens a project
+        return bool(scheduler and scheduler.is_alive())
+
+    def startable(self):
+        """Whether the queue would take a waiting task now, as `can_run` judges it, for the estimate. Each readiness
+        check runs at most once per state poll."""
+        checked = {}
+        def ready(name, check):
+            if name not in checked:
+                try:
+                    checked[name] = bool(check())
+                except (OSError, ValueError, KeyError, TypeError):
+                    checked[name] = False
+            return checked[name]
+        def can_start(job, phases):
+            if self.own_jobs is not None and job["id"] not in self.own_jobs and job.get("retry_of") not in self.own_jobs:
+                return False
+            status = self.h3_status
+            if status is None:
+                return True
+            if job["kind"] == "h3":
+                return ready("h3", self.h3_running)
+            if job["kind"] in ("motion-preview", "motion-extract") or "toonout" in phases:
+                return ready("runtime", lambda: status["phase"] not in ("checking", "blocked") and self.runtime.available())
+            return True
+        return can_start
+
     def require_reference_models(self, takes):
         """Say what is missing before queueing, instead of a take failing later."""
         needs = {("reference-motion" if spec.get("motion_control") else "reference-video")
@@ -655,9 +691,11 @@ class Studio:
             job = next((row for row in snapshot["jobs"] if row["id"] == progress[0] and row["state"] == "running"), None)
             if job:
                 job["progress"] = progress[1].message()
-        if snapshot:
-            etas = self.estimate.etas(snapshot["jobs"], paused=bool(snapshot.get("paused")),
-                                      spec_of=lambda id: self.active.job(id)["spec"], engine=self.engine.get()["engine"])
+        active = self.active
+        if snapshot and active:
+            etas = self.estimating("etas", snapshot["jobs"], paused=bool(snapshot.get("paused")),
+                                   spec_of=lambda id: active.job(id)["spec"], engine=self.engine.get()["engine"],
+                                   running=self.queue_running(), can_start=self.startable()) or {}
             for job in snapshot["jobs"]:
                 if job["id"] in etas:
                     job["eta"] = etas[job["id"]]
@@ -1509,10 +1547,10 @@ class Studio:
         send_gate = lambda: self.submission_gate(cancelled)
         def progress(update):
             self.job_progress = (id, update)
-            self.estimate.update(id, update.key, update.values)
+            self.estimating("update", id, update.key, update.values)
             p.progress(id, update.detail)
-        if kind == "pixels":
-            self.estimate.begin(id, kind, spec, None)
+        if kind != "h3":
+            self.estimating("begin", id, kind, spec, None)
         if kind == "h3":
             with self.gpu:
                 receipt = attempt / "job.json"
@@ -1520,7 +1558,7 @@ class Studio:
                 # A started task finishes on the engine that took it; a new one uses the current choice.
                 engine = started.get("engine") or ("comfyui" if started.get("submission_attempts")
                                                    else self.engine.get()["engine"])
-                self.estimate.begin(id, kind, spec, engine, learn=not started)
+                self.estimating("begin", id, kind, spec, engine, learn=not started)
                 if engine == "api":
                     source = runtime.h3_api(self.tela, self.engine.get()["api_provider"], self.api_keys, p.root, attempt,
                                             spec, cancelled=cancelled, progress=progress, closing=self.stop.is_set,
@@ -1562,6 +1600,8 @@ class Studio:
             recovered = repaired = None
             if source["mode"] == "toonout":
                 family = edge_worker.repair_family(p.root, source, cancelled) if options["edge_finish"] else None
+                if not family:
+                    self.estimating("skip", id, "edgeRepair")
                 with self.gpu:
                     recovery = self.matte(p, attempt, source, cancelled, progress,
                                           max_edge_fit_error=options["max_edge_fit_error"], needs_masks=bool(family))
@@ -1652,7 +1692,7 @@ class Studio:
             traceback.print_exc(file=sys.stderr)
         finally:
             self.job_progress = None
-            self.estimate.finish(id, succeeded)
+            self.estimating("finish", id, succeeded)
 
     def admit(self, method):
         with self.admission:

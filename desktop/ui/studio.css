@@ -329,7 +329,8 @@ textarea {resize:vertical}
 .card-status[data-status=running][data-live=false] {color:var(--muted-ink); background:var(--quiet)}
 .card-status[data-live=true] svg {animation:spin 1.1s linear infinite}
 @keyframes spin {to {transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce) {.card-status svg,.card-running svg,.job-bar span,.canvas-card::before {animation:none; transition:none}}
+@media (prefers-reduced-motion:reduce) {.card-status svg,.card-running svg,.job-bar span,.canvas-card::before {animation:none; transition:none}
+  .job-bar[data-known=false] span {opacity:0}}
 .card-body {padding:10px; display:grid; gap:8px; min-width:0; max-height:min(540px,74vh); overflow:auto; scrollbar-width:thin; overscroll-behavior:contain}
 .card-body>*, .card-body section {min-width:0}
 .card-body :is([data-slot=native-select-wrapper],[data-slot=input],[data-slot=textarea]) {min-width:0; max-width:100%}

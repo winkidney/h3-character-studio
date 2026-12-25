@@ -37,9 +37,10 @@ export type Render = {cadence: RenderCadence; id: string; label: string; directi
 /** The worker's estimate for a running or queued task, in seconds since the epoch. A running task has `began` and, once
  * its pace or this computer's usual time is known, `finish`; `partial` means part of the work is not timed yet, so the
  * time is a lower bound; `overdue` means it already runs longer than usual. A queued task has `start` and `finish` when
- * every task ahead of it can be timed. */
+ * every task ahead of it can be timed. `timed` is false for kinds that are never estimated; `stopping` marks a task
+ * being cancelled. */
 export type Eta = {elapsed?: number|null; began?: number; fraction?: number|null; finish?: number|null; start?: number|null;
-  overdue?: boolean; partial?: boolean};
+  overdue?: boolean; partial?: boolean; timed?: boolean; stopping?: boolean};
 export type JobState = 'queued'|'running'|'reconcile'|'cancelling'|'unknown'|'done'|'failed'|'cancelled'|'interrupted';
 export type Job = {id: string; label: string; state: JobState; kind: 'image' | 'h3' | 'pixels' | 'motion-preview' | 'motion-extract';
   detail: string; created:number; reference_motion?: string;

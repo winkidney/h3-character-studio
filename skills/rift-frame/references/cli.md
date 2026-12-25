@@ -100,7 +100,7 @@ Applied after the palette, to previews and exports only. Off by default.
 | `queue cancel`, `queue retry`, `queue archive` | Same | `retry` sends the old pictures again; `--current-references` uses the project's current ones |
 | `queue delete` | Delete, Delete all failed | Records and files, for good. Prints what would go until `--yes` |
 
-`eta` holds Unix times in seconds. A running task has `began` and `elapsed`, and `finish` once its pace or this computer's earlier tasks of the same kind give one; `partial` means part of the work has no timing yet, so `finish` is the earliest it can end; `overdue` means it already runs longer than usual. A waiting task has `start` and `finish` when every task ahead of it can be timed, and none while the queue is paused. Timings come from tasks that finished on this computer, so the first task of a kind has none. While a command waits, each task line carries `eta` when the estimated minute changes.
+`eta` holds Unix times in seconds. A running task has `began` and `elapsed`, and `finish` and `fraction` (the share done) once its pace or this computer's earlier tasks of the same kind give one; `partial` means part of the work has no timing yet, so `finish` is the earliest it can end; `overdue` means it already runs longer than usual. A waiting task has `start` and `finish` when every task ahead of it can be timed, and none while the queue is paused or when the command does not run the queue (`queue list`, `queue show`); `stopping` marks a task being cancelled. Timings come from tasks that finished on this computer, so the first task of a kind has none. While a command waits, each task line carries `eta` when the estimated minute changes.
 
 ## Library
 

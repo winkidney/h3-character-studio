@@ -187,6 +187,108 @@ class EstimateTests(unittest.TestCase):
             timings.learn("pixels", {"stabilize": (1.6, 100.)})  # many short ones: 0.016 s a unit
         self.assertGreater(estimate.Timings(self.path).get("pixels", "stabilize"), .019)
 
+    def comfy(self, id, *, setup=30., pace=20., decode=60., steps=10, repeat=2., learn=True):
+        """A native ComfyUI take: the console step is read every `repeat` seconds, so each count shows up several
+        times, and decoding after the last step has no report of its own."""
+        spec = {"settings": {**H3["settings"], "steps": steps}}
+        self.estimator.begin(id, "h3", spec, "comfyui")
+        start = self.clock.now
+        samples = []
+        t = start + setup
+        while t < start + setup + steps * pace + decode:
+            self.clock.now = t
+            step = min(steps, int((t - start - setup) // pace))  # like tqdm: steps completed
+            if step:
+                self.estimator.update(id, "progress.h3Step", {"step": step, "steps": steps})
+            samples.append((t - start, self.etas([job(id, "running")], specs={id: spec}, engine="comfyui")[id]))
+            t += repeat
+        self.clock.now = start + setup + steps * pace + decode
+        self.estimator.finish(id, learn)
+        return spec, samples
+
+    def test_repeated_console_steps_do_not_hide_decoding(self):
+        self.comfy("a")
+        spec, samples = self.comfy("b")
+        total, began = 30 + 10 * 20 + 60, self.clock.now - (30 + 10 * 20 + 60)
+        for elapsed, eta in samples:
+            if elapsed >= 30 + 3 * 20:  # once the pace is known; this machine timed the first take
+                self.assertFalse(eta["partial"])
+                actual_left, shown_left = total - elapsed, eta["finish"] - (began + elapsed)
+                self.assertAlmostEqual(shown_left, actual_left, delta=max(12., actual_left * .15), msg=elapsed)
+        # During decoding (after step 10/10) the time left keeps counting down instead of sitting at zero.
+        decoding = [eta["finish"] - (began + elapsed) for elapsed, eta in samples if elapsed > 30 + 10 * 20 + 2]
+        self.assertGreater(decoding[0], 40)
+        self.assertTrue(all(a >= b for a, b in zip(decoding, decoding[1:])))
+        # And what was learned puts decoding where it belongs: roughly 60 s for the tail.
+        per = estimate.Timings(self.path).get("h3.comfyui", "tail") * spec["settings"]["frames"]
+        self.assertAlmostEqual(per, 60, delta=3)
+
+    def test_a_count_that_goes_back_is_ignored(self):
+        self.estimator.begin("a", "h3", H3, "tela")
+        self.steps("a", 1010, 2., 10)
+        self.estimator.update("a", "progress.telaStep", {"step": 1, "steps": 40})
+        self.assertEqual(self.estimator.runs["a"].seen[-1].last[1], 10)
+
+    def test_a_stuck_phase_turns_overdue_instead_of_showing_no_time_left(self):
+        self.estimator.begin("a", "h3", H3, "tela")
+        self.steps("a", 1010, 2., 10)
+        self.clock.now += 200  # no new step for 200 s, with 30 left at 2 s each
+        eta = self.etas([job("a", "running")])["a"]
+        self.assertTrue(eta["overdue"])
+        self.assertGreaterEqual(eta["finish"], self.clock.now)
+
+    def test_waiting_tasks_have_no_times_unless_this_process_runs_the_queue(self):
+        self.finish_one()
+        jobs = [job("q", "queued", 1.)]
+        self.assertIsNotNone(self.etas(jobs)["q"]["start"])
+        self.assertNotIn("q", self.estimator.etas(jobs, paused=False, spec_of=lambda id: H3, engine="tela", running=False))
+
+    def test_a_task_the_queue_passes_over_does_not_delay_the_others(self):
+        self.finish_one()
+        jobs = [job("blocked", "queued", 1.), job("p", "queued", 2.)]
+        etas = self.estimator.etas(jobs, paused=False, spec_of=lambda id: H3, engine="tela",
+                                   can_start=lambda job, phases: job["id"] != "blocked")
+        self.assertIsNone(etas["blocked"]["start"])
+        self.assertEqual(etas["p"]["start"], round(self.clock.now))
+
+    def test_equal_creation_times_keep_the_queue_order(self):
+        self.finish_one()
+        jobs = [job("second", "queued", 1.) | {"seq": 9}, job("first", "queued", 1.) | {"seq": 3}]
+        etas = self.etas(jobs)
+        self.assertLess(etas["first"]["start"], etas["second"]["start"])
+
+    def test_a_task_being_cancelled_shows_no_countdown_and_holds_nothing_up(self):
+        self.finish_one()
+        self.estimator.begin("a", "h3", H3, "tela")
+        self.steps("a", self.clock.now + 10, 2., 5)
+        etas = self.etas([job("a", "cancelling"), job("q", "queued", 1.)])
+        self.assertTrue(etas["a"]["stopping"])
+        self.assertIsNone(etas["a"]["finish"])
+        self.assertEqual(etas["q"]["start"], round(self.clock.now))
+
+    def test_a_kind_without_a_plan_still_shows_its_elapsed_time(self):
+        self.estimator.begin("m", "motion-preview", {}, None)
+        self.clock.now += 70
+        eta = self.etas([job("m", "running", kind="motion-preview")])["m"]
+        self.assertEqual(eta["elapsed"], 70)
+        self.assertFalse(eta["timed"])
+        self.assertIsNone(eta["finish"])
+        self.estimator.finish("m", True)
+        self.assertEqual(estimate.Timings(self.path).data, {})
+
+    def test_phases_a_task_may_skip_do_not_hold_estimates_back(self):
+        edge = {"source": {"mode": "toonout", "frames": [{}] * 20}, "options": {"sizes": [128], "edge_finish": True}}
+        timings = estimate.Timings(self.path)
+        timings.learn("pixels", {"setup": (1., 1.), "toonout": (20., 20.), "resize": (2., 20.), "tail": (1., 20.)})
+        self.estimator = self.fresh()
+        # Edge repair has never run here: a waiting task is still timed, without it.
+        etas = self.etas([job("q", "queued", 1., kind="pixels")], specs={"q": edge})
+        self.assertEqual(etas["q"]["finish"] - etas["q"]["start"], 1 + 20 + 2 + 1)
+        # A running task told it skips edge repair counts only what is left.
+        self.estimator.begin("a", "pixels", edge, None)
+        self.estimator.skip("a", "edgeRepair")
+        self.assertNotIn("edgeRepair", [row[0] for row in self.estimator.runs["a"].phases])
+
     def test_a_broken_timings_file_starts_over(self):
         self.path.write_text("not json", encoding="utf-8")
         self.assertIsNone(estimate.Timings(self.path).get("h3.tela", "steps"))
