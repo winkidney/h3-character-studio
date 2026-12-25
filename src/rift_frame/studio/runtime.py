@@ -920,6 +920,23 @@ def reference_video_graph(runtime, attempt, service, run_id, graph, clip, tools,
         lora=Path(lora["path"]).name if lora else None)
 
 
+STEP_BAR = re.compile(rb"(\d+)/(\d+) \[")
+
+
+def sampled_step(console, since, steps):
+    """The latest sampling step ComfyUI printed after byte `since` of its console log: its progress bar ends a line
+    with "18/40 [". Other bars (pose reading, decoding) have other totals and are skipped."""
+    try:
+        with console.open("rb") as stream:
+            size = stream.seek(0, 2)
+            stream.seek(max(since, size - 65536))
+            tail = stream.read()
+    except OSError:
+        return None
+    found = [int(done) for done, total in STEP_BAR.findall(tail) if int(total) == steps and int(done) <= steps]
+    return found[-1] if found else None
+
+
 def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: False, send_gate=None, tools=None):
     """`tools` returns the ffprobe and ffmpeg paths; only a reference video needs them."""
     job = attempt / "job.json"
@@ -984,6 +1001,13 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: Fal
             raise InterruptedError("H3 generation cancelled before submission")
         state = generation.submit(attempt, headers={"X-H3-Studio-Key": service["key"]}, send_gate=send_gate)
     raw_dir = Path(service["base"]) / "output/rift-frame" / state["run_id"]
+    # ComfyUI reports sampling steps only on its console, which the owned runtime writes to this log.
+    console = Path(service["base"]) / "comfy.log"
+    try:
+        seen = console.stat().st_size
+    except OSError:
+        seen = None
+    steps = spec["settings"]["steps"]
     # Keep the original provider UUID and job graph across network or process loss.
     deadline = time.monotonic() + 90 * 60
     while not (raw_dir / "raw.json").is_file():
@@ -1002,8 +1026,12 @@ def h3(runtime, root, attempt, spec, *, cancelled, progress, closing=lambda: Fal
                 raise InterruptedError("H3 generation cancelled")
             break
         pid = state.get("prompt_id")
-        progress(Progress("progress.h3" if pid else "progress.h3Reconcile", "H3 rendering · " + (pid or "checking")[:13],
-                          {"id": pid[:13]} if pid else {}))
+        step = sampled_step(console, seen, steps) if pid and seen is not None else None
+        if step:
+            progress(Progress("progress.h3Step", f"H3 rendering · step {step}/{steps}", {"step": step, "steps": steps}))
+        else:
+            progress(Progress("progress.h3" if pid else "progress.h3Reconcile", "H3 rendering · " + (pid or "checking")[:13],
+                              {"id": pid[:13]} if pid else {}))
         try:
             state = generation.follow(attempt, seconds=2)
         except (OSError, ValueError) as error:

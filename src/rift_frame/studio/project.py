@@ -348,7 +348,7 @@ class Project:
             if self.get("paused"):
                 return None
             for row in db.execute("SELECT * FROM job WHERE state IN ('queued','reconcile') ORDER BY "
-                                  "(state = 'reconcile') DESC, created"):
+                                  "(state = 'reconcile') DESC, created, rowid"):
                 task = self.decode_job(row)
                 if can_run is not None and not can_run(task):
                     continue
@@ -539,7 +539,8 @@ class Project:
             versions = {row["id"]: {"number": row["number"], "created": row["created"]}
                         for row in self.db.execute("SELECT id,number,created FROM version")}
             jobs = [self.task_summary(row, versions.get(row["id"])) for row in self.db.execute(
-                """SELECT *, """ + self.RETRIED + """ AS retried FROM job
+                # `seq` breaks ties in `created` the way `next_job` does, for the queue estimate.
+                """SELECT *, rowid AS seq, """ + self.RETRIED + """ AS retried FROM job
                    WHERE state IN ('queued','running','reconcile','cancelling','unknown')
                    OR id IN (SELECT id FROM job WHERE archived=0 ORDER BY created DESC,id DESC LIMIT 200)
                    ORDER BY created DESC,id DESC""")]

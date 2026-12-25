@@ -283,8 +283,18 @@ textarea {resize:vertical}
 .card-running svg {flex:none; margin-top:1px}
 .card-running[data-live=true] svg {animation:spin 1.1s linear infinite}
 .card-running small {display:block; font-weight:500; color:var(--foreground); margin-top:2px}
-.card-running[data-live=true]::after {content:''; position:absolute; left:0; bottom:0; height:3px; width:35%;
-  background:linear-gradient(90deg,transparent,var(--accent-ink),transparent); animation:card-bar 1.3s linear infinite}
+.card-running>span {flex:1; min-width:0}
+.card-running .card-eta {font-variant-numeric:tabular-nums}
+/* Progress: the real share done once it is known, else a stripe moving across for live work. */
+.job-bar {position:relative; overflow:hidden; height:3px; border-radius:2px; background:color-mix(in oklch,var(--accent-ink) 14%,transparent)}
+.job-bar span {position:absolute; inset:0 auto 0 0; background:var(--accent-ink); transition:width .9s linear}
+.job-bar[data-known=false] span {width:35%; background:linear-gradient(90deg,transparent,var(--accent-ink),transparent);
+  animation:card-bar 1.3s linear infinite}
+.job-bar[data-known=false][data-live=false] span {animation:none; opacity:0}
+.card-running .card-bar {position:absolute; left:0; right:0; bottom:0; border-radius:0}
+.task-progress {display:grid; gap:4px}
+.help-tip {color:var(--muted-ink); margin-inline-start:-4px}
+.help-tip-content {max-width:280px; line-height:1.45; font-weight:450}
 @keyframes card-bar {from {transform:translateX(-100%)} to {transform:translateX(290%)}}
 .card-menu-trigger {flex:none; margin-inline-start:-4px}
 .card-menu {z-index:60; min-width:180px; padding:4px; border:1px solid var(--border); border-radius:8px; background:var(--popover,var(--panel));
@@ -319,7 +329,8 @@ textarea {resize:vertical}
 .card-status[data-status=running][data-live=false] {color:var(--muted-ink); background:var(--quiet)}
 .card-status[data-live=true] svg {animation:spin 1.1s linear infinite}
 @keyframes spin {to {transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce) {.card-status svg,.card-running svg,.card-running::after,.canvas-card::before {animation:none}}
+@media (prefers-reduced-motion:reduce) {.card-status svg,.card-running svg,.job-bar span,.canvas-card::before {animation:none; transition:none}
+  .job-bar[data-known=false] span {opacity:0}}
 .card-body {padding:10px; display:grid; gap:8px; min-width:0; max-height:min(540px,74vh); overflow:auto; scrollbar-width:thin; overscroll-behavior:contain}
 .card-body>*, .card-body section {min-width:0}
 .card-body :is([data-slot=native-select-wrapper],[data-slot=input],[data-slot=textarea]) {min-width:0; max-width:100%}

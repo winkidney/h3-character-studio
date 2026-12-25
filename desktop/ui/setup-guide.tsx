@@ -8,6 +8,7 @@ import {version as studioVersion} from '../package.json';
 import {CartridgeLoading} from './cartridge-loading';
 import {translate, useI18n, type Issue, type Translator} from './i18n';
 import {AdvancedResources} from './setup-options';
+import {duration} from './job-progress';
 import type {BundleReport, Invoke, SetupNotice, SetupProgress, State} from './types';
 
 // Pinned runtime packs are about this size; the exact parts come from the release manifest.
@@ -17,12 +18,6 @@ export function formatBytes(value:number) {
   if(value>=1e9)return `${(value/1e9).toFixed(value>=1e11?0:1)} GB`;
   if(value>=1e6)return `${(value/1e6).toFixed(0)} MB`;
   return `${Math.max(0,Math.round(value/1e3))} KB`;
-}
-
-function duration(t:Translator, seconds:number) {
-  if(seconds<90)return t('setup.seconds',{count:Math.max(1,Math.round(seconds))});
-  if(seconds<5400)return t('setup.minutes',{count:Math.round(seconds/60)});
-  return t('setup.hours',{count:(seconds/3600).toFixed(1)});
 }
 
 export function ProgressLine({progress,onCancel}:{progress:SetupProgress;onCancel?:()=>void}) {

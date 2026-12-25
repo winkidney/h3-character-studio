@@ -3,7 +3,7 @@ from .. import references, workspace_ops as ops
 
 
 def job(row):
-    keys = ("id", "kind", "label", "state", "direction", "action_id", "source", "detail", "progress", "issue", "retry_of", "retried", "outdated")
+    keys = ("id", "kind", "label", "state", "direction", "action_id", "source", "detail", "progress", "eta", "issue", "retry_of", "retried", "outdated")
     return {key: row[key] for key in keys if row.get(key)}
 
 
