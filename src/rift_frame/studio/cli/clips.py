@@ -10,7 +10,7 @@ from . import view
 from .base import DIRECTIONS, command, deletion, directions, group, listed, own_text, pair, path, switch
 from .projects import waiting
 
-RECIPE = ("loop", "finish", "edge", "repair", "pivot", "regions", "sizes")
+RECIPE = ("loop", "finish", "stabilize", "edge", "repair", "pivot", "regions", "sizes")
 ONE_CLIP = ("start", "stop", "crop", "durations")
 
 
@@ -94,6 +94,7 @@ def matte_import(args, session):
 def add_recipe(q):
     switch(q, "loop", "The clip repeats")
     switch(q, "finish", "Smooth edges while scaling down; off keeps nearest-neighbor pixels")
+    switch(q, "stabilize", "Remove flickering pixels where the picture holds still; fast motion stays as it is")
     q.add_argument("--edge", help=f"Built-in matting: largest accepted edge error, up to {chroma.MAX_EDGE_FIT_ERROR:g}. "
                    "Raise it only as far as `pixels failure` suggests")
     q.add_argument("--repair", metavar="NAME=VALUE", type=pair, action="append",

@@ -43,12 +43,12 @@ def workspace(project, data, actions):
     skip = data.get("export_skip", [])
     if not isinstance(recipes, dict) or not isinstance(inputs, dict) or len(inputs) > 2048:
         raise ValueError("Invalid branch settings")
-    reusable = {"loop", "finish", "edge", "repair", "pivot", "regions", "sizes"}
+    reusable = {"loop", "finish", "stabilize", "edge", "repair", "pivot", "regions", "sizes"}
     if any(not isinstance(row, dict) or row.keys() - reusable for row in recipes.values()):
         raise ValueError("An action recipe cannot contain settings for a specific source")
     kept = {}
     for id, row in recipes.items():
-        if any(type(value) is not bool for key, value in row.items() if key in {"loop", "finish"}) or any(
+        if any(type(value) is not bool for key, value in row.items() if key in {"loop", "finish", "stabilize"}) or any(
                 not isinstance(value, str) for key, value in row.items() if key in {"edge", "pivot", "regions"}):
             raise ValueError("Invalid editable finishing recipe")
         if "repair" in row and (not isinstance(row["repair"], dict)

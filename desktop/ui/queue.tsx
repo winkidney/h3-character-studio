@@ -116,7 +116,7 @@ export function TaskCenter({project,state,run,locate,details,recipe,restart,busy
         <small>{dir&&<>{dir} · </>}{job.kind==='pixels'?cropNumber(t,job.version):job.kind==='h3'?takeNumber(t,job.version):t('job.retiredImage')}
           {' · '}{versionDate(locale,{number:job.version?.number??0,created:job.created})}</small>
         {job.kind==='pixels'&&<small>{t(renders.has(job.id)?`pixel.finish.${renders.get(job.id)?.finishing?.mode??'nearest'}`
-          :job.edge_finish?'pixel.boxSampling':'pixel.finish.nearest')}</small>}
+          :job.edge_finish?'pixel.boxSampling':'pixel.finish.nearest')}{job.stabilize&&<> · {t('pixel.stabilized')}</>}</small>}
         {job.max_edge_fit_error!==undefined&&<small>{t('pixel.edgeFitUsed',{limit:job.max_edge_fit_error})}</small>}
         {job.progress&&<small>{translate(t,job.progress)}</small>}
         {job.issue&&<IssueText issue={job.issue}/>}
