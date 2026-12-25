@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image
 
 from rift_frame.studio import pixels, stabilize
-from rift_frame.studio.aw import direct
+from rift_frame.studio.aw import direct, sample
 
 
 def clip(count=30, side=256):
@@ -29,7 +29,10 @@ class StabilizeTests(unittest.TestCase):
     def run_clip(self, frames, *, loop=True, use_box=False, sizes=(128,), **options):
         images = [Image.fromarray(a) for a in frames]
         side = images[0].width
-        base = {size: [direct.resize_frame(image, (0, 0, side, side), size) for image in images] for size in sizes}
+        # the stabilizer is handed whatever the chosen sampling made, like processing does
+        resize = ((lambda image, size: sample.sample(image, size, (0, 0, side, side))[0]) if use_box
+                  else (lambda image, size: direct.resize_frame(image, (0, 0, side, side), size)))
+        base = {size: [resize(image, size) for image in images] for size in sizes}
         return base, stabilize.stabilize(lambda i: images[i], base, loop=loop, use_box=use_box, **options)
 
     def test_dots_go_where_the_picture_holds_still(self):
@@ -77,6 +80,39 @@ class StabilizeTests(unittest.TestCase):
                     before, after = (cells(x[128])[:, 38:87, 49, 3] > 0 for x in (base, out))
                     self.assertTrue((before != np.roll(before, 1, 0)).any())
                     self.assertFalse((after != np.roll(after, 1, 0)).any())
+
+    def test_a_thin_strand_passing_through_stays(self):
+        for use_box in (False, True):
+            for frames_per_cell in (1, 2):
+                with self.subTest(use_box=use_box, frames_per_cell=frames_per_cell):
+                    frames = []
+                    for t in range(24):
+                        a = np.zeros((512, 512, 4), np.uint8)
+                        a[100:400, 200:300] = (90, 60, 160, 255)
+                        y = (40 + t // frames_per_cell) * 4   # one cell tall, a cell further down every step
+                        a[y:y + 4, 300:420] = (20, 10, 30, 255)
+                        frames.append(a)
+                    base, out = self.run_clip(frames, use_box=use_box, loop=False)
+                    np.testing.assert_array_equal(cells(out[128])[:, :, 80:100], cells(base[128])[:, :, 80:100])
+
+    def test_box_keeps_the_timing_of_real_changes(self):
+        def column(count, covered):
+            frames = []
+            for t in range(count):
+                a = np.zeros((512, 512, 4), np.uint8)
+                a[100:400, 200:300] = (90, 60, 160, 255)
+                full, rest = divmod(covered(t), 4)   # sixteenths of the 4 px outline cells left of the body
+                a[160:360, 200 - full:200] = (20, 10, 30, 255)
+                if rest:
+                    a[160:360, 199 - full] = (20, 10, 30, rest * 64 - 1)
+                frames.append(a)
+            return frames
+        for name, frames, loop in (("lasting", column(30, lambda t: 9 if 10 <= t < 17 else 2), True),
+                                   ("step", column(30, lambda t: 9 if t >= 15 else 2), False),
+                                   ("short", column(30, lambda t: 16 if 10 <= t < 12 else 7), True)):
+            with self.subTest(name):
+                base, out = self.run_clip(frames, use_box=True, loop=loop)
+                np.testing.assert_array_equal(cells(out[128])[:, 60, 49, 3] > 0, cells(base[128])[:, 60, 49, 3] > 0)
 
     def test_thin_lines_of_a_still_picture_stay(self):
         a = clip(count=1, side=512)[0]

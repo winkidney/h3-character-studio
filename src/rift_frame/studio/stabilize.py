@@ -3,7 +3,7 @@
 Every frame is sampled on its own, so an outline that moves by a fraction of a cell between frames turns sprite pixels on
 and off. That shows most where nothing else moves. Each cell is handled by how much its surroundings change:
 
-- still: a state must outlast `HOLD - 1` frames to show (a weighted vote over the frames around it);
+- still: a state must outlast `HOLD` frames to show (a weighted vote over the frames around it);
 - slow, such as breathing: the original frame is steadied against its motion-matched neighbours before sampling, then
   leftover one-frame dots are repaired and a short vote fixes cells that blink back and forth;
 - fast, such as swings and effects: the sampled cell stays as it is.
@@ -228,26 +228,76 @@ def repair(clip, solid, color, cover, where, check):
     return (solid & ~dot) | hole, np.where(fill[..., None], last, c).astype(np.uint8)
 
 
-def hold(clip, solid, color, vote, share, reach, step, *, own=False):
-    """Each cell takes the weighted majority of `vote` around its frame, ties going to the average coverage `share`;
-    its color is the window's most typical one, always a color that was there. With `own`, a cell that was already
-    solid keeps its own color: where things move, a neighbour's color would trail behind."""
+def hold(clip, solid, color, share, reach, where, step, *, own=False):
+    """Within `where`, each cell takes the weighted majority of its states around the frame, ties going to the average
+    coverage `share`. Its color is the one closest to the window's others by the same weights, always a color that was
+    there; a tie goes to the same color in every frame. With `own`, a cell that was already solid keeps its own color:
+    where things move, a neighbour's color would trail behind."""
     if not reach:
         return solid, color
     out, tint = solid.copy(), color.copy()
     for t in range(clip.count):
         step(t)
+        cells = where[t]
+        if not cells.any():
+            continue
         window, weight = clip.window(t, reach)
-        score = (vote[window] * weight).sum(0) / weight.sum()
+        w = weight[:, 0, 0]
+        on = solid[window][:, cells]
+        score = (on * w[:, None]).sum(0) / w.sum()
         tie = np.abs(score - .5) < 1e-4
-        out[t] = (score > .5) | (tie & ((share[window] * weight).sum(0) / weight.sum() >= .5))
-        on, c = solid[window], color[window].astype(np.int16)
-        cost = np.stack([(np.abs(c - own).sum(-1, dtype=np.int32) * on).sum(0) for own in c])
-        cost[~on] = 1 << 30
-        pick = np.take_along_axis(c, cost.argmin(0)[None, ..., None], 0)[0]
-        keep = ~on.any(0) | (solid[t] if own else False)
-        tint[t] = np.where(keep[..., None], color[t], pick)
+        out[t][cells] = (score > .5) | (tie & ((share[window][:, cells] * w[:, None]).sum(0) / w.sum() >= .5))
+        c = color[window][:, cells].astype(np.int32)
+        vote = on * w[:, None]
+        cost = np.stack([(np.abs(c - own_color).sum(-1) * vote).sum(0) for own_color in c]).astype(np.float64)
+        # Weights are multiples of a half, so this only orders ties, and the same way in every frame.
+        cost += ((c[..., 0] << 16) | (c[..., 1] << 8) | c[..., 2]) / float(1 << 24) * .1
+        cost[~on] = np.inf
+        pick = np.take_along_axis(c, cost.argmin(0)[None, :, None], 0)[0]
+        keep = ~on.any(0) | (solid[t][cells] if own else False)
+        tint[t][cells] = np.where(keep[:, None], color[t][cells], pick)
     return out, tint
+
+
+def runs(clip, state):
+    """For every cell and frame, how many frames its state has already lasted and how many more it will last."""
+    n = clip.count
+    back, ahead = np.zeros(state.shape, np.int32), np.zeros(state.shape, np.int32)
+    # A loop wraps, so one more lap carries runs across its seam.
+    for k in range(1, 2 * n if clip.loop else n):
+        t = k % n
+        back[t] = np.where(state[t] == state[t - 1], np.minimum(back[t - 1] + 1, n), 0)
+    for k in range(2 * n - 2 if clip.loop else n - 2, -1, -1):
+        t = k % n
+        ahead[t] = np.where(state[t] == state[(t + 1) % n], np.minimum(ahead[(t + 1) % n] + 1, n), 0)
+    return back, ahead
+
+
+def moving_detail(clip, state, back, ahead, cells):
+    """Which of `cells` (frame, y, x) hold a detail passing through rather than a blink: the state came from a
+    neighbouring cell that let it go when it arrived, and moves on to another that did not have it before. A pixel
+    that hops to a neighbour and back returns to where it came from, so that stays a blink."""
+    t, y, x = cells
+    n, height, width = state.shape
+    first, last = t - back[cells], t + ahead[cells]
+    if clip.loop:
+        opened, closed = np.ones(len(t), bool), np.ones(len(t), bool)
+    else:  # a one-shot's first and last frames have nothing before or after them
+        opened, closed = first > 0, last < n - 1
+    before, start, end, after = ((first - 1) % n, first % n, last % n, (last + 1) % n)
+    own = state[cells]
+    came, goes = ~opened, ~closed
+    for dy in range(-2, 3):
+        for dx in range(-2, 3):
+            if dy == dx == 0:
+                continue
+            ny, nx = y + dy, x + dx
+            inside = (ny >= 0) & (ny < height) & (nx >= 0) & (nx < width)
+            ny, nx = ny.clip(0, height - 1), nx.clip(0, width - 1)
+            had, kept, held, took = (state[f, ny, nx] == own for f in (before, start, end, after))
+            came |= inside & opened & had & ~kept & ~(~held & took)
+            goes |= inside & closed & ~held & took & ~had
+    return came & goes
 
 
 def choose(where, a, b):
@@ -269,13 +319,11 @@ def stabilize(load, sprites, *, loop, use_box, cancelled=lambda: False, progress
             # Sampled as the frame was, so a thin line kept by nearest neighbor is not lost here.
             if use_box:
                 a = np.asarray(sample.sample(steady, size, (0, 0, steady.width, steady.height))[0])
-                solid, share = a[..., 3] > 0, coverage(steady, size)
-                vote = share
+                solid = a[..., 3] > 0
             else:
                 a = np.asarray(steady.resize((size, size), Image.Resampling.NEAREST))
-                solid, share = a[..., 3] >= 128, coverage(steady, size)
-                vote = solid.astype(np.float32)
-            rows[size] = solid, a[..., :3], coverage(frame, size), vote, share
+                solid = a[..., 3] >= 128
+            rows[size] = solid, a[..., :3], coverage(frame, size), coverage(steady, size)
         return soften(frame), rows
 
     done = []
@@ -305,18 +353,25 @@ def stabilize(load, sprites, *, loop, use_box, cancelled=lambda: False, progress
     result = {}
     for index, (size, original) in enumerate(base.items()):
         check()
-        solid, color, cover, vote, share = (np.stack([rows[size][i] for _, rows in done]) for i in range(5))
+        solid, color, cover, share = (np.stack([rows[size][i] for _, rows in done]) for i in range(4))
         start = original[..., 3] > 0, original[..., :3]
         moving, fast = area(level, STILL, size), area(level, FAST, size)
         figure = body(start[0], check)
         now = choose(dilate(figure | body(solid, check)), (solid, color), start)
         now = repair(clip, *now, cover, ~fast, check)
-        # The vote follows what was repaired, and the plain sampling outside the character.
-        vote = np.where(now[0] != solid, now[0], vote)
         near = dilate(figure)
-        still = hold(clip, *now, vote, share, reach, step(2 * index))
-        steady = hold(clip, *now, vote, share, slow, step(2 * index + 1), own=True)
-        now = choose(~moving & near, still, choose(moving & ~fast & near, steady, now))
+        still, slow_area = ~moving & near, moving & ~fast & near
+        held = hold(clip, *now, share, reach, still, step(2 * index))
+        steady = hold(clip, *now, share, slow, slow_area, step(2 * index + 1), own=True)
+        voted = choose(still, held, choose(slow_area, steady, now))
+        # A thin strand that crosses a cell per frame shows in each cell only briefly; keep it.
+        flipped = np.nonzero(voted[0] != now[0])
+        if len(flipped[0]):
+            check()
+            keep = np.zeros_like(now[0])
+            keep[tuple(c[moving_detail(clip, now[0], *runs(clip, now[0]), flipped)] for c in flipped)] = True
+            voted = choose(keep, now, voted)
+        now = voted
         now = repair(clip, *now, cover, ~fast, check)
         now = choose(~fast, now, start)
         out = np.concatenate([now[1], now[0][..., None] * np.uint8(255)], -1)
