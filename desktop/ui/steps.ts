@@ -7,7 +7,7 @@ import {actionIssue, pixelIssues, selectedDirections, taskActive} from './canvas
 import {apiIssue, telaIssue} from './engine-settings';
 import {motionSourceIssue} from './reference-motion';
 import {h3StatusMessage} from './settings';
-import {isDirectionalMotion, type ActionNode, type Direction, type ExportOptions, type ExportSize, type Job, type PixelSettings, type Project, type PromptLayer, type Render,
+import {isDirectionalMotion, type ActionNode, type Direction, type Eta, type ExportOptions, type ExportSize, type Job, type PixelSettings, type Project, type PromptLayer, type Render,
   type Source, type State} from './types';
 
 export type StepStatus='waiting'|'todo'|'running'|'failed'|'done'|'off';
@@ -15,7 +15,10 @@ export type StepKind='reference'|'motion'|'pixels'|'post'|'cadence'|'output';
 /** `waitingFor` is the card to finish first; `reason` says why the card's action is blocked or failed (a `todo` card
  * without one can run now). */
 /** `progress` is the running task's own report (H3 step, finishing stage) for the card's running banner. */
-export type Step={status:StepStatus; reason?:Problem; waitingFor?:string; count?:number; progress?:Message; activity?:Activity};
+export type Step={status:StepStatus; reason?:Problem; waitingFor?:string; count?:number; progress?:Message; activity?:Activity; eta?:CardEta};
+/** When a running card's work ends: `current` is the running task's own estimate; `start` is when a card that only
+ * waits begins; `all` is when its last task ends, set only when every one of its queued tasks can be timed. */
+export type CardEta={current?:Eta; start?:number; all?:number; partial?:boolean};
 /** What a running card's tasks are doing: `live` really run now; `queued` wait their turn; `unsure` lost track of an H3
  * submission (or are being checked) and need the task centre. Only live work animates. */
 export type Activity={live:number; queued:number; unsure:number};
@@ -24,7 +27,17 @@ function running(active:Job[]):Step {
   const live=active.filter(job=>job.state==='running'||job.state==='cancelling').length;
   const unsure=active.filter(job=>job.state==='unknown'||job.state==='reconcile').length;
   return {status:'running',count:active.length,progress:active.find(job=>job.progress)?.progress,
-    activity:{live,unsure,queued:active.length-live-unsure}};
+    activity:{live,unsure,queued:active.length-live-unsure},eta:cardEta(active)};
+}
+
+function cardEta(active:Job[]):CardEta {
+  const current=active.find(job=>job.state==='running'||job.state==='cancelling')?.eta;
+  const queued=active.filter(job=>job.state==='queued'||job.state==='reconcile');
+  const starts=queued.map(job=>job.eta?.start).filter((start):start is number=>typeof start==='number');
+  const finishes=queued.map(job=>job.eta?.finish);
+  const timed=queued.length>0&&finishes.every(finish=>typeof finish==='number');
+  return {current,start:starts.length?Math.min(...starts):undefined,
+    all:timed?Math.max(...finishes as number[]):undefined,partial:queued.some(job=>job.eta?.partial)};
 }
 
 const newest=(jobs:Job[])=>jobs.slice().sort((a,b)=>b.created-a.created)[0];

@@ -8,7 +8,8 @@ import {Button} from '@/components/ui/button';
 import {Card} from '@/components/ui/card';
 import {NativeSelect} from '@/components/ui/native-select';
 import {explain, translate, useI18n, type MessageKey} from './i18n';
-import type {Step, StepKind, StepStatus} from './steps';
+import type {Activity, Step, StepKind, StepStatus} from './steps';
+import {allText, duration, fractionAt, JobBar, runningText, useNow} from './job-progress';
 
 const icons={reference:ImagesIcon,motion:FilmIcon,pixels:ScissorsIcon,post:PaletteIcon,cadence:TimerIcon,output:PackageIcon} satisfies Record<StepKind,unknown>;
 const labels={reference:'board.cardReference',motion:'board.cardMotion',pixels:'board.cardPixels',post:'board.cardPost',cadence:'board.cardCadence',
@@ -45,6 +46,27 @@ export function StatusPill({step,kind}:{step:Step;kind?:StepKind}) {
     {t(label.key,{count:label.count??0})}</span>;
 }
 
+/** A running card's banner: what runs, the running task's own report, when the card's work ends, and a bar that shows
+ * the real share done once it is known. */
+function RunningBanner({step,work,kind}:{step:Step;work:Activity;kind:StepKind}) {
+  const {t,locale}=useI18n();
+  const eta=step.eta;
+  const live=work.live>0;
+  const now=useNow(live||eta?.start!==undefined);
+  const when=live?(eta?.all!==undefined?allText(t,locale,eta.all,now,eta.partial):runningText(t,locale,eta?.current,now))
+    :!work.unsure&&eta?.start!==undefined?[t(eta.partial?'eta.startsAtLeast':'eta.starts',{time:duration(t,Math.max(0,eta.start-now))}),
+      eta.all!==undefined&&allText(t,locale,eta.all,now,eta.partial)].filter(Boolean).join(' · '):undefined;
+  return <div className="card-running" role="status" data-testid="card-running" data-live={live}>
+    {live?<LoaderCircleIcon size={15}/>:work.unsure?<CircleAlertIcon size={15}/>:<HourglassIcon size={15}/>}
+    <span>{live?t(kind==='motion'?'board.runningMotion':'board.runningPixels',{count:work.live})
+        :work.unsure?t('board.runningUnsure',{count:work.unsure}):t('board.runningQueued',{count:work.queued})}
+      {live&&work.queued>0&&<small>{t('board.alsoQueued',{count:work.queued})}</small>}
+      {step.progress&&<small>{translate(t,step.progress)}</small>}
+      {when&&<small className="card-eta" data-testid="card-eta">{when}</small>}</span>
+    {live&&<JobBar className="card-bar" fraction={fractionAt(eta?.current,now)}/>}
+  </div>;
+}
+
 function WorkCard({data,selected,id}:NodeProps<CardNode>) {
   const {t}=useI18n();
   const Icon=icons[data.kind];
@@ -61,13 +83,7 @@ function WorkCard({data,selected,id}:NodeProps<CardNode>) {
       <StatusPill step={step} kind={data.kind}/>
       {data.menu&&<CardMenu title={data.title} items={data.menu}/>}
     </header>
-    {step.status==='running'&&work&&<div className="card-running" role="status" data-testid="card-running" data-live={work.live>0}>
-      {work.live?<LoaderCircleIcon size={15}/>:work.unsure?<CircleAlertIcon size={15}/>:<HourglassIcon size={15}/>}
-      <span>{work.live?t(data.kind==='motion'?'board.runningMotion':'board.runningPixels',{count:work.live})
-          :work.unsure?t('board.runningUnsure',{count:work.unsure}):t('board.runningQueued',{count:work.queued})}
-        {work.live>0&&work.queued>0&&<small>{t('board.alsoQueued',{count:work.queued})}</small>}
-        {step.progress&&<small>{translate(t,step.progress)}</small>}</span>
-    </div>}
+    {step.status==='running'&&work&&<RunningBanner step={step} work={work} kind={data.kind}/>}
     {data.waiting&&<div className="card-waiting nodrag" role="status" data-testid="card-waiting">
       <LockKeyholeIcon size={14}/><span>{t('board.waitingFor',{title:data.waiting.title})}</span>
       <Button size="xs" variant="link" onClick={data.waiting.locate}>{t('guide.show')}</Button>

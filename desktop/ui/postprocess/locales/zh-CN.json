@@ -144,7 +144,7 @@
   "post.cardOff": "默认关闭。预览和导出使用加工结果的原色。",
   "post.cardOn": "已开启：画布、预览和导出都用一套色板重新着色已完成的版本。",
   "post.cardPalette": "{count} 色 · {profile}",
-  "post.cardNoRenders": "完成一个像素版本后生效。",
+  "post.cardNoRenders": "完成一个加工版本后生效。",
   "post.original": "加工结果",
   "post.processed": "后处理",
   "post.settings": "设置…",

@@ -17,7 +17,7 @@ import traceback
 import urllib.error
 
 from .. import core, generation, reference, workflow
-from . import bundle, cadence, cadence_exchange, canvas, cli_parity, tela, edge_worker, h3_api, home_lock, install, intake, library, matte_exchange, motion, pixels, presets, project, reference_motion, references, runtime, samples, shares, takes, updates, web_tools
+from . import bundle, cadence, cadence_exchange, canvas, cli_parity, estimate, tela, edge_worker, h3_api, home_lock, install, intake, library, matte_exchange, motion, pixels, presets, project, reference_motion, references, runtime, samples, shares, takes, updates, web_tools
 from ..motion_ref import graphs as motion_graphs, preview, timeline
 from . import postprocess
 from .aw import chroma, dark_edges
@@ -63,6 +63,7 @@ class Studio:
         self.cadence_tool = web_tools.WebTool(self.home, cadence_tool, kind=web_tools.CADENCE, url=cadence_url)
         self.updates = updates.UpdateCheck(self.home, update_url)
         self.job_progress = None
+        self.estimate = estimate.Estimator(estimate.Timings(self.home / "timings.json"))
         self.stop = threading.Event()
         self.wake = threading.Event()
         self.h3_wake = threading.Event()
@@ -654,6 +655,12 @@ class Studio:
             job = next((row for row in snapshot["jobs"] if row["id"] == progress[0] and row["state"] == "running"), None)
             if job:
                 job["progress"] = progress[1].message()
+        if snapshot:
+            etas = self.estimate.etas(snapshot["jobs"], paused=bool(snapshot.get("paused")),
+                                      spec_of=lambda id: self.active.job(id)["spec"], engine=self.engine.get()["engine"])
+            for job in snapshot["jobs"]:
+                if job["id"] in etas:
+                    job["eta"] = etas[job["id"]]
         location = self.runtime.locations.locate()
         models = self.models.inspect()
         models["issue"] = self.model_issue(models)
@@ -1502,7 +1509,10 @@ class Studio:
         send_gate = lambda: self.submission_gate(cancelled)
         def progress(update):
             self.job_progress = (id, update)
+            self.estimate.update(id, update.key, update.values)
             p.progress(id, update.detail)
+        if kind == "pixels":
+            self.estimate.begin(id, kind, spec, None)
         if kind == "h3":
             with self.gpu:
                 receipt = attempt / "job.json"
@@ -1510,6 +1520,7 @@ class Studio:
                 # A started task finishes on the engine that took it; a new one uses the current choice.
                 engine = started.get("engine") or ("comfyui" if started.get("submission_attempts")
                                                    else self.engine.get()["engine"])
+                self.estimate.begin(id, kind, spec, engine, learn=not started)
                 if engine == "api":
                     source = runtime.h3_api(self.tela, self.engine.get()["api_provider"], self.api_keys, p.root, attempt,
                                             spec, cancelled=cancelled, progress=progress, closing=self.stop.is_set,
@@ -1623,10 +1634,12 @@ class Studio:
 
     def finish(self, p, task):
         id = task["id"]
+        succeeded = False
         try:
             result = self.execute(p, task)
             if result is not None:
                 p.update(id, "done", result=result)
+            succeeded = True
         except runtime.PendingSubmission as error:
             p.update(id, "unknown", str(error))
         except (InterruptedError, TimeoutError) as error:
@@ -1639,6 +1652,7 @@ class Studio:
             traceback.print_exc(file=sys.stderr)
         finally:
             self.job_progress = None
+            self.estimate.finish(id, succeeded)
 
     def admit(self, method):
         with self.admission:

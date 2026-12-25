@@ -144,7 +144,7 @@
   "post.cardOff": "Off by default. Previews and exports use the finished colours as they are.",
   "post.cardOn": "On: the canvas, previews and exports recolour finished versions with one palette.",
   "post.cardPalette": "{count} colours · {profile}",
-  "post.cardNoRenders": "Takes effect once a pixel version is finished.",
+  "post.cardNoRenders": "Takes effect once a version is finished.",
   "post.original": "Finished",
   "post.processed": "Post-processed",
   "post.settings": "Settings…",

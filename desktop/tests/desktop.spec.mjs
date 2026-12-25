@@ -157,6 +157,18 @@ test('installed canvas applies version choices at once and exports what the card
     await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
     const before=await test.step('Finish all 19 bundled clips', async()=>{
       let sample;
+      // The first task has nothing to go by; once one is done, the others are timed from it, queue included. The
+      // task centre stays open beside the canvas, as the batch is quick on a fast machine.
+      await page.getByRole('button',{name:/^Task queue ·/}).click();
+      const tasks=page.getByRole('complementary',{name:'Task queue',exact:true});
+      const eta=page.getByTestId('card-eta');
+      await expect(eta.first()).toBeVisible({timeout:60_000});
+      await expect(tasks.getByTestId('task-progress').first()).toBeVisible();
+      await expect(tasks.getByTestId('task-eta').filter({hasText:/^Starts in /}).first()).toBeVisible({timeout:120_000});
+      await tasks.screenshot({path:testInfo.outputPath('task-eta.png'),animations:'disabled'});
+      await expect(eta.filter({hasText:/ left · done at |^All done around |^Starts in /}).first()).toBeVisible({timeout:120_000});
+      await expect(page.locator('.card-running .job-bar[data-known=true]').first()).toBeVisible({timeout:60_000});
+      await page.getByRole('button',{name:/^Task queue ·/}).click();
       // This is a full CPU batch on a cold Windows runner.
       await expect.poll(async()=>{
         sample=(await state(page)).project;
@@ -173,7 +185,7 @@ test('installed canvas applies version choices at once and exports what the card
     await jump(page,finishId);
     const panel=card(page,finishId);
     const version=panel.getByLabel('Raw version',{exact:true});
-    const render=panel.getByRole('button',{name:'Render pixel version'});
+    const render=panel.getByRole('button',{name:'Finish',exact:true});
     // No confirmation step: the card follows the newest raw clip and renders it right away.
     await expect(version).toHaveValue('');
     await expect(render).toBeEnabled();
@@ -220,7 +232,7 @@ test('installed canvas applies version choices at once and exports what the card
     await expect(finished.locator('option:checked')).toHaveText(/Finish v2/);
     await panel.getByRole('button',{name:'Enlarge preview'}).last().click();
     const dialog=page.getByRole('dialog');
-    const sprite=dialog.getByRole('img',{name:'Rendered sprite frame'});
+    const sprite=dialog.getByRole('img',{name:'Finished sprite frame'});
     await expect.poll(()=>sprite.evaluate(img=>img.naturalWidth)).toBe(128);
     await expect(dialog.getByText(/Flicker reduced/)).toBeVisible();
     const frame=await sprite.getAttribute('src');
@@ -276,7 +288,7 @@ test('installed canvas applies version choices at once and exports what the card
     await expect(tasks.locator('.task')).toHaveCount(0);
     await tasks.getByLabel('Filter tasks').selectOption('all');
     await tasks.locator('[data-job="'+result.id+'"]').getByRole('button',{name:'Locate task result'}).click();
-    await expect(page.getByRole('dialog').getByRole('img',{name:'Rendered sprite frame'})).toBeVisible();
+    await expect(page.getByRole('dialog').getByRole('img',{name:'Finished sprite frame'})).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
 
@@ -602,7 +614,20 @@ test('processes, previews and exports a native 64 px sprite without changing the
     const finishId='pixel-'+source.id;
     const panel=card(page,finishId);
     await jump(page,finishId);
-    await panel.getByRole('button',{name:'Render pixel version'}).click();
+    // "?" explains the step on hover and on keyboard focus, and names it for screen readers.
+    const help=panel.getByRole('button',{name:'What Finish does'});
+    // The canvas may still be gliding to the card, so hover again until the pointer rests on it.
+    await expect(async()=>{
+      await help.hover();
+      await expect(page.getByRole('tooltip')).toContainText('Removes the background',{timeout:1000});
+    }).toPass();
+    // Radix keeps it open while the pointer heads for it, so leave in a few steps.
+    await page.mouse.move(0,0,{steps:5});
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await help.focus();
+    await expect(page.getByRole('tooltip')).toContainText('new finished version');
+    await page.keyboard.press('Escape');
+    await panel.getByRole('button',{name:'Finish',exact:true}).click();
     await expect.poll(async()=>(await state(page)).project.renders.length).toBe(1);
     const [old]=(await state(page)).project.renders;
     expect(old.variants.map(v=>v.size)).toEqual([128,256]);
@@ -630,13 +655,13 @@ test('processes, previews and exports a native 64 px sprite without changing the
     await sizes.getByRole('checkbox',{name:'128 × 128'}).uncheck();
     await sizes.getByRole('checkbox',{name:'256 × 256'}).uncheck();
     await closeEditor(editor);
-    await panel.getByRole('button',{name:'Render pixel version'}).click();
+    await panel.getByRole('button',{name:'Finish',exact:true}).click();
     await expect.poll(async()=>(await state(page)).project.renders.length).toBe(2);
     const newRender=(await state(page)).project.renders.find(r=>r.id!==old.id);
     expect(newRender.variants.map(v=>v.size)).toEqual([64]);
     await panel.getByRole('button',{name:'Enlarge preview'}).last().click();
     const preview=page.getByRole('dialog');
-    const sprite=preview.getByRole('img',{name:'Rendered sprite frame'});
+    const sprite=preview.getByRole('img',{name:'Finished sprite frame'});
     await expect.poll(()=>sprite.evaluate(img=>[img.naturalWidth,img.naturalHeight])).toEqual([64,64]);
     await page.keyboard.press('Escape');
     await expect(preview).toBeHidden();
@@ -739,7 +764,7 @@ test('one direction unlocks the same card, and external PNGs can start independe
     const external='pixel-'+imported.id;
     await jump(page,external);
     await expect(card(page,external)).toHaveAttribute('data-state','todo');
-    await card(page,external).getByRole('button',{name:'Render pixel version'}).click();
+    await card(page,external).getByRole('button',{name:'Finish',exact:true}).click();
     await expect.poll(async()=>(await state(page)).project.renders.length).toBe(1);
     const result=(await state(page)).project.renders[0];
     expect(result.variants.map(v=>v.size)).toEqual([128,256]);
@@ -754,7 +779,7 @@ test('one direction unlocks the same card, and external PNGs can start independe
     expect(next.label).toBe(imported.label);
     const second='pixel-'+next.id;
     await jump(page,second);
-    await card(page,second).getByRole('button',{name:'Render pixel version'}).click();
+    await card(page,second).getByRole('button',{name:'Finish',exact:true}).click();
     await expect.poll(async()=>(await state(page)).project.renders.length).toBe(2);
     await jump(page,'export');
     const output=card(page,'export');
@@ -869,7 +894,7 @@ test('removed versions, clips, images and task records leave the lists and can c
       const source=(await state(page)).project.sources.find(s=>!imported.includes(s.id));
       imported.push(source.id);
       await jump(page,'pixel-'+source.id);
-      await card(page,'pixel-'+source.id).getByRole('button',{name:'Render pixel version'}).click();
+      await card(page,'pixel-'+source.id).getByRole('button',{name:'Finish',exact:true}).click();
       await expect.poll(async()=>(await state(page)).project.renders.length).toBe(count);
     }
     const [first,second]=imported;
@@ -882,7 +907,7 @@ test('removed versions, clips, images and task records leave the lists and can c
       const tasks=page.getByRole('complementary',{name:'Task queue',exact:true});
       await tasks.getByRole('button',{name:'Pause dispatch'}).click();
       await jump(page,'pixel-'+first);
-      await panel.getByRole('button',{name:'Render pixel version'}).click();
+      await panel.getByRole('button',{name:'Finish',exact:true}).click();
       await expect.poll(async()=>(await state(page)).project.jobs.filter(j=>j.state==='queued').length).toBe(1);
       const queued=(await state(page)).project.jobs.find(j=>j.state==='queued');
       await tasks.locator(`[data-job="${queued.id}"]`).getByRole('button',{name:'Cancel',exact:true}).click();
@@ -916,7 +941,7 @@ test('removed versions, clips, images and task records leave the lists and can c
       const lost=[];
       for(const _ of [1,2]){
         await jump(page,'pixel-'+first);
-        await panel.getByRole('button',{name:'Render pixel version'}).click();
+        await panel.getByRole('button',{name:'Finish',exact:true}).click();
         await expect.poll(async()=>(await state(page)).project.jobs.filter(j=>j.state==='queued').length).toBe(1);
         const job=(await state(page)).project.jobs.find(j=>j.state==='queued');
         setJobState((await state(page)).project.root,job.id,'unknown','Cannot find the original ComfyUI instance.');
@@ -1058,7 +1083,7 @@ test('removed versions, clips, images and task records leave the lists and can c
       await expect(tasks.getByRole('button',{name:'Delete all failed · 0'})).toBeDisabled();
       await tasks.getByRole('button',{name:'Pause dispatch'}).click();
       await jump(page,'pixel-'+first);
-      await panel.getByRole('button',{name:'Render pixel version'}).click();
+      await panel.getByRole('button',{name:'Finish',exact:true}).click();
       await expect.poll(async()=>(await state(page)).project.jobs.filter(j=>j.state==='queued').length).toBe(1);
       const failed=(await state(page)).project.jobs.find(j=>j.state==='queued').id;
       await mkdir(path.join(target,'runs',failed),{recursive:true});
@@ -1399,7 +1424,7 @@ test('a failed pixel render explains which frame edge touches the crop',async({}
     const source=(await state(page)).project.sources[0];
     const panel=card(page,'pixel-'+source.id);
     await jump(page,'pixel-'+source.id);
-    await panel.getByRole('button',{name:'Render pixel version'}).click();
+    await panel.getByRole('button',{name:'Finish',exact:true}).click();
     await expect(page.getByText('In frame 1 the character touches the right edge of the crop',{exact:false}).first()).toBeVisible();
     await page.screenshot({path:testInfo.outputPath('crop-failure.png'),animations:'disabled'});
   } finally {
@@ -2603,7 +2628,7 @@ test('opaque sample clip explains both matting paths and round-trips through an 
     await expect(version.locator('option:checked')).toHaveText(/Automatic · newest raw clip .*Matted externally/);
     await panel.getByRole('button',{name:'Compare with the raw frames'}).click();
     await expect(panel.locator('.matte-compare .clip-strip')).toHaveCount(2);
-    await panel.getByRole('button',{name:'Render pixel version'}).click();
+    await panel.getByRole('button',{name:'Finish',exact:true}).click();
     await expect.poll(async()=>(await state(page)).project.renders.some(r=>r.source===derived.id),{timeout:60_000}).toBe(true);
 
     // Picking the older clip pins it: rendering uses exactly what the card shows.
@@ -2614,7 +2639,7 @@ test('opaque sample clip explains both matting paths and round-trips through an 
     await page.screenshot({path:testInfo.outputPath('pinned-version.png'),animations:'disabled'});
     await expect(version).toHaveValue(raw.id);
     // The opaque clip needs ToonOut, which this profile lacks: the card says so next to the disabled button.
-    await expect(panel.getByRole('button',{name:'Render pixel version'})).toBeDisabled();
+    await expect(panel.getByRole('button',{name:'Finish',exact:true})).toBeDisabled();
     const blocked=panel.getByTestId('render-blocked');
     await expect(blocked).toContainText('Choose or install a local H3 runtime');
     await expect(blocked.getByRole('button',{name:'Open H3 settings'})).toBeVisible();
@@ -2765,7 +2790,7 @@ async function clipWithEditor(root, tool) {
   await expect.poll(async()=>(await state(page)).project.sources.length).toBe(1);
   const id='pixel-'+(await state(page)).project.sources[0].id;
   await jump(page,id);
-  await card(page,id).getByRole('button',{name:'Render pixel version'}).click();
+  await card(page,id).getByRole('button',{name:'Finish',exact:true}).click();
   await expect.poll(async()=>(await state(page)).project.renders.length).toBe(1);
   await app.evaluate(({dialog})=>{globalThis.toolErrors=[];
     dialog.showMessageBox=async(_,options)=>{globalThis.toolErrors.push(`${options.message} ${options.detail??''}`);return {response:0};};});
@@ -2855,8 +2880,8 @@ with zipfile.ZipFile(sys.argv[2],'w') as z: [z.writestr(n,d) for n,d in files.it
     await card(page,'pixel-'+(await state(page)).project.sources[0].id).getByRole('button',{name:'Enlarge'}).last().click();
     const large=page.getByRole('dialog');
     await large.getByRole('button',{name:'Next frame'}).click();
-    await expect(large.getByAltText('Rendered sprite frame')).toHaveAttribute('src',/cadence%2F/);
-    await expect.poll(()=>large.getByAltText('Rendered sprite frame').evaluate(image=>image.naturalWidth)).toBe(128);
+    await expect(large.getByAltText('Finished sprite frame')).toHaveAttribute('src',/cadence%2F/);
+    await expect.poll(()=>large.getByAltText('Finished sprite frame').evaluate(image=>image.naturalWidth)).toBe(128);
     await page.keyboard.press('Escape');
 
     await pickFolder(app,out);
@@ -2946,7 +2971,7 @@ test('palette post-processing is off by default, edits rules live, keeps profile
     await expect(card(page,finishId)).toHaveAttribute('data-state','todo');
     // Imported clips need no references, so the clip's finishing card is the next step.
     await expect(card(page,finishId)).toHaveAttribute('data-current','true');
-    await card(page,finishId).getByRole('button',{name:'Render pixel version'}).click();
+    await card(page,finishId).getByRole('button',{name:'Finish',exact:true}).click();
     await expect.poll(async()=>(await state(page)).project.renders.length).toBe(1);
     // Finished sprite frames live under runs/; raw source frames never go through post-processing.
     const thumbnail=page.locator('.clip-thumb img[src*="runs%2F"]').first();
@@ -3098,7 +3123,7 @@ test('cadence is off by default, single animations override it visibly and previ
       clips.push((await state(page)).project.sources.find(row=>row.label===name).id);
       const finishing=card(page,'pixel-'+clips.at(-1));
       await jump(page,'pixel-'+clips.at(-1));
-      await finishing.getByRole('button',{name:'Render pixel version'}).click();
+      await finishing.getByRole('button',{name:'Finish',exact:true}).click();
       await expect.poll(async()=>(await state(page)).project.renders.length).toBe(clips.length);
     }
     const cadence=card(page,'cadence'), idle=card(page,'pixel-'+clips[0]), wave=card(page,'pixel-'+clips[1]);

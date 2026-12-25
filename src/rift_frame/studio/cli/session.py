@@ -18,6 +18,16 @@ def language():
     return "zh-CN" if re.match(r"(zh|chinese)", name, re.I) else "en"
 
 
+def minute_eta(eta):
+    """A task's estimate to the minute, so a waiting command prints a new line only when it moves that much."""
+    if not eta or not (eta.get("finish") or eta.get("overdue")):
+        return None
+    out = {key: eta[key] for key in ("partial", "overdue") if eta.get(key)}
+    for key in ("start", "finish"):
+        if eta.get(key):
+            out[key] = round(eta[key] / 60) * 60
+    return out
+
 class Session:
     def __init__(self, worker, options):
         self.worker, self.options = worker, options
@@ -155,6 +165,7 @@ class Session:
             for row in rows:
                 line = {"task": row["id"], "kind": row["kind"], "label": row["label"], "state": row["state"],
                         **({"progress": row["progress"]} if row.get("progress") else {}),
+                        **({"eta": eta} if (eta := minute_eta(row.get("eta"))) else {}),
                         **({"detail": row["detail"]} if row["detail"] else {})}
                 if shown.get(row["id"]) != line:
                     report(**line)

@@ -16,6 +16,7 @@ import {EditorDialog} from './editor-dialog';
 import {cropNumber, renderTitle, sourceTitle, versionDate} from './history';
 import {exportFreshness, exportPicks, exportSizes, pixelIssues, renderGroup, takeGroup, type ExportPick} from './canvas-model';
 import {translate, useI18n, type Issue, type Problem} from './i18n';
+import {HelpTip} from './help-tip';
 import {IssueText} from './issue';
 import {PostExportNote} from './postprocess';
 import {RemoveButton, useRemove} from './removal';
@@ -251,6 +252,7 @@ export function FinishingCard({project,state,branch,actions,sources,current,pinn
         onClick={()=>current&&void run('pixels.enqueue',{source:current.id,recipe:sourceValue})}>
         {t('pixel.render')}
       </Button>
+      <HelpTip label={t('pixel.renderHelpLabel')} text={t('pixel.renderHelp')} testId="finish-help"/>
       {suggestedEdge&&<Button size="sm" variant="outline" disabled={!canRun} title={blockTitle(t,block)} onClick={retryWithEdge}>
         {t('pixel.edgeFitApply',{limit:suggestedEdge})}
       </Button>}

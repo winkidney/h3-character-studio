@@ -34,11 +34,17 @@ export type RenderCadence = Cadence & {group: string; own: Partial<Cadence>; cus
   painted: {size:number; frames:number; old_colours:boolean}|null};
 export type Render = {cadence: RenderCadence; id: string; label: string; direction: Direction; source: string; variants: Variant[]; visual_approval: string;
   version: Version; options: {loop?: boolean; foot_contact?: unknown; tail_sway?: unknown; motion_regions?: unknown}; frame_count: number; finishing?: {mode:FinishingMode; repaired_pixels?:number; stabilized?:boolean}};
+/** The worker's estimate for a running or queued task, in seconds since the epoch. A running task has `began` and, once
+ * its pace or this computer's usual time is known, `finish`; `partial` means part of the work is not timed yet, so the
+ * time is a lower bound; `overdue` means it already runs longer than usual. A queued task has `start` and `finish` when
+ * every task ahead of it can be timed. */
+export type Eta = {elapsed?: number|null; began?: number; fraction?: number|null; finish?: number|null; start?: number|null;
+  overdue?: boolean; partial?: boolean};
 export type JobState = 'queued'|'running'|'reconcile'|'cancelling'|'unknown'|'done'|'failed'|'cancelled'|'interrupted';
 export type Job = {id: string; label: string; state: JobState; kind: 'image' | 'h3' | 'pixels' | 'motion-preview' | 'motion-extract';
   detail: string; created:number; reference_motion?: string;
   action?: Motion; direction?: Direction; action_id?: string; name?: string; version?:Version; source?: string;
-  progress?: Message; max_edge_fit_error?: number; edge_finish?:boolean; stabilize?:boolean; issue?: Message;
+  progress?: Message; eta?: Eta; max_edge_fit_error?: number; edge_finish?:boolean; stabilize?:boolean; issue?: Message;
   /** A later attempt of this task exists, so its failure is resolved. */
   retried?: boolean;
   /** The project's references for this motion changed since the task froze its own. */
