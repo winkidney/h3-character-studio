@@ -222,7 +222,7 @@
   "pixel.boxSampling": "BOX 采样",
   "pixel.boxSamplingHelp": "先平均像素覆盖率，再将 Alpha 二值化。关闭后使用最近邻。",
   "pixel.stabilize": "减少静止处闪点",
-  "pixel.stabilizeHelp": "去掉静止和缓慢移动处忽隐忽现的像素；快速动作、特效和零散粒子保持原样。静止处 4 帧以内的真实变化（如极快的眨眼）也可能被去掉。加工会变慢。",
+  "pixel.stabilizeHelp": "去掉静止和缓慢移动处忽隐忽现的像素；快速动作、特效和零散粒子保持原样。静止处 4 帧以内的真实变化（如极快的眨眼）也可能被去掉，快速甩动的细线可能闪烁。加工会变慢。",
   "pixel.stabilized": "已减少闪点",
   "pixel.repairAdvanced": "高级描边参数",
   "pixel.repairInvalid": "请检查标记的描边参数。",

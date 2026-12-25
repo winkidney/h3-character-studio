@@ -222,7 +222,7 @@
   "pixel.boxSampling": "BOX sampling",
   "pixel.boxSamplingHelp": "Average pixel coverage first, then make alpha binary. Turn off to preserve nearest-neighbor sampling.",
   "pixel.stabilize": "Reduce flicker in still areas",
-  "pixel.stabilizeHelp": "Remove pixels that blink on and off where the picture is still or moves slowly; fast motion, effects and loose particles stay as they are. In still areas, real changes of up to 4 frames, such as a very quick blink, may go too. Processing takes longer.",
+  "pixel.stabilizeHelp": "Remove pixels that blink on and off where the picture is still or moves slowly; fast motion, effects and loose particles stay as they are. In still areas, real changes of up to 4 frames, such as a very quick blink, may go too, and thin strands that swing fast may flicker. Processing takes longer.",
   "pixel.stabilized": "Flicker reduced",
   "pixel.repairAdvanced": "Advanced dark-edge settings",
   "pixel.repairInvalid": "Check the highlighted dark-edge settings.",
