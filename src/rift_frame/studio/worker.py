@@ -297,7 +297,9 @@ class Studio:
 
     def queue_running(self):
         scheduler = getattr(self, "scheduler", None)  # the state can be read while the worker still opens a project
-        return bool(scheduler and scheduler.is_alive())
+        # The same conditions under which `schedule` takes no task at all.
+        return (bool(scheduler and scheduler.is_alive()) and not self.stop.is_set() and not self.preparing_exit
+                and not self.runtime.native_active())
 
     def startable(self):
         """Whether the queue would take a waiting task now, as `can_run` judges it, for the estimate. Each readiness
@@ -317,9 +319,13 @@ class Studio:
             if status is None:
                 return True
             if job["kind"] == "h3":
-                return ready("h3", self.h3_running)
-            if job["kind"] in ("motion-preview", "motion-extract") or "toonout" in phases:
-                return ready("runtime", lambda: status["phase"] not in ("checking", "blocked") and self.runtime.available())
+                # A submission being looked up again runs without H3; it has no time either way.
+                return job["state"] == "reconcile" or ready("h3", self.h3_running)
+            if job["kind"] == "motion-preview":
+                return ready("runtime", self.runtime.available)
+            if job["kind"] == "motion-extract" or "toonout" in phases:
+                return ready("toonout", lambda: status["phase"] not in ("checking", "blocked") and self.runtime.available()
+                             and self.models.inspect()["ready"])
             return True
         return can_start
 

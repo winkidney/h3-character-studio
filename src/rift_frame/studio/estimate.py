@@ -18,7 +18,8 @@ SETTLE_UNITS, SETTLE_SECONDS = 2, 15  # a phase's own pace counts after this man
 SMOOTH = 10.          # seconds over which a shown finish time follows a changed estimate
 STUCK = 30.           # seconds without a new count, beyond three units' worth, after which a counted phase is overdue
 # Phases a task may skip: ToonOut reuses a cached matte, and edge repair only runs on a plain green or magenta
-# background. Until this machine has timed one, a task that may need it is not held back as "at least".
+# background. Until this machine has timed one, a waiting task that may need it is still timed without it, as a
+# floor ("at least"), so the tasks behind it keep their times.
 OPTIONAL = {"toonout", "edgeRepair"}
 SIZES = (128, 256)    # pixels.DEFAULT_SIZES; repeated so this module stays free of image code
 
@@ -163,7 +164,7 @@ class Run:
             usual = timings.get(self.family, name)
             if usual is not None:
                 later += usual * weight * units
-            elif name not in OPTIONAL:
+            else:
                 partial = True
         name, units, weight = self.phases[at]
         units = current.total or units
@@ -175,7 +176,8 @@ class Run:
                 # Every unit is counted, yet the phase has not handed over (ComfyUI decodes after its last step
                 # without a report of its own): the time since then comes out of what follows.
                 left = later - stalled
-                return max(0., left), left < 0, partial
+                # Overdue only against a usual time: with phases not timed yet there is none to exceed.
+                return max(0., left), not partial and left < -STUCK, partial
             left = own - stalled
             return max(0., left) + later, left < 0 and stalled > max(STUCK, 3 * pace), partial
         usual = timings.get(self.family, name)
@@ -194,8 +196,10 @@ class Run:
             units = phase.total or units
             close = self.seen[i + 1].began if i + 1 < len(self.seen) else ended
             if phase.last and phase.last[1] > phase.first[1]:
-                # Counted from the first report to the last; time after the last report belongs to what follows.
-                rows[phase.name] = (phase.last[0] - phase.first[0], (phase.last[1] - phase.first[1]) * weight)
+                # Counted from the first report; a phase followed by another also keeps its wrap-up after the last
+                # count (ToonOut writes and checks its frames), which no later phase would learn.
+                end = close if i + 1 < len(self.seen) else phase.last[0]
+                rows[phase.name] = (end - phase.first[0], (phase.last[1] - phase.first[1]) * weight)
                 if i + 1 == len(self.seen) and "tail" in weights and phase.name != "tail":
                     rows["tail"] = (ended - phase.last[0], weights["tail"][0] * weights["tail"][1])
             elif phase.first is None or phase.name in ("setup", "wait", "tail"):
@@ -247,19 +251,21 @@ class Estimator:
         return self.plans[key]
 
     def planned(self, job, spec_of, engine):
-        """Seconds a queued task should take, or None when this machine has not timed every phase of it yet."""
+        """(Seconds a queued task should take, whether that leaves out a phase it may skip and this machine has not
+        timed), or None when a phase it always goes through has not been timed yet."""
         family, phases = self.plan_of(job, spec_of, engine)
         if not family:
             return None
-        total = 0.
+        total, partial = 0., False
         for name, units, weight in phases:
             usual = self.timings.get(family, name)
             if usual is None:
-                if name in OPTIONAL:
-                    continue
-                return None
+                if name not in OPTIONAL:
+                    return None
+                partial = True
+                continue
             total += usual * weight * units
-        return total
+        return total, partial
 
     def smooth(self, id, finish, now):
         """A shown finish time follows a changed estimate over a few seconds instead of jumping at every report."""
@@ -312,6 +318,9 @@ class Estimator:
                     out[job["id"]] = {"start": None, "finish": None, "partial": False}
                     continue
                 took = self.planned(job, spec_of, engine) if cursor is not None and job["state"] == "queued" else None
+                if took is not None:
+                    took, floor = took
+                    partial = partial or floor  # a floor stays a floor for every task behind it
                 if took is None:
                     cursor = None
                     out[job["id"]] = {"start": None, "finish": None, "partial": False}

@@ -680,7 +680,7 @@
   "guide.importFrames": "Import PNG frames",
   "guide.pixels": "Pick a raw clip in a finishing card and press Finish.",
   "guide.processingMore": "{count} clip(s) still finishing. Finished ones can already be exported.",
-  "guide.export": "Pixel versions are ready. Export them all from the export card.",
+  "guide.export": "Finished versions are ready. Export them all from the export card.",
   "guide.show": "Show",
   "guide.hide": "Hide guide",
   "guide.resetSample": "Reset sample",

@@ -153,7 +153,8 @@ class EstimateTests(unittest.TestCase):
         self.clock.now = 1050
         self.estimator.finish("p", True)
         timings = estimate.Timings(self.path)
-        self.assertAlmostEqual(timings.get("pixels", "toonout"), 1.)
+        # 20 frames at 1 s, plus the 5 s ToonOut spends writing its frames after the last one.
+        self.assertAlmostEqual(timings.get("pixels", "toonout"), 25 / 20)
         self.assertAlmostEqual(timings.get("pixels", "resize"), .5)  # per frame and size
         self.assertIsNotNone(timings.get("pixels", "tail"))
 
@@ -223,6 +224,10 @@ class EstimateTests(unittest.TestCase):
         per = estimate.Timings(self.path).get("h3.comfyui", "tail") * spec["settings"]["frames"]
         self.assertAlmostEqual(per, 60, delta=3)
 
+    def test_the_first_take_is_never_longer_than_usual(self):
+        _, samples = self.comfy("a")  # nothing timed yet: no "usual" to be late against, even while decoding
+        self.assertFalse(any(eta["overdue"] for _, eta in samples))
+
     def test_a_count_that_goes_back_is_ignored(self):
         self.estimator.begin("a", "h3", H3, "tela")
         self.steps("a", 1010, 2., 10)
@@ -281,9 +286,13 @@ class EstimateTests(unittest.TestCase):
         timings = estimate.Timings(self.path)
         timings.learn("pixels", {"setup": (1., 1.), "toonout": (20., 20.), "resize": (2., 20.), "tail": (1., 20.)})
         self.estimator = self.fresh()
-        # Edge repair has never run here: a waiting task is still timed, without it.
-        etas = self.etas([job("q", "queued", 1., kind="pixels")], specs={"q": edge})
+        # Edge repair has never run here: a waiting task is still timed without it, as a floor, and so is the next.
+        etas = self.etas([job("q", "queued", 1., kind="pixels"), job("r", "queued", 2., kind="pixels")],
+                         specs={"q": edge, "r": edge})
         self.assertEqual(etas["q"]["finish"] - etas["q"]["start"], 1 + 20 + 2 + 1)
+        self.assertTrue(etas["q"]["partial"])
+        self.assertTrue(etas["r"]["partial"])
+        self.assertEqual(etas["r"]["start"], etas["q"]["finish"])
         # A running task told it skips edge repair counts only what is left.
         self.estimator.begin("a", "pixels", edge, None)
         self.estimator.skip("a", "edgeRepair")

@@ -680,7 +680,7 @@
   "guide.importFrames": "导入 PNG 帧",
   "guide.pixels": "在加工卡选择原片，点「加工」。",
   "guide.processingMore": "还有 {count} 段在加工，已完成的可以先导出。",
-  "guide.export": "像素成品已就绪，可以在项目导出卡全部导出。",
+  "guide.export": "加工版本已就绪，可以在项目导出卡全部导出。",
   "guide.show": "定位",
   "guide.hide": "隐藏引导",
   "guide.resetSample": "重置示例",

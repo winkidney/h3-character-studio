@@ -2539,7 +2539,7 @@ test('start cards lead into the sample, the guide follows its progress and reset
     const guide=page.getByRole('complementary',{name:'Next step'});
     await expect(guide).toBeVisible();
     await expect(guide.getByRole('button',{name:'Reset sample'})).toBeVisible();
-    await expect(guide.getByText('Pixel versions are ready. Export them all from the export card.')).toBeVisible({timeout:90_000});
+    await expect(guide.getByText('Finished versions are ready. Export them all from the export card.')).toBeVisible({timeout:90_000});
     await guide.getByRole('button',{name:'Show',exact:true}).click();
     await expect(card(page,'export')).toHaveAttribute('data-selected','true');
     const motion=card(page,(await state(page)).project.action_nodes[0].id);
