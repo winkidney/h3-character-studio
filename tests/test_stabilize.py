@@ -107,21 +107,41 @@ class StabilizeTests(unittest.TestCase):
                 np.testing.assert_array_equal(cells(out[size])[:, :, band, 3] > 0, cells(base[size])[:, :, band, 3] > 0)
 
     def test_blinks_crawling_along_an_outline_go(self):
-        # Each outline row blinks one frame after the row above: it looks like motion along the edge, cell by cell.
-        frames = []
-        for t in range(24):
-            a = np.zeros((512, 512, 4), np.uint8)
-            a[100:400, 200:300] = (90, 60, 160, 255)
-            for r in range(75):
-                width = 4 if (t + r) % 3 == 0 else 1
-                a[100 + 4 * r:104 + 4 * r, 200 - width:200] = a[100 + 4 * r:104 + 4 * r, 300:300 + width] = (20, 10, 30, 255)
-            frames.append(a)
-        for use_box in (False, True):
-            with self.subTest(use_box=use_box):
-                base, out = self.run_clip(frames, use_box=use_box)
-                toggles = lambda x: int((cells(x)[..., 3] != np.roll(cells(x)[..., 3], 1, 0)).sum())
-                self.assertGreater(toggles(base[128]), 1000)
-                self.assertEqual(toggles(out[128]), 0)
+        # Each outline row, or run of four rows, blinks a frame after the one above: it looks like motion along the edge.
+        patterns = {"rows": lambda t, r: (t + r) % 3 == 0, "runs of four": lambda t, r: (t + r // 4) % 2}
+        for name, on in patterns.items():
+            frames = []
+            for t in range(24):
+                a = np.zeros((512, 512, 4), np.uint8)
+                a[100:400, 200:300] = (90, 60, 160, 255)
+                for r in range(75):
+                    width = 4 if on(t, r) else 1
+                    a[100 + 4 * r:104 + 4 * r, 200 - width:200] = a[100 + 4 * r:104 + 4 * r, 300:300 + width] = (20, 10, 30, 255)
+                frames.append(a)
+            for use_box in (False, True):
+                with self.subTest(name, use_box=use_box):
+                    base, out = self.run_clip(frames, use_box=use_box)
+                    toggles = lambda x: int((cells(x)[..., 3] != np.roll(cells(x)[..., 3], 1, 0)).sum())
+                    self.assertGreater(toggles(base[128]), 1000)
+                    self.assertEqual(toggles(out[128]), 0)
+
+    def test_a_still_thin_limb_that_jitters_settles(self):
+        # The limb shifts by half a cell and back; it hands its cells to a neighbour row like a passing strand would.
+        for size, height, shift, use_box in ((128, 4, 2, False), (128, 8, 2, True), (256, 8, 1, False), (64, 8, 4, True)):
+            for pattern in ("every frame", "once"):
+                with self.subTest(size=size, height=height, pattern=pattern):
+                    frames = []
+                    for t in range(24):
+                        a = np.zeros((512, 512, 4), np.uint8)
+                        a[100:400, 200:300] = (90, 60, 160, 255)
+                        moved = t % 2 if pattern == "every frame" else t == 10
+                        y = 201 + (shift if moved else 0)
+                        a[y:y + height, 300:420] = (20, 10, 30, 255)
+                        frames.append(a)
+                    base, out = self.run_clip(frames, use_box=use_box, sizes=(size,))
+                    toggles = lambda x: int((cells(x)[..., 3] != np.roll(cells(x)[..., 3], 1, 0)).sum())
+                    self.assertGreater(toggles(base[size]), 0)
+                    self.assertEqual(toggles(out[size]), 0)
 
     def test_box_keeps_the_timing_of_real_changes(self):
         def column(count, covered):

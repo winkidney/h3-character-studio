@@ -277,9 +277,13 @@ def runs(clip, state):
 
 def moving_detail(clip, state, back, ahead, cells, radius):
     """Which of `cells` (frame, y, x) may hold a detail passing through: the state came from a cell within `radius`
-    that let it go when it arrived, and moves on to a cell that takes it when it leaves. A swaying strand may go back
-    the way it came. Only thin details hand their state over like this: a thick edge that grows or shrinks keeps its
-    inner cells. Single cells along an edge can blink in turn the same way, so the caller also asks for a group."""
+    that let it go when it arrived, and moves on to a cell that takes it when it leaves. Only thin details hand their
+    state over like this: a thick edge that grows or shrinks keeps its inner cells.
+
+    The state must go on to a cell that did not have it before, unless it travelled here: a swaying strand turns back
+    at the end of its swing, but it reached that end through cells it passed in a few frames. A thin limb that jitters
+    hops between the same cells, and one that jumps for a moment left a cell it had held. Single cells along an edge can
+    blink in turn like a passing detail, so the caller also asks for a group."""
     t, y, x = cells
     n, height, width = state.shape
     first, last = t - back[cells], t + ahead[cells]
@@ -290,6 +294,7 @@ def moving_detail(clip, state, back, ahead, cells, radius):
     before, start, end, after = ((first - 1) % n, first % n, last % n, (last + 1) % n)
     own = state[cells]
     came, goes = ~opened, ~closed
+    travelled, turned = ~opened, ~closed
     for dy in range(-radius, radius + 1):
         for dx in range(-radius, radius + 1):
             if dy == dx == 0:
@@ -298,9 +303,15 @@ def moving_detail(clip, state, back, ahead, cells, radius):
             inside = (ny >= 0) & (ny < height) & (nx >= 0) & (nx < width)
             ny, nx = ny.clip(0, height - 1), nx.clip(0, width - 1)
             had, kept, held, took = (state[f, ny, nx] == own for f in (before, start, end, after))
-            came |= inside & opened & had & ~kept
-            goes |= inside & closed & ~held & took
-    return came & goes
+            handed = inside & opened & had & ~kept
+            came |= handed & ~(~held & took)
+            goes |= inside & closed & ~held & took & ~had
+            # The neighbour held the state briefly, and did not get it from this cell.
+            lasted = back[before, ny, nx]
+            got = (before - lasted - 1) % n
+            travelled |= handed & (lasted < 3) & ((state[got, y, x] != own) | ((not clip.loop) & (before - lasted == 0)))
+            turned |= inside & closed & ~held & took
+    return (came & goes) | (travelled & turned)
 
 
 def choose(where, a, b):
@@ -377,7 +388,13 @@ def stabilize(load, sprites, *, loop, use_box, cancelled=lambda: False, progress
             passing = np.zeros_like(now[0])
             radius = 2 * max(1, size // GRID)  # the same distance on the source for every size
             passing[tuple(c[moving_detail(clip, start[0], *runs(clip, start[0]), flipped, radius)] for c in flipped)] = True
-            now = choose(passing & ~small(passing, check, DETAIL - 1), start, now)
+            passing &= ~small(passing, check, DETAIL - 1)
+            # The cells a restored strand just left or is about to take are empty as sampled too.
+            around = passing
+            for _ in range(radius):
+                around = dilate(around)
+            left = clip.shift(start[0], -1) | clip.shift(start[0], 1)
+            now = choose(passing | (around & now[0] & ~start[0] & left), start, now)
         out = np.concatenate([now[1], now[0][..., None] * np.uint8(255)], -1)
         out[~now[0]] = 0
         # Sampling already checked the canvas border; nothing new may appear on it.
