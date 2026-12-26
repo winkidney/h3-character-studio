@@ -113,17 +113,16 @@ class Installing(unittest.TestCase):
 
 
 class Wheel(unittest.TestCase):
-    def test_it_carries_the_samples_presets_and_skill(self):
+    def test_it_carries_the_skill(self):
         # setuptools does not look into subfolders here, so a new folder has to be listed.
         listed = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]["data-files"]
         packed = {file for patterns in listed.values() for pattern in patterns for file in REPO.glob(pattern) if file.is_file()}
         found = resources.locate(REPO / "src")
-        for folder in (found.sample, found.presets, found.skills):
-            wanted = {file for file in folder.rglob("*") if file.is_file()}
-            self.assertEqual(sorted(map(str, wanted - packed)), [])
+        wanted = {file for file in found.skills.rglob("*") if file.is_file()}
+        self.assertEqual(sorted(map(str, wanted - packed)), [])
         for target, patterns in listed.items():
             for pattern in patterns:
-                if pattern.startswith(("examples/desktop", "examples/presets", "skills/")):
+                if pattern.startswith("skills/"):
                     self.assertEqual(target, "share/rift-frame/" + pattern.rpartition("/")[0])
 
 

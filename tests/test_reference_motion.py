@@ -15,6 +15,8 @@ from rift_frame.studio.messages import Notice
 from rift_frame.motion_ref import fit, graphs, poses, timeline
 from rift_frame.motion_ref.poses import BODY, COUNTS, L_ANKLE, L_HIP, NECK, R_ELBOW, R_SHOULDER, R_WRIST
 
+import character_fixture
+
 SETTINGS = dict(width=768, height=768, frames=56, steps=40, fps=24, mid_guide_frame=-1)
 
 
@@ -390,19 +392,20 @@ class MotionGraphTest(unittest.TestCase):
 
 
 class MotionProjectCase(unittest.TestCase):
-    """Reference motions on a real preset project; nothing here needs a GPU."""
+    """Reference motions on a whole character project; nothing here needs a GPU."""
 
     def setUp(self):
         from rift_frame.studio.worker import Studio
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        self.studio = Studio(root / "profile", Path(__file__).resolve().parents[1] / "examples/desktop")
+        self.studio = Studio(root / "profile")
         self.addCleanup(self.studio.close)
         (root / "models").mkdir()
         self.studio.models.select(root / "models")  # never the developer's shared weights
-        (root / "acheng").mkdir()
-        self.p = self.studio.new_preset(root / "acheng", "acheng", "zh-CN")
+        (root / "hero").mkdir()
+        self.studio.dispatch("project.new", {"path": str(root / "hero"), "name": "Hero", "locale": "zh-CN"})
+        self.p = character_fixture.make_project(self.studio.active, root / "pictures")
         clip = root / "flourish.mp4"
         clip.write_bytes(b"\0" * 64)
         self.row = reference_motion.import_clip(self.p, clip)

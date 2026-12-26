@@ -138,7 +138,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       if(!response.ok){if(!silent)failed(response.issue);return;}
       const value=response.result;
       if(silent)return value;
-      if(value&&typeof value==='object'&&'presets' in value)setState(value as State);
+      if(value&&typeof value==='object'&&'action_templates' in value)setState(value as State);
       else {
         const updated=await window.studio.call('state');
         if(updated.ok)setState(updated.result);
@@ -247,8 +247,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   const openLibrary=async(row:LibraryVersion, mode:'template'|'example')=>{
     const [path]=mode==='template'?await window.studio.choose('folder'):[];
     if(mode==='template'&&!path)return;
-    const basic=template==='basic'||(template==='recommended'&&!row.authored);
-    await changeProject('library.open',{id:row.id,revision:row.revision,mode,path,basic});
+    await changeProject('library.open',{id:row.id,revision:row.revision,mode,path,basic:template==='basic'});
   };
   const cases:CaseActions={
     open:async(row,mode)=>{
@@ -265,11 +264,11 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       if(window.confirm(t('library.removeConfirm',{name:row.name[locale]})))void run('library.remove',{id:row.id});
     },
   };
-  const pickProject=async(kind:'new'|'open',preset?:string)=>{
+  const pickProject=async(kind:'new'|'open')=>{
     const [path]=await window.studio.choose('folder');
-    const authored=state?.presets.find(p=>p.id===preset)?.authored_default;
-    const basic=template==='basic'||(template==='recommended'&&!authored);
-    if(path)await changeProject('project.'+kind,{path,...(preset?{preset}:{}),...(kind==='new'&&basic?{template:'basic'}:{})});
+    // A new character has no motions of its own, so the recommended ones are the basic ones.
+    const basic=template!=='original';
+    if(path)await changeProject('project.'+kind,{path,...(kind==='new'&&basic?{template:'basic'}:{})});
   };
   const queue=async(rows:MotionSubmission[])=>{
     if(workspace&&await run('h3.enqueueNodes',{workspace,actions:rows}))setEdits(current=>current?.value===draft?undefined:current);
@@ -357,7 +356,6 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
     </main>:state&&<Workbench key={key} project={project} state={state} workspace={workspace} update={update} queue={queue}
       run={run} background={background} busy={busy||libraryPending||closing} dark={dark} tasks={tasks} toggleTasks={toggleTasks} onPreset={()=>setProjectDialog('new')}
       onH3Settings={openH3Settings}
-      onResetSample={()=>{if(window.confirm(t('guide.resetConfirm')))void changeProject('project.sample',{id:project.sample,reset:true});}}
       restart={restart} saved={saved} onOwnReferences={()=>setNotice({error:false,issue:{key:'reference.recipeOwn'}})}
       onGuides={count=>setNotice({error:false,issue:{key:'h3.guidesOmitted',values:{count}}})}/>}
     <Dialog open={!!projectDialog} onOpenChange={on=>{if(!on&&!libraryPending)setProjectDialog(undefined);}}>

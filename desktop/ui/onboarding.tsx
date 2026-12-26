@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {CheckIcon, CrosshairIcon, RotateCcwIcon, XIcon} from 'lucide-react';
+import {CheckIcon, CrosshairIcon, XIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {firstActionId} from './canvas-model';
 import {explain, useI18n} from './i18n';
@@ -12,9 +12,9 @@ const kinds:StepKind[]=['reference','motion','pixels','post','cadence','output']
 const hiddenKey=(project:string)=>'h3.guide.hidden.'+project;
 
 /** The canvas's step strip and what to do next. Everything comes from the cards' own steps (see steps.ts). */
-export function NextStep({project,state,cards,current,onJump,onH3Settings,onImport,onResetSample}:{
+export function NextStep({project,state,cards,current,onJump,onH3Settings,onImport}:{
   project:Project; state:State; cards:CardSpec[]; current?:CardSpec; onJump:(id:string)=>void; onH3Settings:()=>void;
-  onImport:()=>void; onResetSample:()=>void;
+  onImport:()=>void;
 }) {
   const {t}=useI18n();
   const [hidden,setHidden]=useState(()=>localStorage.getItem(hiddenKey(project.id))==='1');
@@ -57,7 +57,6 @@ export function NextStep({project,state,cards,current,onJump,onH3Settings,onImpo
       {offerImport&&<Button size="sm" onClick={onH3Settings}>{t('h3Setup.openSettings')}</Button>}
       {target&&<Button size="sm" variant="outline" onClick={()=>onJump(target.id)}><CrosshairIcon/>{t('guide.show')}</Button>}
       {offerImport&&<Button size="sm" variant="ghost" onClick={onImport}>{t('guide.importFrames')}</Button>}
-      {project.sample&&<Button size="sm" variant="ghost" onClick={onResetSample} title={t('guide.resetSampleHelp')}><RotateCcwIcon/>{t('guide.resetSample')}</Button>}
       <Button size="icon-sm" variant="ghost" aria-label={t('guide.hide')} title={t('guide.hide')}
         onClick={()=>{localStorage.setItem(hiddenKey(project.id),'1');setHidden(true);}}><XIcon/></Button>
     </div>

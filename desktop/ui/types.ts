@@ -16,7 +16,7 @@ export type Version = {number: number; created: number};
 export type Source = {id: string; label: string; size: [number, number]; direction: Direction; frames: Frame[];
   version: Version;
   mode: 'rgba' | 'toonout'; provenance: {provider: string; sample?: boolean; action?: Motion;
-    action_id?: string; name?: string; loop?: boolean; sample_recipe?: string; shared_recipe?: object; master?: Pick<Image, 'sha256'>;
+    action_id?: string; name?: string; loop?: boolean; shared_recipe?: object; master?: Pick<Image, 'sha256'>;
     background?: string; branch?: string; derived_from?: string; tool?: {name: string; version?: string};
     cleaned_edge_frames?: number[]}};
 export type Variant = {size: number; pivot: [number, number]; atlas: string; preview: string; frames: Frame[]};
@@ -105,11 +105,9 @@ export type CanvasDraft = {recipes:Record<string,PixelRecipe>; inputs:Record<str
   export_sizes?:ExportSize[]; export_options?:ExportOptions};
 export type Workspace = {name:string; action_nodes:ActionNode[]; global_prompt:PromptLayer; pixel_draft:PixelDraft; canvas_draft:CanvasDraft};
 export type MotionSubmission = {id:string; directions?:Direction[]; process:boolean};
-export type Preset = {id:string; animated_preview?:boolean; authored_default?:boolean; name:Record<Preferences['locale'],string>};
-export type SampleChoice = {id:string; preset:string; name:Record<Preferences['locale'],string>; summary:Record<Preferences['locale'],string>};
 export type LibraryVersion = {id:string; revision:number; name:Record<Preferences['locale'],string>;
-  summary?:Record<Preferences['locale'],string>|null; location:'builtin'|'online'; compatible:boolean; min_studio?:string;
-  author?:string; license?:string; preview:boolean; authored:boolean; listed?:boolean; example:boolean;
+  summary?:Record<Preferences['locale'],string>|null; compatible:boolean; min_studio?:string;
+  author?:string; license?:string; preview:boolean; listed?:boolean; example:boolean;
   template_cached:boolean; example_cached:boolean; template_bytes?:number; example_bytes?:number};
 type Localized = Record<Preferences['locale'],string>;
 export type LibraryFacet = {id:string; name:Localized};
@@ -121,7 +119,8 @@ export type SavedCase = {id:string; origin:'project'|'import'; name:Localized; s
   example:boolean; preview:boolean; template_bytes:number; example_bytes:number};
 export type LibraryState = {items:{id:string;versions:LibraryVersion[]}[]; status:'idle'|'refreshing'|'ready'|'offline';
   progress?:SetupProgress|null; facets?:LibraryFacets|null; mine?:SavedCase[]};
-export type ActionTemplate = Preset & {direction:Direction;settings:Partial<MotionCommon>;prompt_layer:PromptLayer;loop:boolean};
+export type ActionTemplate = {id:string; name:Localized; direction:Direction; settings:Partial<MotionCommon>; prompt_layer:PromptLayer;
+  loop:boolean};
 export type JobDetails = {prompt?:string; detail:string; direction_input?:Pick<Image,'path'|'sha256'>; spec:{
   seed:string; background?:string; settings:Partial<MotionDraft>;
   generation_reference?:Pick<Image,'path'|'sha256'>; identity_reference?:Pick<Image,'path'|'sha256'>;
@@ -131,7 +130,7 @@ export type EditableRecipe = {draft:MotionDraft; name:string; loop:boolean; omit
   prompt_layer:PromptLayer; direction_detail:string; legacy_prompt:string; legacy_full_body:boolean;
   /** `own_references`: the take used other pictures than the project does now, so the new motion pins them. */
   use_identity:boolean; own_references:boolean};
-export type Project = {id: string; root: string; name: string; sample?: string|null; draft: Template; paused: boolean; selected: string | null;
+export type Project = {id: string; root: string; name: string; draft: Template; paused: boolean; selected: string | null;
   library_origin?:{id:string;revision:number;example:boolean}|null;
   identity: string|null; preset: string|null; action_nodes: ActionNode[]; global_prompt:PromptLayer; pixel_draft: PixelDraft; canvas_draft: Partial<CanvasDraft>;
   masters: Partial<Record<Direction,string>>; references: string[]; images: Image[]; sources: Source[]; renders: Render[];
@@ -157,7 +156,7 @@ export type H3Readiness = {phase:'checking'|'starting'|'ready'} |
 // What `update.check` returns; `error` is a message key.
 export type UpdateInfo = {current: string; latest: string | null; notes: string; newer: boolean; checked_at: number;
   error: 'update.offline' | 'update.unavailable' | 'update.invalid' | null};
-export type State = {project: Project | null; recent: string[]; release: string; presets: Preset[]; samples: SampleChoice[]; action_templates: ActionTemplate[]; directions: Record<Direction,string>;
+export type State = {project: Project | null; recent: string[]; release: string; action_templates: ActionTemplate[]; directions: Record<Direction,string>;
   library: LibraryState;
   actions: Record<Motion,string>; h3_options:MotionOptions; pixel_options: {max_edge_fit_error:NumberControl;
     edge_finish_defaults:Record<Source['mode'],boolean>; dark_edge_repair:Record<DarkEdgeParameter,NumberControl>};
@@ -218,7 +217,6 @@ declare global {
 }
 
 export const asset = (project: string, path: string) => 'studio-asset://project/preview?' + new URLSearchParams({id: project, path});
-export const presetAsset = (id: string, role: 'design'|'preview'|Direction) => 'studio-asset://preset/preview?' + new URLSearchParams({id, role});
 export const seconds = (frac: string) => {const [n,d='1'] = frac.split('/');return Number(n)/Number(d);};
 
 export const isDirectionalMotion=(action?:Motion)=>action==='walk'||action==='run';

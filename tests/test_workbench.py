@@ -12,6 +12,8 @@ from rift_frame import core, prompts, reference, workflow
 from rift_frame.studio import motion, pixels, presets, project
 from rift_frame.studio.worker import Studio
 
+import character_fixture
+
 ROOT = Path(__file__).resolve().parents[1]
 FIELDS = ("subject_definitions", "summary", "retention_analysis", "detailed_description",
           "overall_soundscape", "non_diegetic_music")
@@ -22,127 +24,93 @@ class WorkbenchTest(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.temp = Path(tmp.name)
-        self.studio = Studio(self.temp / "profile", ROOT / "examples/desktop")
+        self.studio = Studio(self.temp / "profile")
         self.addCleanup(self.studio.close)
 
-    def create(self, preset):
-        folder = self.temp / preset
+    def create(self, name="hero", *, basic=False, traits=character_fixture.TRAITS):
+        folder = self.temp / name
         folder.mkdir()
-        return self.studio.new_preset(folder, preset, "zh-CN")
+        self.studio.dispatch("project.new", {"path": str(folder), "name": name, "locale": "zh-CN"})
+        return character_fixture.make_project(self.studio.active, self.temp / f"{name}-pictures", basic=basic, traits=traits)
 
-    def test_shipped_presets_have_eight_original_views_and_chinese_graphs(self):
+    def assets(self, p):
+        """The imported pictures each take must send, by direction and `design`."""
+        refs = {direction: p.artifact(p.artifact(ident, "image")["provenance"]["source"], "image")
+                for direction, ident in p.get("masters").items()}
+        refs["design"] = p.artifact(p.get("identity"), "image")
+        return refs
+
+    def test_authored_cards_send_eight_original_views_in_chinese_graphs(self):
+        p = self.create()
+        assets = self.assets(p)
         recipe_count = 0
-        # The approved takes froze the same text with the retired subject noun
-        # "像素鲸鱼少女"; bundled samples replay those receipts verbatim.
-        specialty_prompts = {
-            "吃白饭": ("SE", "2110212806", 12, "fc39ca47590360b7fb51a6ff5b2e7623bc05df50de101656a1ffdd1846a14012"),
-            "戴不锈钢脸盆": ("SW", "2110212809", 15, "2d8a2c318b1d9ce36fbbc8c4f6882d19c12a9f608c8aeba9f8dd14d62153f160"),
-        }
-        for key in ("acheng", "deepseek", "moon"):
-            with self.subTest(preset=key):
-                p = self.create(key)
-                assets = self.studio.presets.verify(key)
-                authored = p.get("action_nodes")
-                self.assertEqual(set(p.get("masters")), set(prompts.DIRECTION_TEXT))
-                self.assertEqual([a["common"]["action"] for a in authored],
-                                 {"deepseek": ["walk", "run", "idle-tail", "custom", "custom"],
-                                  "acheng": ["walk", "run", "idle-breathe", "custom"],
-                                  "moon": ["walk", "run", "idle-breathe"]}[key])
-                for action in authored:
-                    specs = motion.compile_node(p, action)
-                    self.assertEqual(len(specs), 8 if action["common"]["action"] in ("walk", "run") else 1)
-                    recipe_count += len(specs)
-                    if action["common"]["action"].startswith("idle"):
-                        self.assertEqual(specs[0]["direction"], "SW" if key == "moon" else "S")
-                    if action["common"]["action"] == "custom" and key == "deepseek":
-                        direction, seed, fps, digest = specialty_prompts[action["name"]]
-                        self.assertEqual(specs[0]["direction"], direction)
-                        self.assertEqual(specs[0]["seed"], seed)
-                        self.assertEqual(specs[0]["settings"]["fps"], fps)
-                        self.assertEqual(specs[0]["settings"]["frames"], 107)
-                        self.assertEqual(sha256(specs[0]["final_prompt"].encode()).hexdigest(), digest)
-                        self.assertFalse(action["loop"])
-                    if key == "acheng" and action["common"]["action"] == "custom":
-                        self.assertEqual(specs[0]["direction"], "S")
-                        self.assertEqual(specs[0]["seed"], "2026102905")
-                        self.assertFalse(action["loop"])
-                    heights, grounds = set(), set()
-                    for s in specs:
-                        d = s["direction"]
-                        bg = s["background"].upper()
-                        prompt = s["final_prompt"]
-                        self.assertEqual(tuple(re.findall(r"^([a-z_]+):", prompt, flags=re.M)), FIELDS)
-                        self.assertEqual(re.findall(r"#[\da-fA-F]{6}", prompt), [bg])
-                        self.assertRegex(prompt, r"[\u4e00-\u9fff]")
-                        self.assertEqual(s["generation_reference"]["sha256"], assets[d][1]["sha256"])
-                        self.assertEqual(s["identity_reference"]["sha256"], assets["design"][1]["sha256"])
-                        self.assertFalse(s["poses"])
-                        self.assertEqual(s["settings"]["steps"], 40)
-                        graph = workflow.graph("view.png", "test", s["settings"], prompt, int(s["seed"]),
-                                               identity_reference="design.png", background=s["background"])
-                        self.assertEqual(graph["6"]["class_type"], "MiniMaxH3ReferenceToVideo")
-                        self.assertEqual([n["inputs"]["frame_idx"] for n in graph.values()
-                                          if n["class_type"] == "MiniMaxH3AddGuide"], [0, s["settings"]["frames"] - 1])
-                        layout = s["reference_layout"]
-                        with Image.open(assets[d][0]) as im:
-                            x0, y0, x1, y1 = layout["source_bounds"]
-                            self.assertLessEqual(layout["figure_height"], y1 - y0)
-                            frame = reference.frame_motion_reference(im, (x0, y0, x1, y1), layout)
-                            box = reference.subject_bounds(frame)
-                        heights.add(box[3] - box[1])
-                        grounds.add(box[3])
-                        self.assertEqual(s["pixel_options"]["loop"], action["loop"])
-                        if key == "deepseek" and d in ("SE", "SW"):
-                            self.assertEqual(bg, "#808080")
-                        if key == "deepseek" and d == "N":
-                            self.assertEqual(bg, "#00FF00")
-                    self.assertLessEqual(max(heights) - min(heights), 1)
-                    self.assertLessEqual(max(grounds) - min(grounds), 1)
-                    one = motion.compile_node(p, {**action, "directions": [specs[0]["direction"]]})[0]
-                    self.assertEqual(one["reference_layout"], specs[0]["reference_layout"])
-        self.assertEqual(recipe_count, 54)
-        self.assertEqual({row["id"]: row["direction"] for row in self.studio.presets.action_templates()},
-                         {"eat-rice": "SE", "wear-basin": "SW"})
+        authored = p.get("action_nodes")
+        self.assertEqual(set(p.get("masters")), set(prompts.DIRECTION_TEXT))
+        self.assertEqual([a["common"]["action"] for a in authored], ["walk", "run", "idle-breathe", "custom"])
+        for action in authored:
+            specs = motion.compile_node(p, action)
+            self.assertEqual(len(specs), 8 if action["common"]["action"] in ("walk", "run") else 1)
+            recipe_count += len(specs)
+            if action["common"]["action"] == "custom":
+                self.assertEqual((specs[0]["direction"], specs[0]["seed"]), ("S", "2026102905"))
+                self.assertFalse(action["loop"])
+            heights, grounds = set(), set()
+            for s in specs:
+                d = s["direction"]
+                bg = s["background"].upper()
+                prompt = s["final_prompt"]
+                self.assertEqual(tuple(re.findall(r"^([a-z_]+):", prompt, flags=re.M)), FIELDS)
+                self.assertEqual(re.findall(r"#[\da-fA-F]{6}", prompt), [bg])
+                self.assertRegex(prompt, r"[\u4e00-\u9fff]")
+                self.assertEqual(s["generation_reference"]["sha256"], assets[d]["sha256"])
+                self.assertEqual(s["identity_reference"]["sha256"], assets["design"]["sha256"])
+                self.assertFalse(s["poses"])
+                self.assertEqual(s["settings"]["steps"], 40)
+                graph = workflow.graph("view.png", "test", s["settings"], prompt, int(s["seed"]),
+                                       identity_reference="design.png", background=s["background"])
+                self.assertEqual(graph["6"]["class_type"], "MiniMaxH3ReferenceToVideo")
+                self.assertEqual([n["inputs"]["frame_idx"] for n in graph.values()
+                                  if n["class_type"] == "MiniMaxH3AddGuide"], [0, s["settings"]["frames"] - 1])
+                layout = s["reference_layout"]
+                with Image.open(core.contained(p.root, assets[d]["path"])) as im:
+                    x0, y0, x1, y1 = layout["source_bounds"]
+                    self.assertLessEqual(layout["figure_height"], y1 - y0)
+                    frame = reference.frame_motion_reference(im, (x0, y0, x1, y1), layout)
+                    box = reference.subject_bounds(frame)
+                heights.add(box[3] - box[1])
+                grounds.add(box[3])
+                self.assertEqual(s["pixel_options"]["loop"], action["loop"])
+                # The leaf and the flower rule out both key colours there.
+                self.assertEqual(bg, "#808080" if d in ("SE", "SW") else "#00FF00")
+            self.assertLessEqual(max(heights) - min(heights), 1)
+            self.assertLessEqual(max(grounds) - min(grounds), 1)
+            one = motion.compile_node(p, {**action, "directions": [specs[0]["direction"]]})[0]
+            self.assertEqual(one["reference_layout"], specs[0]["reference_layout"])
+        self.assertEqual(recipe_count, 18)
 
-    def test_gatekeeper_presets_keep_proportions_and_size_specific_export_defaults(self):
-        defaults = {p["id"]: p["authored_default"] for p in self.studio.presets.choices()}
-        self.assertFalse(defaults["acheng"])
-        for key, sizes in (("gatekeeper-pixel64", [64]), ("gatekeeper-original", [128, 256])):
-            with self.subTest(preset=key):
-                self.assertTrue(defaults[key])
-                p = self.create(key)
-                [action] = p.get("action_nodes")
-                draft = p.get("canvas_draft")
-                self.assertEqual(draft["export_sizes"], sizes)
-                self.assertEqual(draft["recipes"][action["id"]], {"sizes": sizes, "finish": True, "edge": "0.08"})
-                self.assertTrue(action["loop"])
-                self.assertEqual(action["common"]["action"], "walk")
-                assets = self.studio.presets.verify(key)
-                options = pixels.options_from_draft("toonout", draft["recipes"][action["id"]])
-                takes = motion.compile_node(p, action, pixel_options=options)
-                self.assertEqual({s["direction"] for s in takes}, set(prompts.DIRECTION_TEXT))
-                for spec in takes:
-                    d = spec["direction"]
-                    self.assertEqual(spec["settings"]["steps"], 40)
-                    self.assertEqual((spec["settings"]["width"], spec["settings"]["height"]), (768, 768))
-                    self.assertEqual((spec["settings"]["frames"], spec["settings"]["fps"]), (56, 24))
-                    self.assertEqual(spec["pixel_options"]["sizes"], sizes)
-                    self.assertEqual(spec["identity_reference"]["sha256"], assets["design"][1]["sha256"])
-                    self.assertEqual(spec["generation_reference"]["sha256"], assets[d][1]["sha256"])
-                    self.assertIn(action["overrides"][d]["prompt_layer"]["direction_detail"], spec["final_prompt"])
-                    with Image.open(assets[d][0]) as direction:
-                        self.assertEqual((direction.mode, direction.size), ("RGBA", (1024, 1024)))
-                        if sizes == [64]:
-                            native = assets[d][0].parent / "native" / f"{d}.png"
-                            self.assertEqual(core.digest(native), assets[d][1]["source"]["sha256"])
-                            with Image.open(native) as image:
-                                self.assertEqual((image.mode, image.size), ("RGBA", (64, 64)))
-                                self.assertEqual(image.resize((1024, 1024), Image.Resampling.NEAREST).tobytes(), direction.tobytes())
-                if sizes == [64]:
-                    self.assertIn("64*64 真像素生成", p.get("name"))
+    def test_shipped_motion_templates_still_write_their_approved_prompts(self):
+        # The takes approved for the former built-in DeepSeek character froze this text, with its own description.
+        approved = {
+            "eat-rice": ("SE", "2110212806", 12, "fc39ca47590360b7fb51a6ff5b2e7623bc05df50de101656a1ffdd1846a14012"),
+            "wear-basin": ("SW", "2110212809", 15, "2d8a2c318b1d9ce36fbbc8c4f6882d19c12a9f608c8aeba9f8dd14d62153f160"),
+        }
+        p = self.create(traits=presets.traits("deepseek"))
+        templates = presets.action_templates()
+        self.assertEqual({row["id"]: row["direction"] for row in templates}, {"eat-rice": "SE", "wear-basin": "SW"})
+        for row in templates:
+            with self.subTest(template=row["id"]):
+                node = motion.node(p, dict(id=project.uid(), name=row["name"]["zh-CN"], directions=[row["direction"]],
+                                           common=row["settings"], overrides={}, prompt_layer=row["prompt_layer"],
+                                           loop=row["loop"]))
+                [spec] = motion.compile_node(p, node)
+                direction, seed, fps, digest = approved[row["id"]]
+                self.assertEqual((spec["direction"], spec["seed"], spec["settings"]["fps"]), (direction, seed, fps))
+                self.assertEqual(spec["settings"]["frames"], 107)
+                self.assertEqual(sha256(spec["final_prompt"].encode()).hexdigest(), digest)
+                self.assertFalse(node["loop"])
 
     def test_edited_reference_names_its_direction_until_replaced(self):
-        p = self.create("acheng")
+        p = self.create()
         walk = next(a for a in p.get("action_nodes") if a["common"]["action"] == "walk")
         idle = {**walk, "directions": ["S"]}
         view = p.artifact(p.artifact(p.get("masters")["E"], "image")["provenance"]["source"], "image")
@@ -164,7 +132,7 @@ class WorkbenchTest(unittest.TestCase):
         self.assertEqual(len(motion.compile_node(p, walk)), 8)
 
     def test_edited_action_direction_image_points_to_the_action_card(self):
-        p = self.create("acheng")
+        p = self.create()
         walk = next(a for a in p.get("action_nodes") if a["common"]["action"] == "walk")
         source = core.contained(p.root, p.artifact(p.get("masters")["W"], "image")["path"])
         image = p.import_png(source, provenance={"provider": "motion-reference"})
@@ -185,25 +153,22 @@ class WorkbenchTest(unittest.TestCase):
 
     def test_basic_template_uses_shared_prompts_with_each_characters_original_images(self):
         baseline = {}
-        for key in ("acheng", "deepseek", "moon"):
+        for key, looks in (("hero", "保持蓝色短发"), ("rival", "保持红色长发和黑色斗篷")):
             with self.subTest(character=key):
-                folder = self.temp / key
-                folder.mkdir()
-                p = self.studio.new_preset(folder, key, "zh-CN", basic=True)
-                assets = self.studio.presets.verify(key)
+                p = self.create(key, basic=True, traits=looks)
+                assets = self.assets(p)
                 nodes = p.get("action_nodes")
                 self.assertEqual([n["common"]["action"] for n in nodes], ["walk", "run", "idle-breathe"])
                 self.assertEqual(nodes[0]["directions"], list(prompts.DIRECTION_TEXT))
                 self.assertEqual(nodes[1]["directions"], list(prompts.DIRECTION_TEXT))
                 self.assertEqual(nodes[2]["directions"], ["S"])
-                looks = self.studio.presets.entry(key)["global_prompt"]["retention_analysis"]
                 self.assertEqual(p.get("global_prompt"), {"retention_analysis": looks})
                 for node in nodes:
                     self.assertEqual(node["overrides"], {})
                     for spec in motion.compile_node(p, node):
                         direction = spec["direction"]
-                        self.assertEqual(spec["generation_reference"]["sha256"], assets[direction][1]["sha256"])
-                        self.assertEqual(spec["identity_reference"]["sha256"], assets["design"][1]["sha256"])
+                        self.assertEqual(spec["generation_reference"]["sha256"], assets[direction]["sha256"])
+                        self.assertEqual(spec["identity_reference"]["sha256"], assets["design"]["sha256"])
                         self.assertIn(looks, spec["final_prompt"])
                         text = spec["final_prompt"].replace(spec["background"].upper(), "<background>").replace(looks, "<looks>")
                         if spec["action"] == "walk":
@@ -220,10 +185,27 @@ class WorkbenchTest(unittest.TestCase):
                     self.assertEqual(seeds({**walk, "overrides": {"N": {"seed": "9"}}})["N"], "9")
         self.assertEqual(len(baseline), 17)
 
+    def test_a_new_project_asks_for_a_built_in_character_no_longer(self):
+        with self.assertRaisesRegex(ValueError, "no longer built in"):
+            self.studio.dispatch("project.new", {"path": str(self.temp / "old-script"), "preset": "acheng"})
+
+    def test_a_clip_made_from_a_former_built_in_sample_still_opens_without_its_recipe(self):
+        p = self.create("former-sample")
+        walk = p.get("action_nodes")[0]
+        ident = project.uid()
+        frames = character_fixture.clip_frames(self.temp / "frames", "S", count=4)
+        source = pixels.ingest(p.root, p.owned("assets", ident), frames, label="Walk · S", direction="S", mode="rgba", fps="24",
+                               provenance={"provider": "studio-sample", "sample": True, "sample_recipe": "walk-S",
+                                           "action": "walk", "action_id": walk["id"], "name": walk["name"]})
+        p.put("source", source, ident)
+        self.studio.dispatch("project.open", {"path": str(p.root)})
+        clips = self.studio.dispatch("state", {})["project"]["sources"]
+        self.assertEqual([clip["id"] for clip in clips], [ident])
+        with self.assertRaisesRegex(ValueError, "no recorded motion recipe"):
+            self.studio.dispatch("h3.recipe", {"project": p.get("id"), "source": ident})
+
     def test_running_direction_override_survives_recipe_recovery(self):
-        folder = self.temp / "runner"
-        folder.mkdir()
-        p = self.studio.new_preset(folder, "acheng", "zh-CN", basic=True)
+        p = self.create("runner", basic=True)
         # The canvas creates an independent run card with its own prompt layer.
         walk = p.get("action_nodes")[0]
         node = {**walk, "id": project.uid(), "prompt_layer": {}, "common": {**walk["common"], "action": "run"}}
@@ -241,45 +223,17 @@ class WorkbenchTest(unittest.TestCase):
             self.assertEqual(recipe["direction_detail"], detail if north else "")
             self.assertFalse(recipe["legacy_prompt"])
 
-    def test_preset_preview_resolves_only_its_catalogued_webp(self):
-        catalog = presets.Catalog(self.temp)
-        image = self.temp / "preview.webp"
-        frames = [Image.new("RGBA", (8, 8), color) for color in ("red", "blue")]
-        frames[0].save(image, save_all=True, append_images=frames[1:], duration=100, loop=0)
-        record = {"path": image.name, "sha256": core.digest(image)}
-        catalog.entries = {"moon": {"name": {"en": "Moon"}, "preview": record}}
-        self.assertTrue(catalog.choices()[0]["animated_preview"])
-        self.assertEqual(catalog.asset("moon", "preview"), (image.resolve(strict=True), record))
-        image.write_bytes(b"damaged")
-        with self.assertRaisesRegex(ValueError, "does not match the catalog"):
-            catalog.asset("moon", "preview")
-        image.unlink()
-        with self.assertRaises(FileNotFoundError):
-            catalog.asset("moon", "preview")
-
-    def test_preset_prompt_and_finishing_recipe_survive_reopen(self):
-        entry = self.studio.presets.entry("acheng")
-        entry["global_prompt"] = {"retention_analysis": "保持参考图中的身高与服装比例"}
-        entry["pixel_recipe"] = {"edge": "0.08"}
-        self.create("acheng")
-        p = self.studio.open(self.temp / "acheng")
-        self.assertEqual(p.get("global_prompt"), entry["global_prompt"])
-        for node in p.get("action_nodes"):
-            self.assertEqual(p.get("canvas_draft")["recipes"][node["id"]], {"edge": "0.08"})
-            for spec in motion.compile_node(p, node):
-                self.assertIn(entry["global_prompt"]["retention_analysis"], spec["final_prompt"])
-
     def test_explicit_chroma_conflict_stops_auto_matting_before_gpu(self):
-        p = self.create("deepseek")
-        rice = next(a for a in p.get("action_nodes") if a["name"] == "吃白饭")
-        manual = dict(rice, common={**rice["common"], "background": "#00ff00"})
+        p = self.create()
+        walk = next(a for a in p.get("action_nodes") if a["common"]["action"] == "walk")
+        manual = dict(walk, directions=["SE"], common={**walk["common"], "background": "#00ff00"})
         with self.assertRaisesRegex(ValueError, "SE: Character palette overlaps"):
             motion.compile_node(p, manual)
         manual["common"]["auto_pixels"] = False
         self.assertTrue(all(row["background"] == "#00ff00" for row in motion.compile_node(p, manual)))
 
     def test_walk_drafts_override_one_direction_and_freeze_each_attempt(self):
-        p = self.create("acheng")
+        p = self.create()
         initial = p.get("action_nodes")
         edited = {**initial[0], "name": "短步行走", "directions": ["S", "N"],
                   "common": {**initial[0]["common"], "seed": "17"},
@@ -312,10 +266,10 @@ class WorkbenchTest(unittest.TestCase):
             with_reopened.close()
 
     def test_layered_preview_is_read_only_and_freezes_exact_h3_formats(self):
-        p = self.create("deepseek")
+        p = self.create()
         p.set("paused", True)
         actions = {a["common"]["action"]: a for a in p.get("action_nodes")}
-        walk, idle = actions["walk"], actions["idle-tail"]
+        walk, idle = actions["walk"], actions["idle-breathe"]
         global_layer = {"subject_definitions": "银扣始终留在衣领。", "retention_analysis": "保留蓝白配色",
                         "summary": "实验摘要", "overall_soundscape": "鞋声很轻。"}
         walk["directions"] = ["N", "S"]
@@ -374,7 +328,7 @@ class WorkbenchTest(unittest.TestCase):
             motion.node(p, {**idle, "directions": ["N", "S"]}, editing=True)
 
     def test_old_project_wide_parts_move_onto_cards_without_changing_prompts(self):
-        p = self.create("acheng")
+        p = self.create()
         p.set("paused", True)
         nodes = p.get("action_nodes")
         walk = next(n for n in nodes if n["common"]["action"] == "walk")
@@ -397,7 +351,7 @@ class WorkbenchTest(unittest.TestCase):
         self.assertIsNone(motion.lift_character_parts(p.get("global_prompt"), p.get("action_nodes")))
 
     def test_migration_keeps_old_action_ids_choices_and_frozen_verbatim(self):
-        p = self.create("acheng")
+        p = self.create()
         p.set("paused", True)
         actions = {a["common"]["action"]: a for a in p.get("action_nodes")}
         walk, idle = actions["walk"], actions["idle-breathe"]

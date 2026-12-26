@@ -7,12 +7,11 @@ from unittest import mock
 
 from PIL import Image
 
-from rift_frame.studio import project, references, workspace_ops as ops
+from rift_frame.studio import presets, project, references, shares, workspace_ops as ops
 from rift_frame.studio.messages import Notice
 from rift_frame.studio.worker import Studio
 
-REPO = Path(__file__).resolve().parents[1]
-PRESETS = ("acheng", "deepseek", "gatekeeper-original", "gatekeeper-pixel64", "moon")
+import character_fixture
 
 
 def digest(path):
@@ -24,7 +23,7 @@ class ReferenceCase(unittest.TestCase):
         t = tempfile.TemporaryDirectory(prefix="studio-references-")
         self.addCleanup(t.cleanup)
         self.temp = Path(t.name).resolve()
-        self.studio = Studio(self.temp / "home", self.temp / "missing-sample", preset_folder=REPO / "examples/presets")
+        self.studio = Studio(self.temp / "home", online_library=False)
         self.addCleanup(self.studio.close)
         ready = mock.patch.object(self.studio, "require_h3")
         ready.start()
@@ -42,11 +41,29 @@ class ReferenceCase(unittest.TestCase):
     def call(self, method, **args):
         return self.studio.dispatch(method, {"project": self.p.get("id"), **args})
 
-    def create(self, preset=None):
+    def create(self):
         root = self.temp / f"project-{self.count}"
         root.mkdir()
         self.count += 1
-        self.studio.dispatch("project.new", {"path": str(root), "name": "Hero", **({"preset": preset} if preset else {"template": "basic"})})
+        self.studio.dispatch("project.new", {"path": str(root), "name": "Hero", "template": "basic"})
+        self.p = self.studio.active
+        self.p.set("paused", True)
+
+    def from_template(self, traits=character_fixture.TRAITS):
+        """A project started from someone else's shared character, as from the case library."""
+        (self.temp / "author").mkdir()
+        author = project.Project(self.temp / "author", create=True)
+        try:
+            character_fixture.make_project(author, self.temp / "author-pictures", traits=traits)
+            share = shares.export_share(author, self.temp, {"id": "test-hero", "revision": 1, "name": "Test Hero",
+                                                            "author": "Studio tests", "license": "Test fixture"},
+                                        lambda store, row: None)
+        finally:
+            author.close()
+        case = self.studio.dispatch("library.import", {"path": share})
+        root = self.temp / "from-template"
+        root.mkdir()
+        self.studio.dispatch("library.open", {"id": case, "mine": True, "mode": "template", "path": str(root)})
         self.p = self.studio.active
         self.p.set("paused", True)
 
@@ -202,47 +219,54 @@ class NewProject(ReferenceCase):
 
 
 class TemplateProject(ReferenceCase):
-    def test_every_template_names_what_is_left_of_its_character_and_drops_it_on_request(self):
-        self.assertEqual(sorted(PRESETS), sorted(self.studio.presets.entries))
-        for preset in PRESETS:
-            with self.subTest(preset=preset):
-                self.create(preset)
-                left = self.p.get("masters"), self.studio.current()["project"]["template_left"]
-                self.assertEqual((len(left[0]), len(left[1]["cells"]), bool(left[1]["traits"])), (8, 9, True))
-                kind = self.p.get("action_nodes")[0]["common"]["action"]
-                direction = self.p.get("action_nodes")[0]["directions"][0]
-                template = self.generate(kind, direction)[1]
-                design = self.design()
-                # Only the design changed: the first frame still shows the template's character.
-                self.assertEqual(self.generate(kind, direction)[1], (template[0], design))
-                self.assertEqual(len(self.studio.current()["project"]["template_left"]["cells"]), 8)
-                view = self.put(direction)
-                motions = [(row["name"], row["common"], row["prompt_layer"]) for row in self.p.get("action_nodes")]
-                state = self.call("image.ownCharacter", workspace=self.draft)
-                self.assertIsNone(state["project"]["template_left"])
-                self.assertEqual((list(self.p.get("masters")), self.p.get("global_prompt")), ([direction], {}))
-                self.assertEqual([(row["name"], row["common"], row["prompt_layer"]) for row in self.p.get("action_nodes")], motions)
-                self.assertEqual(self.generate(kind, direction)[1], (view, design))
+    def test_a_template_names_what_is_left_of_its_character_and_drops_it_on_request(self):
+        self.from_template()
+        left = self.p.get("masters"), self.studio.current()["project"]["template_left"]
+        self.assertEqual((len(left[0]), len(left[1]["cells"]), bool(left[1]["traits"])), (8, 9, True))
+        kind = self.p.get("action_nodes")[0]["common"]["action"]
+        direction = self.p.get("action_nodes")[0]["directions"][0]
+        template = self.generate(kind, direction)[1]
+        design = self.design()
+        # Only the design changed: the first frame still shows the template's character.
+        self.assertEqual(self.generate(kind, direction)[1], (template[0], design))
+        self.assertEqual(len(self.studio.current()["project"]["template_left"]["cells"]), 8)
+        view = self.put(direction)
+        motions = [(row["name"], row["common"], row["prompt_layer"]) for row in self.p.get("action_nodes")]
+        state = self.call("image.ownCharacter", workspace=self.draft)
+        self.assertIsNone(state["project"]["template_left"])
+        self.assertEqual((list(self.p.get("masters")), self.p.get("global_prompt")), ([direction], {}))
+        self.assertEqual([(row["name"], row["common"], row["prompt_layer"]) for row in self.p.get("action_nodes")], motions)
+        self.assertEqual(self.generate(kind, direction)[1], (view, design))
 
     def test_a_rewritten_description_is_kept(self):
-        self.create("acheng")
+        self.from_template()
         self.call("project.save", **{**self.draft, "global_prompt": {"retention_analysis": "A red scarf."}})
         self.call("image.ownCharacter", workspace=self.draft)
         self.assertEqual(self.p.get("global_prompt"), {"retention_analysis": "A red scarf."})
         self.assertIsNone(self.p.get("identity"))
 
     def test_a_motion_pinned_to_a_template_picture_is_freed(self):
-        self.create("acheng")
+        self.from_template()
         source = self.p.artifact(self.p.get("masters")["S"])["provenance"]["source"]
         walk = self.p.get("action_nodes")[0]
         self.edit(walk["id"], lambda row: {**row, "common": {**row["common"], "identity_id": source}})
         self.call("image.ownCharacter", workspace=self.draft)
         self.assertEqual(self.p.get("action_nodes")[0]["common"]["identity_id"], "")
 
-    def test_projects_from_before_this_was_recorded_know_their_preset(self):
-        self.create("acheng")
-        self.p.set("template_traits", None)
-        self.assertTrue(self.studio.current()["project"]["template_left"]["traits"])
+    def test_projects_from_a_former_built_in_character_know_its_description(self):
+        # Before 0.11 such a project recorded only the character's id; its pictures are inside the project.
+        self.create()
+        for role, path in character_fixture.pictures(self.temp / "built-in").items():
+            ident = self.p.import_png(path, provenance={"provider": "studio-preset", "preset": "acheng", "asset_role": role})["id"]
+            if role == "design":
+                self.p.select_design(ident)
+                self.p.save_workspace({"identity": ident})
+            else:
+                self.p.accept_master(ident, role)
+        self.p.save_workspace({"preset": "acheng", "template_traits": None,
+                               "global_prompt": {"retention_analysis": presets.traits("acheng")}})
+        left = self.studio.current()["project"]["template_left"]
+        self.assertEqual((len(left["cells"]), left["traits"]), (9, presets.traits("acheng")))
 
 
 if __name__ == "__main__":

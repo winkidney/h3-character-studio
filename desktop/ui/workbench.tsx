@@ -61,11 +61,11 @@ function AddMotion({templates,block,offerWalk,add,fromVideo}:{
   </Dialog>;
 }
 
-export function Workbench({project,state,workspace,update,queue,run,background,busy,dark,tasks,toggleTasks,onPreset,onGuides,onOwnReferences,onH3Settings,onResetSample,restart,saved}:{
+export function Workbench({project,state,workspace,update,queue,run,background,busy,dark,tasks,toggleTasks,onPreset,onGuides,onOwnReferences,onH3Settings,restart,saved}:{
   project:Project;state:State;workspace:Workspace;update:(edit:(previous:Workspace)=>Workspace)=>void;
   queue:(rows:MotionSubmission[])=>void;run:Invoke;background:Invoke;busy:boolean;dark:boolean;tasks:boolean;toggleTasks:()=>void;
   restart:Restart;saved:()=>void;onOwnReferences:()=>void;
-  onPreset:()=>void;onGuides:(count:number)=>void;onH3Settings:()=>void;onResetSample:()=>void;
+  onPreset:()=>void;onGuides:(count:number)=>void;onH3Settings:()=>void;
 }) {
   const {t,locale}=useI18n();
   const [assets,setAssets]=useState(false);
@@ -284,7 +284,7 @@ export function Workbench({project,state,workspace,update,queue,run,background,b
           fromVideo={()=>void addFromVideo()}/>} onImport={()=>setImporting(true)}
         tools={<RemovedButton project={project} run={run} busy={busy}/>}
         guide={<NextStep key={project.id} project={project} state={state} cards={cards} current={current} onJump={jump}
-          onH3Settings={onH3Settings} onImport={()=>setImporting(true)} onResetSample={onResetSample}/>}/>
+          onH3Settings={onH3Settings} onImport={()=>setImporting(true)}/>}/>
       <Rail side="right" title={t('queue.title')} Icon={ListChecksIcon} open={tasks} toggle={toggleTasks}>
         <TaskCenter project={project} state={state} run={run} busy={busy} locate={locate} actionIds={new Set(actionById.keys())} canRecipe={canAdd}
           recipe={job=>void useRecipe({job:job.id})} restart={restart}

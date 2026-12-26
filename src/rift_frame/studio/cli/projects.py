@@ -34,16 +34,12 @@ def list_projects(args, session):
 
 
 def new(args, session):
-    preset = next((row for row in session.state["presets"] if row["id"] == args.preset), None)
-    if args.preset and not preset:
-        raise Notice("cli.notFound", f"No character preset is called {args.preset}",
-                     {"choices": [{"id": row["id"], "name": row["name"]["en"]} for row in session.state["presets"]]})
-    # "recommended" is the preset's own motions when its author wrote some, as in the desktop app's gallery.
-    basic = args.motions == "basic" or (args.motions == "recommended" and not (preset or {}).get("authored_default"))
+    # A new character has no motions of its own, so "recommended" means the basic ones, as in the desktop app.
+    basic = args.motions in ("recommended", "basic")
     folder = Path(args.folder)
     folder.mkdir(parents=True, exist_ok=True)
-    session.call("project.new", path=args.folder, **({"preset": args.preset} if args.preset else {}),
-                 **({"template": "basic"} if basic else {}), **({"name": args.name} if args.name else {}))
+    session.call("project.new", path=args.folder, **({"template": "basic"} if basic else {}),
+                 **({"name": args.name} if args.name else {}))
     if args.name and session.project["name"] != args.name:
         session.edit(lambda draft: {**draft, "name": args.name})
     return brief(session)
@@ -51,14 +47,6 @@ def new(args, session):
 
 def open_project(args, session):
     session.call("project.open", path=args.folder)
-    return brief(session)
-
-
-def sample(args, session):
-    if args.reset and not args.yes:
-        raise Notice("cli.confirm", "--reset starts the sample again; the old copy is kept under another name. "
-                     "Add --yes to go ahead")
-    session.call("project.sample", reset=args.reset, **({"id": args.sample} if args.sample else {}))
     return brief(session)
 
 
@@ -210,22 +198,15 @@ def move(args, session):
 def add_commands(sub):
     g = group(sub, "project", "Create, open and inspect projects", "project show")
     command(g, "list", list_projects, "List recently opened projects", "project list", project=False)
-    q = command(g, "new", new, "Create a project in an empty folder and open it",
-                "project new ./hero --preset moon --name Hero", project=False)
+    q = command(g, "new", new, "Create a project for your own character in an empty folder and open it; "
+                "`library open` starts one from a case instead", "project new ./hero --name Hero", project=False)
     q.add_argument("folder", type=path, help="Empty folder; created when missing")
-    q.add_argument("--preset", help="Start from a built-in character; `library list` shows their ids")
     q.add_argument("--motions", choices=("recommended", "basic", "original"), default="recommended",
-                   help="recommended: the character's own motions, else basic ones; basic: walk, run and a breathing idle; "
-                   "original: only what the character comes with, or one walk without a character")
-    q.add_argument("--name", help="Project name (default: the character's name)")
+                   help="recommended or basic: walk, run and a breathing idle; original: one walk")
+    q.add_argument("--name", help="Project name (default: Untitled character)")
     q = command(g, "open", open_project, "Open a project and make it the default for later commands",
                 "project open ./hero", project=False)
     q.add_argument("folder", type=path, help="Project folder")
-    q = command(g, "sample", sample, "Open a bundled sample with finished clips; needs no GPU",
-                "project sample", project=False)
-    q.add_argument("sample", nargs="?", help="Sample id from `library list` (default: the first one)")
-    q.add_argument("--reset", action="store_true", help="Start the sample again")
-    q.add_argument("--yes", action="store_true", help="Confirm --reset")
     q = command(g, "show", show, "Describe the project: references, motions, clips, finished versions, export, tasks",
                 "project show")
     q.add_argument("--full", action="store_true", help="Print the complete state the desktop app reads instead")

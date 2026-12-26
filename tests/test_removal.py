@@ -19,7 +19,7 @@ class RemovalTests(unittest.TestCase):
         t = tempfile.TemporaryDirectory(prefix="studio-removal-")
         self.addCleanup(t.cleanup)
         self.temp = Path(t.name)
-        self.studio = Studio(self.temp / "home", self.temp / "missing-sample")
+        self.studio = Studio(self.temp / "home")
         self.addCleanup(self.studio.close)
         self.root = self.temp / "project"
         self.root.mkdir()

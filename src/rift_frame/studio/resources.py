@@ -1,8 +1,8 @@
 """Where the files that ship beside the code are, for every way Rift Frame is installed.
 
-- desktop: `<bundle>/source` next to `sample`, `presets`, `skills`, `matting`, `cadence` and `runtime-pin.txt`;
-- checkout: `src` next to `examples` and `skills`;
-- wheel: `<prefix>/share/rift-frame/` with `examples` and `skills`, put there by pip or uv.
+- desktop: `<bundle>/source` next to `skills`, `matting`, `cadence` and `runtime-pin.txt`;
+- checkout: `src` next to `skills`;
+- wheel: `<prefix>/share/rift-frame/` with `skills`, put there by pip or uv.
 """
 from dataclasses import dataclass
 import os
@@ -18,8 +18,6 @@ APP, LEGACY_APP = "Rift Frame", "H3 Character Studio"
 class Resources:
     kind: str
     source: Path  # goes on PYTHONPATH
-    sample: Path
-    presets: Path
     skills: Path
     pin: Path | None = None
     tools: Path | None = None  # holds `matting` and `cadence`
@@ -30,16 +28,11 @@ def locate(source=None, prefix=None):
     source = Path(source or Path(__file__).resolve().parents[2])
     root = source.parent
     if (root / "runtime-pin.txt").is_file():
-        return Resources("desktop", source, root / "sample", root / "presets", root / "skills",
-                         root / "runtime-pin.txt", root)
-    if source.name == "src" and (root / "examples/desktop").is_dir():
-        return Resources("checkout", source, root / "examples/desktop", root / "examples/presets", root / "skills", checkout=root)
-    share = Path(prefix or sys.prefix) / "share/rift-frame"
-    examples = share / "examples"
-    if (examples / "desktop").is_dir():
-        return Resources("wheel", source, examples / "desktop", examples / "presets", share / "skills")
-    raise Notice("startup.incomplete", f"This Rift Frame installation lacks its samples and presets ({examples}). Reinstall it.",
-                 {"path": str(examples)})
+        return Resources("desktop", source, root / "skills", root / "runtime-pin.txt", root)
+    if source.name == "src" and (root / "skills").is_dir():
+        return Resources("checkout", source, root / "skills", checkout=root)
+    # The worker needs nothing from here; `skill` says so itself when its folder is missing.
+    return Resources("wheel", source, Path(prefix or sys.prefix) / "share/rift-frame/skills")
 
 
 def user_data():

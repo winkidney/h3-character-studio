@@ -17,7 +17,7 @@ class MotionEditorTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         folder = Path(self.temp.name)
         (folder / "project").mkdir()
-        self.studio = Studio(folder / "home", folder)
+        self.studio = Studio(folder / "home")
         self.addCleanup(self.studio.close)
         self.project = self.studio.open(folder / "project", create=True)
         self.project.set("paused", True)

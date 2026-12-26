@@ -1,6 +1,6 @@
-"""Generate the generic walk/run takes for the shipped characters in an isolated Studio home.
+"""Generate the generic walk/run takes for characters of the online case library in an isolated Studio home.
 
-Each character keeps one project under OUTPUT/<preset>. A direction is only queued
+Each character keeps one project under OUTPUT/<case id>, started from the newest revision of that case. A direction is only queued
 again when its current prompt and seed differ from every finished or pending take,
 so later rounds rerun exactly the directions whose built-in text changed. --seeds
 screens several seeds per direction with the same text.
@@ -59,6 +59,16 @@ def wanted(studio, p, actions, directions, seed):
     return ws, needed
 
 
+def start(studio, key, root, *, basic):
+    library = studio.dispatch("library.refresh", {"force": True})
+    entry = next((row for row in library["items"] if row["id"] == key), None)
+    if not entry:
+        raise SystemExit(f"The online case library has no case {key}")
+    studio.dispatch("library.open", {"id": key, "revision": entry["versions"][0]["revision"], "mode": "template",
+                                     "path": str(root), "basic": basic, "locale": "zh-CN"})
+    return studio.active
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--output", type=Path, required=True)
@@ -74,7 +84,7 @@ def main():
                              "record them; default restores the cards after screening")
     parser.add_argument("--no-process", action="store_true", help="keep raw takes only, skip ToonOut and pixels")
     parser.add_argument("--catalog", action="store_true",
-                        help="create projects with the catalog cards (idles and special motions) instead of the basic template")
+                        help="create projects with the case's own cards (idles and special motions) instead of the basic template")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     out = args.output.resolve()
@@ -85,12 +95,12 @@ def main():
         # in place without hashing 52 GB again.
         shutil.copy2(args.models_json, home / "models.json")
     actions, directions = set(args.actions.split(",")), args.directions.split(",")
-    studio = worker.Studio(home, ROOT / "examples/desktop", checkout=ROOT, dev_runtime=args.runtime)
+    studio = worker.Studio(home, checkout=ROOT, dev_runtime=args.runtime)
     try:
         for key in args.characters.split(","):
             root = out / key
             root.mkdir(exist_ok=True)
-            p = studio.open(root) if (root / "studio.sqlite").exists() else studio.new_preset(root, key, "zh-CN", basic=not args.catalog)
+            p = studio.open(root) if (root / "studio.sqlite").exists() else start(studio, key, root, basic=not args.catalog)
             base = workspace(p)
             for seed in args.seeds.split(",") if args.seeds else [None]:
                 ws, needed = wanted(studio, p, actions, directions, seed)

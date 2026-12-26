@@ -113,8 +113,6 @@ def make_desktop(args, stage, scratch, seed):
     shutil.copytree(REPO / "src/rift_frame", stage / "source/rift_frame", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     # Copied into ComfyUI at start; it keeps its own MIT license and never shares a process with source/.
     shutil.copytree(REPO / PLUGIN, stage / PLUGIN, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    shutil.copytree(REPO / "examples/desktop", stage / "sample")
-    shutil.copytree(REPO / "examples/presets", stage / "presets")
     shutil.copytree(REPO / "skills", stage / "skills")
     shutil.copytree(REPO / "third_party", stage / "licenses")
     for file in ("LICENSE", "THIRD_PARTY.md"):

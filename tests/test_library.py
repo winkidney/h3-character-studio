@@ -102,7 +102,7 @@ class ProjectLibraryTest(unittest.TestCase):
         self.assertEqual(caught.exception.key, "library.noResults")
 
     def launch(self, online=True):
-        app = Studio(self.home, REPO / "examples/desktop", library_opener=self.site, online_library=online)
+        app = Studio(self.home, library_opener=self.site, online_library=online)
         self.addCleanup(app.close)
         return app
 
@@ -149,6 +149,9 @@ class ProjectLibraryTest(unittest.TestCase):
         self.assertNotIn("unshared", src["provenance"])
         self.assertEqual(src["provenance"]["shared_recipe"]["final_prompt"], "冻结的提交原文。")
         self.assertEqual(src["provenance"]["shared_recipe"]["settings"]["steps"], 40)
+        # "Use recipe" on a shared clip rebuilds the motion card it was made from.
+        rebuilt = self.studio.dispatch("h3.recipe", {"project": sample.get("id"), "source": src["id"]})
+        self.assertEqual((rebuilt["draft"]["action"], rebuilt["draft"]["steps"], rebuilt["draft"]["direction"]), ("walk", 40, "S"))
         self.assertEqual(frame["variants"], self.render["variants"])
         output = self.root / "outputs"
         output.mkdir()
@@ -188,17 +191,6 @@ class ProjectLibraryTest(unittest.TestCase):
         self.assertEqual(value["status"], "offline")
         self.assertFalse(any(item["id"] == "studio-test" for item in value["items"]))
 
-    def test_builtin_roles_share_one_discovery_entry_and_keep_legacy_projects(self):
-        card = next(row for row in self.studio.library.state()["items"] if row["id"] == "gatekeeper-pixel64")
-        [builtin] = card["versions"]
-        self.assertTrue(builtin["template_cached"] and builtin["example_cached"])
-        self.assertEqual(builtin["sample_id"], "gatekeeper-pixel64-v1")
-
-    def test_builtin_without_animated_art_advertises_only_a_still(self):
-        cards = {row["id"]: row["versions"][0] for row in self.studio.library.state()["items"]}
-        self.assertFalse(cards["deepseek"]["preview"])
-        self.assertTrue(cards["acheng"]["preview"])
-
     def test_filters_sit_beside_entries_and_regroup_without_a_new_revision(self):
         item = self.put()
         facets = {"theme": [{"id": "wuxia", "name": {"en": "Wuxia", "zh-CN": "东方武侠"}},
@@ -210,7 +202,7 @@ class ProjectLibraryTest(unittest.TestCase):
         state = self.studio.dispatch("library.refresh", {})
         self.assertEqual(state["status"], "ready")
         self.assertEqual([row["id"] for row in state["facets"]["theme"]], ["wuxia", "fantasy"])
-        # Motions come in the site's order; built-in entries are placed by id even when nothing is published for them.
+        # Motions come in the site's order; an entry is placed by id even before anything is published for it.
         self.assertEqual(state["facets"]["placement"], {"studio-test": {"theme": "wuxia", "motion": ["walk-run", "idle"]},
                                                         "gone": {"theme": "wuxia", "motion": []}})
 

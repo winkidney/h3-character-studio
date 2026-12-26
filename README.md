@@ -75,7 +75,7 @@
 - **Built-in ToonOut + Seamless SG-02 Host Matting**: Automatically remove backgrounds on NVIDIA GPUs with ToonOut and dark-edge protection/recovery—or launch [**SG-02 Null Matte**](https://github.com/SlassGear/null-matte) in embedded host mode (zero GPU required) to chroma-key solid or semi-transparent VFX frames and send derived versions straight back.
 - **Reference-Video Motion Control**: Extract full-body skeletons from reference videos (RT-DETR + SDPose + FunControlNet) or drive actions directly via reference video (`Singularity Ref2VA`), with optional half-speed **De-Smear** for crisp fast swings.
 - **True Pixel Sampling, Retro Cadence & Palette Post-Processing**: Shared foot baseline and anchors across all directions; export `64×64`, `128×128`, `256×256`, or pre-pixelized **Original Size (Cropped Region)** for HD 2D games. Thin smooth clips into snappy classic pixel holds non-destructively—or hand-edit frame timing and repair pixels inside embedded [**SG-06 Beat Cel**](https://github.com/SlassGear/beat-cel). Unify character colors with pure-NumPy palette quantization, eyedropper preservation rules, and live before/after diffs.
-- **Offline-First & Seamless Migration**: Ships with **five offline character samples** you can preview, process, and export with zero GPU. Upgrading from H3 Character Studio `0.8.0` or earlier automatically renames the old data folder in place—preserving preferences, ~50 GB of model weights, and tela without redownloading (GPU runtime packs are pinned per version and refresh via online download or offline bundle import).
+- **Offline-First & Seamless Migration**: Examples from the online case library download once and then open offline, ready to preview, process, and export with zero GPU. Upgrading from H3 Character Studio `0.8.0` or earlier automatically renames the old data folder in place—preserving preferences, ~50 GB of model weights, and tela without redownloading (GPU runtime packs are pinned per version and refresh via online download or offline bundle import).
 - **Bilingual UI & SlassGear Industrial Dark Theme**: Instant `English` / `简体中文` switching alongside System, Light, Dark, and the optional **SlassGear** theme (`#14171D` charcoal / `#252A34` slate / `#F43F5E` crimson) with live SVG motion VI.
 
 ---
@@ -104,7 +104,7 @@
 1. **Download & Install**: Grab the installer for your platform from [GitHub Releases](https://github.com/SlassGear/rift-frame/releases) or [slassgear.com Downloads](https://slassgear.com/downloads/#h3-character-studio):
    - Windows x64: `Rift-Frame-<version>-win-x64.exe`
    - Linux x64: `Rift-Frame-<version>-linux-x64.AppImage` (or `.tar.gz` on environments without FUSE)
-2. **Try Offline with Zero GPU**: Open any of the five built-in offline samples (**A-Cheng**, **DeepSeek Whale Girl**, **Moon Charm Girl**, **Dungeon Gatekeeper 64×64**, or **Original Proportions**) from the Home library and follow the top guidance bar to process and export.
+2. **Try It with Zero GPU**: Open an online case's example from the Home library—its clips are already finished—and follow the top guidance bar to process and export.
 3. **Set Up Local Generation (NVIDIA GPU)**: Click the top-bar engine status indicator (`ComfyUI / tela`) to open Settings:
    - **Import Offline Bundle (Recommended)**: Select `rift-frame-offline-*.json` from an offline bundle to **Copy to Model Directory** or **Use in Place**.
    - **Download Online**: One-click resumable download of missing runtime packs and weights (automatically falls back across ModelScope, `hf-mirror`, and Hugging Face; every file is checked against pinned SHA-256 digests).
@@ -128,7 +128,7 @@ Claude Code, Codex, and other AI coding agents can drive the entire pipeline—f
    ```
 
 3. **Start a fresh agent session** and describe what you want, for example:
-   - *"Open the built-in Moon Charm Girl sample in Rift Frame, unify its palette, and export sprite sheets to `./out`."*
+   - *"Open the Moon Charm Girl example from the Rift Frame case library, unify its palette, and export sprite sheets to `./out`."*
    - *"Create a Rift Frame project from the eight directional PNGs in `refs/` and generate a south-facing walk for me to inspect."*
    - *"Turn the attack frames in `frames/` into 64×64 and 128×128 sprites and export them for Godot."*
 
@@ -159,7 +159,7 @@ npm --prefix desktop test
 
 ### Standalone CLI
 
-The desktop app installs `rift-frame` in one click under **Settings → General → Command-Line Tool**. Without the desktop app, install with [uv](https://docs.astral.sh/uv/) (~180 MB, including built-in samples):
+The desktop app installs `rift-frame` in one click under **Settings → General → Command-Line Tool**. Without the desktop app, install with [uv](https://docs.astral.sh/uv/):
 
 ```bash
 uv tool install --python 3.12 git+https://github.com/SlassGear/rift-frame

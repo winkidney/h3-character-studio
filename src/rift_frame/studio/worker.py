@@ -18,7 +18,7 @@ import urllib.error
 import zipfile
 
 from .. import core, generation, reference, workflow
-from . import bundle, cadence, cadence_exchange, canvas, cli_parity, estimate, tela, edge_worker, h3_api, home_lock, install, intake, library, matte_exchange, motion, pixels, presets, project, reference_motion, references, runtime, samples, shares, takes, updates, web_tools
+from . import bundle, cadence, cadence_exchange, canvas, cli_parity, estimate, tela, edge_worker, h3_api, home_lock, install, intake, library, matte_exchange, motion, pixels, presets, project, reference_motion, references, runtime, shares, takes, updates, web_tools
 from ..motion_ref import graphs as motion_graphs, preview, timeline
 from . import postprocess
 from .aw import chroma, dark_edges
@@ -26,19 +26,18 @@ from .messages import Notice, Progress
 from .process_tree import OwnedTree
 
 
-BACKGROUND_READS = {"state", "asset.path", "intake.asset", "preset.asset", "sample.asset", "matting.path", "cadence.path", "project.position", "pixels.edge_failure", "h3.details",
+BACKGROUND_READS = {"state", "asset.path", "intake.asset", "matting.path", "cadence.path", "project.position", "pixels.edge_failure", "h3.details",
                     "h3.previewPrompt", "queue.history", "library.refresh", "library.preview", "update.check", "cadence.scores"} | postprocess.BACKGROUND
 
 
 class Studio:
     active = None
 
-    def __init__(self, home, sample, manifest_sha256=None, preset_folder=None,
-                 *, prepare_h3=False, checkout=None, dev_runtime=None, matting=None, matting_url=None,
-                 cadence_tool=None, cadence_url=None, library_opener=None, online_library=True,
+    def __init__(self, home, *, manifest_sha256=None, prepare_h3=False, checkout=None, dev_runtime=None, matting=None,
+                 matting_url=None, cadence_tool=None, cadence_url=None, library_opener=None, online_library=True,
                  update_url=updates.UPDATE_URL, open_root=None, queue="all", strict_params=False):
         self.figures = {}  # character size by picture digest
-        self.home, self.sample = Path(home).resolve(), Path(sample).resolve()
+        self.home = Path(home).resolve()
         self.home.mkdir(parents=True, exist_ok=True)
         self.models = install.Models(self.home)
         self.pack = install.RuntimePack(self.home, manifest_sha256)
@@ -49,10 +48,8 @@ class Studio:
         self.api_keys = h3_api.ApiKeys(self.home)
         self.runtime = runtime.Runtime(self.home, Path(__file__).resolve().parents[2], self.models, self.pack,
                                        checkout=checkout, override=dev_runtime)
-        self.presets = presets.Catalog(preset_folder or self.sample.parent / "presets")
-        self.samples = samples.Samples(self.sample, self.home)
         self.post = postprocess.Tool(self.home)
-        self.library = library.Library(self.home, self.presets, self.samples, opener=library_opener, enabled=online_library)
+        self.library = library.Library(self.home, opener=library_opener, enabled=online_library)
         self.lock = threading.RLock()
         self.gpu = threading.RLock()
         self.setup_lock = threading.Lock()
@@ -406,19 +403,12 @@ class Studio:
                                              directions=[direction] if direction else [], overrides=overrides), editing=True))
         p.set("action_nodes", nodes)
 
-    def new_preset(self, root, key, locale, *, basic=False):
+    def new_basic(self, root, locale):
         candidate = Path(root).resolve(strict=True)
-        if basic and key is None:
-            name = "未命名角色" if locale == "zh-CN" else "Untitled character"
-        else:
-            entry = self.presets.entry(key)
-            name = entry["name"].get(locale, entry["name"]["en"])
         with self.lock:
-            with shares.staged_project(candidate, name=name, locale=locale) as p:
-                if key is None:
-                    p.save_workspace(presets.basic_motion_workspace(p, locale))
-                else:
-                    self.presets.populate(p, key, locale, basic=basic)
+            with shares.staged_project(candidate, name="未命名角色" if locale == "zh-CN" else "Untitled character",
+                                       locale=locale) as p:
+                p.save_workspace(presets.basic_motion_workspace(p, locale))
             return self.open(candidate, locale=locale)
 
     @staticmethod
@@ -440,7 +430,7 @@ class Studio:
                 "canvas_draft": canvas.workspace(p, args.get("canvas_draft", p.get("canvas_draft")), actions)}
 
     def template_traits(self, p):
-        return p.get("template_traits") or self.presets.traits(p.get("preset"))
+        return p.get("template_traits") or presets.traits(p.get("preset"))
 
     @staticmethod
     def compile_takes(p, workspace, row, directions, process):
@@ -512,138 +502,10 @@ class Studio:
         self.wake.set()
         return dict(self.current(), enqueued=ids)
 
-    def sample_target(self, key=None):
-        try:
-            return self.home / "examples" / self.samples.entry(key)["id"]
-        except ValueError:
-            return None
-
-    def sample_of(self, root):
-        """The bundled sample a project folder was created from, if any."""
-        root = Path(root).resolve()
-        if root.parent == (self.home / "examples").resolve() and root.name in self.samples.entries:
-            return root.name
-        return None
-
-    def sample_preview(self, name):
-        # Only catalogued sample previews can be served to the home page.
-        return str(self.samples.preview(name))
-
-    def reset_sample(self, key=None):
-        """Start a sample again. The old copy is renamed, never deleted, so finished work stays recoverable."""
-        target = self.sample_target(key)
-        with self.lock:
-            if not target or not (target / "studio.sqlite").exists():
-                return
-            if self.running_job:
-                raise Notice("sample.resetBusy", "Wait for the running task to finish before resetting the sample")
-            store = self.opened.pop(str(target.resolve()), None)
-            if store:
-                if self.active is store:
-                    self.active = None
-                store.close()
-            backup = target.with_name(f"{target.name}-backup-{time.strftime('%Y%m%d-%H%M%S')}")
-            target.rename(backup)
-            self.recent = [path for path in self.recent if path != str(target.resolve())]
-            core.write_json(self.recent_file, self.recent)
-
-    def open_sample(self, key=None, locale="en", reset=False):
-        entry = self.samples.entry(key)
-        if reset:
-            self.reset_sample(entry["id"])
-        target = self.home / "examples" / entry["id"]
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with self.lock:
-            if (target / "studio.sqlite").exists():
-                return self.open(target)
-            folder = self.samples.unpacked(entry["id"])
-            meta = install.read_json(folder / "sample.json")
-            local = lambda text: text.get(locale, text["en"]) if isinstance(text, dict) else text  # noqa: E731
-            with shares.staged_project(target, name=local(meta["name"]), locale=locale) as sample:
-                # Reference images come from the preset catalog, verified by digest.
-                self.presets.populate(sample, meta["preset"], locale, images_only=True)
-                nodes = {row["key"]: motion.node(sample, {**row["node"], "id": project.uid(), "name": local(row["node"]["name"])})
-                         for row in meta["nodes"]}
-                workspace = {"action_nodes": list(nodes.values()),
-                             "global_prompt": motion.prompt_layer(meta.get("global_prompt", {})),
-                             "template_traits": meta.get("global_prompt", {}).get("retention_analysis")}
-                if recipe := meta.get("pixel_recipe"):
-                    workspace["canvas_draft"] = canvas.with_action_recipe(sample, list(nodes.values()), recipe)
-                sample.save_workspace(workspace)
-                masters = sample.get("masters")
-                for clip in meta["clips"]:
-                    entry_id = project.uid()
-                    options = clip.get("pixel_options", {})
-                    origin = dict(provider=clip["provider"], sample=True, sample_id=meta["id"],
-                                  master=sample.artifact(masters[clip["direction"]], "image"),
-                                  **({"background": clip["background"]} if clip.get("background") else {}))
-                    if "recipe" in clip:
-                        origin["sample_recipe"] = clip["key"]
-                    if node := nodes.get(clip.get("node")):
-                        origin.update(action=node["common"]["action"], action_id=node["id"], name=node["name"])
-                    source = pixels.ingest(sample.root, sample.owned("assets", entry_id),
-                        [core.contained(folder, path) for path in clip["frames"]], label=local(clip["label"]),
-                        direction=clip["direction"], mode=clip.get("mode", "rgba"), fps=clip.get("fps", "24"),
-                        durations=clip.get("durations"), expected=clip["frame_sha256"], provenance=origin)
-                    source = sample.put("source", source, entry_id)
-                    pixels.validate_options(source, options)
-                    # Unmatted raw clips wait for the user to choose ToonOut or an external matting tool.
-                    if clip.get("auto_pixels", True):
-                        sample.enqueue([("pixels", {"label": source["label"], "source": source, "options": options}, None)])
-            return self.open(target)
-
-    def sample_recipe(self, p, source_id, *, editable=False):
-        """Rebuild a bundled take: generic motions from their card, special motions from the frozen text."""
-        origin = p.artifact(source_id, "source")["provenance"]
-        key = origin.get("sample_id")
-        if key not in self.samples.entries or not origin.get("sample_recipe"):
-            raise ValueError("Choose a clip from the bundled sample")
-        meta = self.samples.meta(key)
-        clip = next((c for c in meta["clips"] if c["key"] == origin["sample_recipe"] and "recipe" in c), None)
-        if clip is None:
-            raise ValueError("Choose a clip from the bundled sample")
-        direction, recipe = clip["direction"], clip["recipe"]
-        master_id = p.get("masters").get(direction)
-        master = p.artifact(master_id, "image") if master_id else None
-        if not editable and (master is None or master["sha256"] != recipe["master_sha256"]):
-            raise Notice("error.sampleMaster", "Use the original sample master with this motion recipe")
-        # A sample may already contain recovered RGBA; replaying H3 also needs
-        # the matting settings recorded for the original opaque footage.
-        options = {**clip.get("pixel_options", {}), **recipe.get("pixel_options", {}), **recipe.get("selection", {})}
-        if recipe["kind"] == "node":
-            row = next(r["node"] for r in meta["nodes"] if r["key"] == clip["node"])
-            if recipe.get("auto_pixels") is False:
-                # A workshop-finished sample can replay its original H3 take, but
-                # must not pretend that the external matte can be replayed by ToonOut.
-                row = {**row, "common": {**row["common"], "auto_pixels": False}}
-            name = origin.get("name") or (row["name"]["en"] if isinstance(row["name"], dict) else row["name"])
-            node = motion.node(p, {**row, "id": origin.get("action_id") or project.uid(), "name": name,
-                                   "directions": [direction]})
-            [spec] = motion.compile_node(p, node, pixel_options=options,
-                                         global_layer=motion.prompt_layer(meta.get("global_prompt", {})))
-            return spec
-        if recipe["kind"] != "verbatim":
-            raise ValueError("Unknown bundled sample recipe")
-        spec = motion.compile_take(p, {**recipe["settings"], "action": clip["action"], "direction": direction,
-                                       "prompt": recipe["prompt"], "prompt_mode": "verbatim", "seed": recipe["seed"],
-                                       "background": recipe["background"], "identity_id": p.get("identity") or "",
-                                       "name": origin.get("name") or clip["action"], "loop": recipe.get("loop", True),
-                                       **({"action_id": origin["action_id"]} if origin.get("action_id") else {})})
-        spec["pixel_options"] = options
-        return spec
-
     def share_recipe(self, p, source):
         origin = source["provenance"]
         if saved := origin.get("shared_recipe"):
             return shares.freeze_recipe(saved, saved["final_prompt"])
-        if key := origin.get("sample_recipe"):
-            spec = self.sample_recipe(p, source["id"])
-            clip = next(row for row in self.samples.meta(origin["sample_id"])["clips"] if row["key"] == key)
-            prompt = spec.get("final_prompt") or spec["prompt"]
-            expected = clip["recipe"].get("final_prompt_sha256")
-            if expected and hashlib.sha256(prompt.encode("utf-8")).hexdigest() != expected:
-                raise Notice("library.promptChanged", "The archived sample prompt no longer reproduces its recorded digest")
-            return shares.freeze_recipe(spec, prompt)
         try:
             job = p.job(source["id"])
         except (KeyError, ValueError):
@@ -684,13 +546,6 @@ class Studio:
             return self.open(target, locale=locale)
         ident = shares.object_id(args["id"])
         revision = args["revision"]
-        if type(revision) is int and revision == 0:
-            row = self.library.builtin(ident)
-            if not row or (mode == "example" and not row["sample_id"]):
-                raise Notice("library.unavailable", "This built-in project is unavailable")
-            if mode == "example":
-                return self.open_sample(row["sample_id"], locale)
-            return self.new_preset(args["path"], ident, locale, basic=basic)
         row = self.library.online(ident, revision)
         example = mode == "example"
         if example:
@@ -713,7 +568,6 @@ class Studio:
     def current(self):
         snapshot = self.active.snapshot() if self.active else None
         if snapshot:
-            snapshot["sample"] = self.sample_of(snapshot["root"])
             snapshot["template_left"] = references.template_left(snapshot, self.template_traits(self.active))
             snapshot["figure_sizes"] = self.figure_sizes(self.active, snapshot)
             cadence.describe(snapshot)
@@ -737,8 +591,7 @@ class Studio:
         native_active = self.runtime.native_active()
         models["selectable"] = not (self.setup_lock.locked() or self.h3_configuration_busy(native_active))
         return dict(project=snapshot, recent=self.recent, release=install.RELEASE.lstrip("v"),
-                    presets=self.presets.choices(), samples=self.samples.choices(), library=self.library.state(), directions=runtime.DIRECTIONS,
-                    action_templates=self.presets.action_templates(),
+                    library=self.library.state(), directions=runtime.DIRECTIONS, action_templates=presets.action_templates(),
                     actions=runtime.ACTIONS,
                     h3_options=dict(defaults=motion.draft(dict(action="walk", direction="S")),
                                     canvas=runtime.CANVAS_SIZES, frames=runtime.FRAME_COUNTS,
@@ -949,14 +802,14 @@ class Studio:
             if status and status["phase"] not in ("checking", "starting"):
                 self.request_h3_preparation()
             return self.current()
-        if method in ("project.open", "project.new", "project.sample"):
+        if method in ("project.open", "project.new"):
             if method == "project.new" and args.get("template") not in (None, "basic"):
                 raise ValueError("Unknown project motion template")
-            if method == "project.sample":
-                self.open_sample(args.get("id"), args.get("locale", "en"), reset=args.get("reset") is True)
-            elif method == "project.new" and (args.get("preset") or args.get("template") == "basic"):
-                self.new_preset(args["path"], args.get("preset"), args.get("locale", "en"),
-                                basic=args.get("template") == "basic")
+            if method == "project.new" and "preset" in args:
+                # Built-in characters became cases of the online library.
+                raise ValueError("Characters are no longer built in; start from a case with library.open")
+            if method == "project.new" and args.get("template") == "basic":
+                self.new_basic(args["path"], args.get("locale", "en"))
             else:
                 locale = args.get("locale", "en")
                 self.open(args["path"], create=method == "project.new", locale=locale,
@@ -964,8 +817,6 @@ class Studio:
             if self.active:
                 self.post.reset(self.active.root)  # failures were recorded for frames of the previous session
             return self.current()
-        if method == "sample.asset":
-            return self.sample_preview(args.get("id"))
         if method == "image.check":
             return self.check_image(args.get("path"), args.get("role"))
         if method == "intake.asset":
@@ -973,8 +824,6 @@ class Studio:
             if args.get("kind") not in ("original", "fixed", "canvas", "natural") or not (folder / f'{args["kind"]}.png').is_file():
                 raise ValueError("Unknown image check preview")
             return str(folder / f'{args["kind"]}.png')
-        if method == "preset.asset":
-            return str(self.presets.asset(args["id"], args["role"])[0])
         if method in ("asset.path", "post.asset"):
             with self.lock:
                 p = self.active
@@ -1279,18 +1128,16 @@ class Studio:
             return {"spec": task["spec"], "prompt": prompt, "detail": task["detail"], "direction_input": direction_input}
         elif method == "h3.recipe":
             if bool(args.get("job")) == bool(args.get("source")):
-                raise ValueError("Choose one H3 task or bundled sample")
+                raise ValueError("Choose one H3 task or shared clip")
             if args.get("job"):
                 task = p.job(args["job"])
                 if task["kind"] != "h3":
                     raise ValueError("Choose an H3 motion task")
                 return motion.from_take(p, task["spec"], attempt=p.owned("runs", task["id"]))
             shared = p.artifact(args["source"], "source")["provenance"].get("shared_recipe")
-            return motion.from_take(p, shared or self.sample_recipe(p, args["source"], editable=True))
-        elif method == "sample.regenerate":
-            spec = self.sample_recipe(p, args["source"])
-            self.require_h3()
-            self.start_job(p, "h3", spec)
+            if not shared:
+                raise ValueError("This clip has no recorded motion recipe")
+            return motion.from_take(p, shared)
         elif method == "h3.enqueue":
             tasks = args.get("clips", [])
             if not isinstance(tasks, list) or not 1 <= len(tasks) <= 32:
@@ -1837,8 +1684,6 @@ def startup_failed(error):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--home", required=True)
-    parser.add_argument("--sample", required=True)
-    parser.add_argument("--presets", type=Path)
     parser.add_argument("--runtime-pin", type=Path)
     parser.add_argument("--dev-root", type=Path)
     parser.add_argument("--dev-runtime", type=Path)
@@ -1867,11 +1712,10 @@ def main():
     try:
         # Before Studio opens a project: opening marks running work as interrupted.
         lock.acquire()
-        app = Studio(args.home, args.sample, manifest_sha256=pin, preset_folder=args.presets,
-                     prepare_h3=not args.no_prepare_h3, checkout=checkout, dev_runtime=args.dev_runtime, matting=args.matting_tool,
-                     matting_url=args.matting_url, cadence_tool=args.cadence_tool, cadence_url=args.cadence_url,
-                     online_library=not args.no_online_library, update_url=args.update_url,
-                     open_root=args.open, queue=args.queue, strict_params=args.strict_params)
+        app = Studio(args.home, manifest_sha256=pin, prepare_h3=not args.no_prepare_h3, checkout=checkout,
+                     dev_runtime=args.dev_runtime, matting=args.matting_tool, matting_url=args.matting_url,
+                     cadence_tool=args.cadence_tool, cadence_url=args.cadence_url, online_library=not args.no_online_library,
+                     update_url=args.update_url, open_root=args.open, queue=args.queue, strict_params=args.strict_params)
     except Exception as error:
         startup_failed(error)
         lock.release()

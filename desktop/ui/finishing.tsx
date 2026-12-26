@@ -236,7 +236,7 @@ export function FinishingCard({project,state,branch,actions,sources,current,pinn
         <span>{t('board.pinnedOlder',{pinned:sourceTitle(t,current),newer:sourceTitle(t,newer)})}</span>
         <Button size="xs" variant="link" onClick={()=>onPin(newer.id===sources[0].id?null:newer.id)}>{t('board.followLatest')}</Button>
       </p>}
-      {(current.provenance.sample_recipe||current.provenance.shared_recipe)&&<div className="inline">
+      {current.provenance.shared_recipe&&<div className="inline">
         <Button variant="ghost" size="sm" onClick={()=>onUseRecipe(current)}>{t('history.useRecipe')}</Button></div>}
       <InlinePreview project={project} picked={'source:'+current.id} player={branch+'/reference'}/>
       <MattePanel key={current.id} project={project} state={state} source={current} branch={branch} run={run}

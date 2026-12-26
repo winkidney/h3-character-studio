@@ -23,9 +23,15 @@ def matches(row, text):
     return any(text in (value or "").casefold() for field in ("name", "summary") for value in (row.get(field) or {}).values())
 
 
+def checked(session):
+    """The app checks the online list when it starts; a home that never did gets its first check here."""
+    if session.state["library"]["status"] == "idle":
+        session.call("library.refresh")
+    return session.state["library"]
+
+
 def list_library(args, session):
-    state = session.state
-    library = state["library"]
+    library = checked(session)
     facets = library.get("facets") or {}
     placement = facets.get("placement", {})
     projects = library["items"]
@@ -46,7 +52,7 @@ def list_library(args, session):
         projects = [row for row in projects if any(matches(version, search) for version in row["versions"])]
         mine = [row for row in mine if matches(row, search)]
     return {"projects": projects, "status": library["status"], "filters": {kind: facets.get(kind, []) for kind in ("theme", "motion")},
-            "placement": placement, "mine": mine, "samples": state["samples"], "presets": state["presets"]}
+            "placement": placement, "mine": mine}
 
 
 def refresh_library(args, session):
@@ -69,7 +75,7 @@ def open_library(args, session):
             Path(args.folder).mkdir(parents=True, exist_ok=True)
         session.library("library.open", id=row["id"], mine=True, mode=mode, path=args.folder, basic=args.motions == "basic")
         return brief(session)
-    entry = session.find(session.state["library"]["items"], args.id, "library project", names=())
+    entry = session.find(checked(session)["items"], args.id, "library project", names=())
     versions = entry["versions"]
     row = versions[0] if args.revision is None else next((v for v in versions if v["revision"] == args.revision), None)
     if not row:
@@ -77,8 +83,8 @@ def open_library(args, session):
                      {"choices": [v["revision"] for v in versions]})
     if args.folder:
         Path(args.folder).mkdir(parents=True, exist_ok=True)
-    basic = args.motions == "basic" or (args.motions == "recommended" and not row["authored"])
-    session.library("library.open", id=row["id"], revision=row["revision"], mode=mode, path=args.folder, basic=basic)
+    session.library("library.open", id=row["id"], revision=row["revision"], mode=mode, path=args.folder,
+                    basic=args.motions == "basic")
     return brief(session)
 
 
@@ -300,8 +306,8 @@ def update(args, session):
 
 
 def add_commands(sub):
-    g = group(sub, "library", "Built-in and online example projects, and your own saved cases", "library list")
-    q = command(g, "list", list_library, "List samples, characters, library projects and your saved cases", "library list --theme wuxia",
+    g = group(sub, "library", "The online case library and your own saved cases", "library list")
+    q = command(g, "list", list_library, "List the online cases and your saved cases", "library list --theme wuxia",
                 project=False)
     q.add_argument("--theme", help="Only this theme from `filters` (`other` for the ones without)")
     q.add_argument("--motion", help="Only projects with this kind of motion from `filters`")
@@ -315,8 +321,7 @@ def add_commands(sub):
     q.add_argument("--example", action="store_true", help="Open the finished example instead; it is kept in the data folder")
     q.add_argument("--revision", type=int, help="Revision (default: the newest)")
     q.add_argument("--motions", choices=("recommended", "basic", "original"), default="recommended",
-                   help="`basic` swaps the template's motions for walk, run and a breathing idle; `recommended` does so only for "
-                        "built-in characters whose authors made no default")
+                   help="`basic` swaps the template's motions for walk, run and a breathing idle; the others keep them")
     q = command(g, "export", share, "Pack the project as a shareable ZIP", "library export ./out --author Me --license CC-BY-4.0")
     q.add_argument("folder", type=path, help="Folder for the ZIP")
     q.add_argument("--author", required=True, help="Author shown in the library")

@@ -17,7 +17,7 @@ class MatteExchangeTests(unittest.TestCase):
         t = tempfile.TemporaryDirectory(prefix="Studio 摳圖 ")
         self.addCleanup(t.cleanup)
         self.temp = Path(t.name)
-        self.studio = Studio(self.temp / "home", self.temp / "missing-sample")
+        self.studio = Studio(self.temp / "home")
         self.addCleanup(self.studio.close)
         root = self.temp / "project"
         root.mkdir()

@@ -87,7 +87,7 @@ def project(session):
     draft, actions = ops.canvas_draft(p["canvas_draft"]), p["action_nodes"]
     branches = ops.branch_sources(p, actions)
     images = {row["id"]: row for row in p["images"]}
-    return {"root": p["root"], "id": p["id"], "name": p["name"], "sample": p["sample"], "queue_paused": p["paused"],
+    return {"root": p["root"], "id": p["id"], "name": p["name"], "queue_paused": p["paused"],
             "character_prompt": p["global_prompt"],
             "design": p["identity"], "directions": {d: {"id": p["masters"][d], "path": session.path(images[p["masters"][d]]["path"])
                                                         if p["masters"][d] in images else None}

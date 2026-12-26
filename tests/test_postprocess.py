@@ -197,7 +197,7 @@ class ProjectTests(unittest.TestCase):
         self.addCleanup(t.cleanup)
         # Resolved: Windows runners hand out an 8.3 short temp path (RUNNER~1) that Studio expands.
         self.temp = Path(t.name).resolve()
-        self.studio = Studio(self.temp / "home", self.temp / "missing-sample")
+        self.studio = Studio(self.temp / "home")
         self.addCleanup(self.studio.close)
         root = self.root = self.temp / "project"
         root.mkdir()

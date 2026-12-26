@@ -67,7 +67,7 @@ class WorkerShutdownTest(unittest.TestCase):
         self.sandbox = tempfile.TemporaryDirectory()
         self.addCleanup(self.sandbox.cleanup)
         self.root = Path(self.sandbox.name)
-        self.studio = worker.Studio(self.root / "studio", REPO / "examples/desktop")
+        self.studio = worker.Studio(self.root / "studio")
         self.addCleanup(self.studio.close)
 
     def test_a_failed_download_is_a_translated_notice_that_names_the_reason(self):

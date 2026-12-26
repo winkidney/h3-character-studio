@@ -19,7 +19,7 @@ class CanvasTest(unittest.TestCase):
         root = Path(temp.name)
         folder = root / "project"
         folder.mkdir()
-        self.studio = Studio(root / "profile", ROOT / "examples/desktop")
+        self.studio = Studio(root / "profile")
         self.addCleanup(self.studio.close)
         self.p = self.studio.open(folder, create=True)
         self.p.set("paused", True)

@@ -3,8 +3,8 @@
 ## Try it without a GPU
 
 ```bash
-rift-frame project sample                      # finished clips of a bundled character
-rift-frame queue run                           # pixel work the sample has waiting: free, seconds
+rift-frame library list                        # cases of the online library; `library refresh` asks again
+rift-frame library open moon --example         # its finished clips: downloads once, then opens offline
 rift-frame project show                        # "finished" lists the versions
 rift-frame clip sheet VERSION --out review.png # then look at review.png
 rift-frame post set --on --profile auto        # one palette for all clips
