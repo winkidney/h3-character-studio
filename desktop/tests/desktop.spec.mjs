@@ -1334,8 +1334,10 @@ test('reference import names image problems and fixes a solid background only af
     app=await launch(path.join(root,'studio'));
     const page=await app.firstWindow();
     await pickFolder(app,target);
-    // A project for the user's own character is the library's first card, ahead of every sample.
-    await expect(page.locator('.preset-gallery > .preset-card').first()).toHaveClass(/new-project-card/);
+    // A project for the user's own character comes first, ahead of every case in the tabs.
+    const start=page.getByRole('button',{name:'New project (your own character)'});
+    expect(await start.evaluate(button=>!!(button.compareDocumentPosition(document.querySelector('[role=tablist]'))
+      &Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
     await page.getByRole('button',{name:'New project (your own character)'}).click();
     const design=card(page,'design');
     await expect(design).toBeVisible();
