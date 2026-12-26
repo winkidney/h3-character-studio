@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image
 
 from rift_frame.studio import client, home_lock, project, resources, status
-from rift_frame.studio.cli import base, session as sessions
+from rift_frame.studio.cli import base, session as sessions, system
 from rift_frame.studio.messages import Notice
 
 REPO = Path(__file__).resolve().parents[1]
@@ -67,6 +67,23 @@ class CliCase(unittest.TestCase):
         for index in range(count):
             figure(folder / f"f{index + 1}.png", shift=index)
         return folder
+
+
+class FirstLibraryCheck(unittest.TestCase):
+    def test_a_home_that_never_checked_the_online_list_checks_it_once(self):
+        calls = []
+
+        class Session:
+            state = {"library": {"status": "idle", "items": [], "mine": []}}
+
+            def call(self, method, **params):
+                calls.append(method)
+                self.state = {"library": {"status": "ready", "items": [], "mine": []}}
+
+        session = Session()
+        self.assertEqual(system.checked(session)["status"], "ready")
+        system.checked(session)
+        self.assertEqual(calls, ["library.refresh"])  # not again once it has a list, nor when offline
 
 
 class SavedCases(CliCase):

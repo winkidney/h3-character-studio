@@ -24,7 +24,7 @@ rift-frame clip sheet <version-id> --out sheet.png  # Build a frame contact shee
 rift-frame export run ./out --zip
 ```
 
-Without a GPU, list the online cases with `rift-frame library list` and open one's example with `rift-frame library open ID --example`: its clips are already finished, so no GPU is needed. To process frames drawn in another tool, import them with `rift-frame source import`.
+Without a GPU, list the online cases with `rift-frame library list` and open one's example with `rift-frame library open ID --example`: its clips are already finished, so no GPU is needed. The first time needs a connection for the list and the download; after that the example opens offline. To process frames drawn in another tool, import them with `rift-frame source import`.
 
 | Command Group | Purpose |
 | --- | --- |

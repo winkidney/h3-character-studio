@@ -805,6 +805,9 @@ class Studio:
         if method in ("project.open", "project.new"):
             if method == "project.new" and args.get("template") not in (None, "basic"):
                 raise ValueError("Unknown project motion template")
+            if method == "project.new" and "preset" in args:
+                # Built-in characters became cases of the online library.
+                raise ValueError("Characters are no longer built in; start from a case with library.open")
             if method == "project.new" and args.get("template") == "basic":
                 self.new_basic(args["path"], args.get("locale", "en"))
             else:

@@ -23,9 +23,15 @@ def matches(row, text):
     return any(text in (value or "").casefold() for field in ("name", "summary") for value in (row.get(field) or {}).values())
 
 
+def checked(session):
+    """The app checks the online list when it starts; a home that never did gets its first check here."""
+    if session.state["library"]["status"] == "idle":
+        session.call("library.refresh")
+    return session.state["library"]
+
+
 def list_library(args, session):
-    state = session.state
-    library = state["library"]
+    library = checked(session)
     facets = library.get("facets") or {}
     placement = facets.get("placement", {})
     projects = library["items"]
@@ -69,7 +75,7 @@ def open_library(args, session):
             Path(args.folder).mkdir(parents=True, exist_ok=True)
         session.library("library.open", id=row["id"], mine=True, mode=mode, path=args.folder, basic=args.motions == "basic")
         return brief(session)
-    entry = session.find(session.state["library"]["items"], args.id, "library project", names=())
+    entry = session.find(checked(session)["items"], args.id, "library project", names=())
     versions = entry["versions"]
     row = versions[0] if args.revision is None else next((v for v in versions if v["revision"] == args.revision), None)
     if not row:

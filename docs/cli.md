@@ -24,7 +24,7 @@ rift-frame clip sheet <版本 id> --out sheet.png  # 逐帧拼图，用来验收
 rift-frame export run ./out --zip
 ```
 
-没有显卡时，用 `rift-frame library list` 看在线案例，`rift-frame library open ID --example` 打开它的示例：成片已经做好，不需要 GPU。用其他工具画好的帧从 `rift-frame source import` 进来。
+没有显卡时，用 `rift-frame library list` 看在线案例，`rift-frame library open ID --example` 打开它的示例：成片已经做好，不需要 GPU。第一次需要联网取案例列表和下载示例，之后可以离线打开。用其他工具画好的帧从 `rift-frame source import` 进来。
 
 | 命令组 | 用途 |
 | --- | --- |

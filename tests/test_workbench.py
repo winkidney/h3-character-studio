@@ -185,6 +185,10 @@ class WorkbenchTest(unittest.TestCase):
                     self.assertEqual(seeds({**walk, "overrides": {"N": {"seed": "9"}}})["N"], "9")
         self.assertEqual(len(baseline), 17)
 
+    def test_a_new_project_asks_for_a_built_in_character_no_longer(self):
+        with self.assertRaisesRegex(ValueError, "no longer built in"):
+            self.studio.dispatch("project.new", {"path": str(self.temp / "old-script"), "preset": "acheng"})
+
     def test_a_clip_made_from_a_former_built_in_sample_still_opens_without_its_recipe(self):
         p = self.create("former-sample")
         walk = p.get("action_nodes")[0]

@@ -149,6 +149,9 @@ class ProjectLibraryTest(unittest.TestCase):
         self.assertNotIn("unshared", src["provenance"])
         self.assertEqual(src["provenance"]["shared_recipe"]["final_prompt"], "冻结的提交原文。")
         self.assertEqual(src["provenance"]["shared_recipe"]["settings"]["steps"], 40)
+        # "Use recipe" on a shared clip rebuilds the motion card it was made from.
+        rebuilt = self.studio.dispatch("h3.recipe", {"project": sample.get("id"), "source": src["id"]})
+        self.assertEqual((rebuilt["draft"]["action"], rebuilt["draft"]["steps"], rebuilt["draft"]["direction"]), ("walk", 40, "S"))
         self.assertEqual(frame["variants"], self.render["variants"])
         output = self.root / "outputs"
         output.mkdir()
