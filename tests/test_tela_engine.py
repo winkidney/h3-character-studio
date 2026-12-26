@@ -140,7 +140,8 @@ class TelaEngineTests(unittest.TestCase):
         attempt = self.root / "take"
         attempt.mkdir()
         frozen = runtime.freeze_inputs(self.root, attempt, spec)
-        request = runtime.tela_request(attempt, spec, frozen, self.pack(), dict(engine="tela", vram_budget="8gb"), MODELS)
+        with mock.patch.object(tela, "total_ram_mib", return_value=64 * 1024):  # large machine: tela sizes it
+            request = runtime.tela_request(attempt, spec, frozen, self.pack(), dict(engine="tela", vram_budget="8gb"), MODELS)
         rows = request["options"]
         keyframe = attempt / "tela-reference.png"
         self.assertIn(f"first-frame={keyframe}", rows)
@@ -218,6 +219,37 @@ class TelaEngineTests(unittest.TestCase):
             again = runtime.h3_tela(self.pack(), dict(engine="tela", vram_budget="auto"), MODELS, self.root, attempt,
                                     spec, cancelled=lambda: False, progress=lambda _: None)
         self.assertEqual(again["frames"], source["frames"])
+
+    def test_automatic_memory_uses_the_8_gb_plan_on_a_16_gb_computer(self):
+        self.assertEqual(tela.auto_host_ram(15.69 * 1024), 8192)
+        self.assertIsNone(tela.auto_host_ram(32 * 1024))
+        self.assertIsNone(tela.auto_host_ram(None))
+        self.assertGreater(tela.total_ram_mib() or 1, 0)
+        spec = self.spec()
+        attempt = self.root / "take"
+        attempt.mkdir()
+        frozen = runtime.freeze_inputs(self.root, attempt, spec)
+        with mock.patch.object(tela, "total_ram_mib", return_value=16066):
+            auto = runtime.tela_request(attempt, spec, frozen, self.pack(), dict(engine="tela", vram_budget="auto", ram_budget="auto"), MODELS)
+            chosen = runtime.tela_request(attempt, spec, frozen, self.pack(), dict(engine="tela", vram_budget="auto", ram_budget="16gb"), MODELS)
+        self.assertEqual(auto["host_ram_mb"], 8192)
+        self.assertEqual(chosen["host_ram_mb"], 16384)  # a limit the user picked stays
+
+    def test_running_out_of_memory_says_so_and_names_the_setting(self):
+        short = ("read_clip(tela-reference.png): needs 0.00 GiB host RAM, but only 0.00 GiB headroom is available "
+                 "(available=1.18 GiB, reserve=1.96 GiB, total=15.69 GiB); shorten the clip")
+        for budget, total, key in (("16gb", 64 * 1024, "h3.telaMemory"), ("auto", 16066, "h3.telaMemoryLimited")):
+            attempt = self.root / f"take-{budget}"
+            attempt.mkdir()
+            with mock.patch.object(runtime.subprocess, "Popen", FakeProcess), \
+                    mock.patch.object(tela, "total_ram_mib", return_value=total), \
+                    mock.patch.object(FakeEngine, "render", side_effect=RuntimeError(short)), \
+                    self.assertRaises(Notice) as caught:
+                runtime.h3_tela(self.pack(), dict(engine="tela", vram_budget="auto", ram_budget=budget), MODELS,
+                                self.root, attempt, self.spec(), cancelled=lambda: False, progress=lambda _: None)
+            self.assertEqual(caught.exception.key, key)
+            self.assertEqual(caught.exception.values, {"available": "1.18", "total": "15.69"})
+            self.assertIn("headroom", str(caught.exception))  # the engine's own words stay in the details
 
     def test_failed_beta_render_suggests_comfyui(self):
         for beta, expected in ((True, Notice), (False, ValueError)):
