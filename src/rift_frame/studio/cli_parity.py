@@ -26,7 +26,7 @@ class GuiOnly:
 
 
 COMMON = ("project", "locale")  # sent with every request
-PATHS = GuiOnly("Resolves a preview file for the window; commands print absolute paths", ("id", "path", "role", "revision"))
+PATHS = GuiOnly("Resolves a preview file for the window; commands print absolute paths", ("id", "path", "role", "revision", "mine"))
 UNUSED = "Kept for projects and tools of earlier versions; the app no longer calls it"
 
 WORKER = {
@@ -106,9 +106,13 @@ WORKER = {
     "update.check": CliCommand("update", {"max_age": "=always asks again"}),
     "library.refresh": CliCommand("library refresh", {"force": "=always asks again"}),
     "library.open": CliCommand("library open", {"id": "id", "revision": "revision", "mode": "example", "path": "folder",
-                                                "basic": "motions"}),
+                                                "basic": "motions", "mine": "mine"}),
     "library.export": CliCommand("library export", {"folder": "folder", "entry": "=one option per field"}),
-    "library.cancel": CliCommand(("library open", "library export")),  # Ctrl+C
+    "library.save": CliCommand("library save", {"project": "=the open project", "case": "=one option per field"}),
+    "library.import": CliCommand("library import", {"path": "file"}),
+    "library.update": CliCommand("library rename", {"id": "case", "name": "name", "summary": "summary"}),
+    "library.remove": CliCommand("library remove", {"id": "case"}),
+    "library.cancel": CliCommand(("library open", "library export", "library save", "library import")),  # Ctrl+C
     "post.state": CliCommand("post show", {"settings": "=post preview tries unsaved settings"}),
     "post.save": CliCommand("post set", {"settings": "=one option per setting"}),
     "post.preview": CliCommand("post preview", {"settings": "=one option per setting", "render": "version", "size": "size",

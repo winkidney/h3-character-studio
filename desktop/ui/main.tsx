@@ -1,9 +1,10 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {FolderOpenIcon, PackageIcon, PlusIcon, SaveIcon, Settings2Icon, XIcon} from 'lucide-react';
+import {BookmarkPlusIcon, ChevronDownIcon, FileArchiveIcon, FolderOpenIcon, PackageIcon, PlusIcon, SaveIcon, Settings2Icon, XIcon} from 'lucide-react';
 import {Alert, AlertDescription, AlertTitle} from '@/components/ui/alert';
 import {NativeSelect} from '@/components/ui/native-select';
 import {Button} from '@/components/ui/button';
+import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger} from '@/components/ui/dropdown-menu';
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog';
 import {BrandLockup} from './brand';
 import {AboutDialog} from './about-dialog';
@@ -16,7 +17,7 @@ import {H3Status, Settings} from './settings';
 import {formatBytes} from './setup-guide';
 import {Workbench} from './workbench';
 import {StartCards} from './onboarding';
-import {LibraryGallery, ShareDialog} from './project-library';
+import {LibraryGallery, SaveCaseDialog, ShareDialog, type CaseActions} from './project-library';
 import {preferredExportOptions} from './finishing';
 import {PreviewBackgroundProvider} from './preview-background';
 import {UpdateBanner, useUpdateCheck} from './update-notice';
@@ -77,7 +78,8 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   const [tasks,setTasks]=useState(false);
   const [template,setTemplate]=useState<'recommended'|'basic'|'original'>('recommended');
   const [projectDialog,setProjectDialog]=useState<'new'|'open'>();
-  const [shareOpen,setShareOpen]=useState(false);
+  const [shareOpen,setShareOpen]=useState<'export'|'case'>();
+  const sharing=useRef(false);
   const [libraryPending,setLibraryPending]=useState(false);
   const libraryFlight=useRef(false);
   const [settingsSection,setSettingsSection]=useState<'appearance'|'h3'>();
@@ -199,6 +201,9 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       if(method==='library.export'&&typeof value==='string'){
         setNotice({error:false,scope:'library',issue:{key:'library.saved',values:{path:value}},reveal:value});
       }
+      if(method==='library.save'||method==='library.import'){
+        setNotice({error:false,scope:'library',issue:{key:method==='library.save'?'library.caseKept':'library.caseAdded'}});
+      }
       return value??true;
     } catch(error){report({error:true,issue:{key:'error.operation',detail:String(error)}});}
     finally{
@@ -242,8 +247,23 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   const openLibrary=async(row:LibraryVersion, mode:'template'|'example')=>{
     const [path]=mode==='template'?await window.studio.choose('folder'):[];
     if(mode==='template'&&!path)return;
-    const basic=row.location==='builtin'&&(template==='basic'||(template==='recommended'&&!row.authored));
+    const basic=template==='basic'||(template==='recommended'&&!row.authored);
     await changeProject('library.open',{id:row.id,revision:row.revision,mode,path,basic});
+  };
+  const cases:CaseActions={
+    open:async(row,mode)=>{
+      const [path]=mode==='template'?await window.studio.choose('folder'):[];
+      if(mode==='template'&&!path)return;
+      await changeProject('library.open',{id:row.id,mine:true,mode,path,basic:template==='basic'});
+    },
+    import:async()=>{
+      const [path]=await window.studio.choose('share');
+      return !!path&&!!await libraryOperation('library.import',{path});
+    },
+    rename:async(row,name,summary)=>{await run('library.update',{id:row.id,name,summary},{raise:true});},
+    remove:row=>{
+      if(window.confirm(t('library.removeConfirm',{name:row.name[locale]})))void run('library.remove',{id:row.id});
+    },
   };
   const pickProject=async(kind:'new'|'open',preset?:string)=>{
     const [path]=await window.studio.choose('folder');
@@ -275,7 +295,7 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
   const gallery=<LibraryGallery state={state} busy={busy||libraryPending||closing} templateMode={templateMode}
     issue={notice?.scope==='library'&&notice.error?notice.issue:undefined}
     refresh={()=>void background('library.refresh',{force:true})} onOpen={(row,mode)=>void openLibrary(row,mode)}
-    onNew={()=>void pickProject('new')} blank={template==='original'}/>;
+    onNew={()=>void pickProject('new')} blank={template==='original'} cases={cases}/>;
   const recent=state?.recent.map(path=><Button variant="ghost" key={path} title={path} onClick={()=>void changeProject('project.open',{path})}>
     <FolderOpenIcon/>{path.split(/[\\/]/).at(-1)}</Button>);
 
@@ -288,8 +308,15 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
         <Button variant="ghost" size="sm" disabled={libraryPending} title={libraryPending?t('library.busy'):undefined} onClick={()=>setProjectDialog('new')}><PlusIcon/>{t('shell.new')}</Button>
         <Button variant="ghost" size="sm" disabled={libraryPending} title={libraryPending?t('library.busy'):undefined} onClick={()=>state?.recent.length?setProjectDialog('open'):void pickProject('open')}><FolderOpenIcon/>{t('shell.open')}</Button>
         {project&&<Button variant="outline" size="sm" disabled={!draft||busy} onClick={()=>void save()} title={draft?'Ctrl+S':t('edit.noChanges')}><SaveIcon/>{t('edit.save')}</Button>}
-        {project&&<Button variant="outline" size="sm" disabled={busy||libraryPending} title={libraryPending?t('library.busy'):undefined} onClick={()=>setShareOpen(true)}>
-          <PackageIcon/>{t('library.share')}</Button>}
+        {project&&<DropdownMenu>
+          <DropdownMenuTrigger asChild><Button variant="outline" size="sm" disabled={busy||libraryPending}
+            title={libraryPending?t('library.busy'):undefined}><PackageIcon/>{t('library.share')}<ChevronDownIcon/></Button></DropdownMenuTrigger>
+          {/* Both items open a dialog; giving focus back to the button would close it again. Escape still returns it. */}
+          <DropdownMenuContent align="end" onCloseAutoFocus={event=>{if(sharing.current)event.preventDefault();sharing.current=false;}}>
+            <DropdownMenuItem onSelect={()=>{sharing.current=true;setShareOpen('case');}}><BookmarkPlusIcon/>{t('library.saveCaseMenu')}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={()=>{sharing.current=true;setShareOpen('export');}}><FileArchiveIcon/>{t('library.exportMenu')}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>}
         {project&&<TaskCounter project={project} open={tasks} toggle={toggleTasks}/>}
         <H3Status state={state} setupPending={pendingBackground.setup} onOpen={openH3Settings}/>
         <Settings preferences={preferences} setPreferences={updatePreferences} state={state} run={run} background={background}
@@ -334,15 +361,24 @@ function App({preferences,updatePreferences,preferenceError,dismissPreferenceErr
       restart={restart} saved={saved} onOwnReferences={()=>setNotice({error:false,issue:{key:'reference.recipeOwn'}})}
       onGuides={count=>setNotice({error:false,issue:{key:'h3.guidesOmitted',values:{count}}})}/>}
     <Dialog open={!!projectDialog} onOpenChange={on=>{if(!on&&!libraryPending)setProjectDialog(undefined);}}>
-      {projectDialog&&<DialogContent className={projectDialog==='new'?'preset-dialog':'recent-dialog'}>
+      {/* Escape in a filled search box clears it (project-library.tsx); only then does it close the dialog. */}
+      {projectDialog&&<DialogContent className={projectDialog==='new'?'preset-dialog':'recent-dialog'}
+        onEscapeKeyDown={event=>{const field=event.target;if(field instanceof HTMLInputElement&&field.type==='search'&&field.value)event.preventDefault();}}>
         <DialogHeader><DialogTitle>{t(projectDialog==='new'?'shell.new':'shell.open')}</DialogTitle>
           <DialogDescription>{t(projectDialog==='new'?'welcome.simpleDescription':'welcome.recent')}</DialogDescription></DialogHeader>
         {projectDialog==='new'?gallery:
           <><div className="recent">{recent}</div><Button variant="outline" onClick={()=>void pickProject('open')}><FolderOpenIcon/>{t('edit.browse')}</Button></>}
       </DialogContent>}
     </Dialog>
-    {shareOpen&&project&&<ShareDialog key={project.id} project={project} state={state} pending={libraryPending}
-      issue={notice?.scope==='library'&&notice.error?notice.issue:undefined} close={()=>setShareOpen(false)}
+    {shareOpen==='case'&&project&&<SaveCaseDialog key={project.id} project={project} state={state} pending={libraryPending}
+      issue={notice?.scope==='library'&&notice.error?notice.issue:undefined} close={()=>setShareOpen(undefined)}
+      save={async value=>{
+        if(draft&&!await save())return false;
+        const export_options=workspace?.canvas_draft.export_options??preferredExportOptions();
+        return !!await libraryOperation('library.save',{project:project.id,case:{...value,export_options,locale}});
+      }}/>}
+    {shareOpen==='export'&&project&&<ShareDialog key={project.id} project={project} state={state} pending={libraryPending}
+      issue={notice?.scope==='library'&&notice.error?notice.issue:undefined} close={()=>setShareOpen(undefined)}
       save={async entry=>{
         if(draft&&!await save())return false;
         const [folder]=await window.studio.choose('folder');

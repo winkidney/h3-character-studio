@@ -33,7 +33,7 @@ Without a GPU, open a built-in sample with `rift-frame project sample` and proce
 | `generate` `source` `pixels` | Generation, raw clips, matting, and pixel processing |
 | `clip` `post` `export` | Contact sheets, unified palette post-processing, export |
 | `queue` `status` | Job queue; check what is currently holding the data directory |
-| `library` | Built-in and online samples, sharing packages |
+| `library` | Built-in and online samples, your saved cases, sharing packages |
 | `setup` `engine` `native` `matting` `update` | Runtime packs & weights, generation engine, ComfyUI, Null Matte, update check |
 | `skill` | Agent Skill installation for AI coding agents |
 

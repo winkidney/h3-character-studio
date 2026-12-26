@@ -69,6 +69,37 @@ class CliCase(unittest.TestCase):
         return folder
 
 
+class SavedCases(CliCase):
+    def test_save_list_import_rename_and_remove(self):
+        home = self.fresh("cases-home")
+        run = lambda *args, **kw: self.run_cli(*args, home=home, **kw)  # noqa: E731
+        knight = self.root / "knight"
+        run("project", "new", knight, "--name", "Knight")
+        run("image", "import", figure(self.root / "knight-front.png"), "--role", "direction", "--direction", "S", "--accept",
+            "--fit", "original")
+        saved = run("library", "save", "--name", "Knight base", "--summary", "Purple cape")["case"]
+        self.assertEqual((saved["origin"], saved["example"], saved["name"]["en"]), ("project", False, "Knight base"))
+        self.assertEqual(run("library", "save", "--replace", "Knight base", "--name", "Knight v2")["case"]["id"], saved["id"])
+        listed = run("library", "list", "--search", "purple")
+        self.assertEqual([row["id"] for row in listed["mine"]], [saved["id"]])
+        self.assertEqual(run("library", "list", "--search", "nothing-like-this")["mine"], [])
+        self.assertEqual(run("library", "list", "--theme", "wuxia", code=2)["key"], "library.noFilters")
+
+        copy = self.root / "from-case"
+        self.assertEqual(run("library", "open", "--mine", "Knight v2", copy)["name"], "Knight")  # the project inside keeps its name
+        shared = run("library", "export", self.root, "--author", "Tests", "--license", "CC0", "--id", "cli-knight",
+                     "--revision", "1")["file"]
+        imported = run("library", "import", shared)["case"]
+        self.assertEqual((imported["origin"], imported["source"]), ("import", {"id": "cli-knight", "revision": 1}))
+        self.assertEqual(run("library", "import", shared, code=2)["key"], "library.mineExists")
+
+        renamed = run("library", "rename", imported["id"], "--name", "Shared knight")["case"]
+        self.assertEqual((renamed["name"]["zh-CN"], renamed["summary"]), ("Shared knight", imported["summary"]))
+        self.assertEqual(run("library", "remove", "Shared knight", code=2)["key"], "cli.confirm")
+        self.assertTrue(run("library", "remove", "Shared knight", "--yes")["removed"])
+        self.assertEqual([row["id"] for row in run("library", "list")["mine"]], [saved["id"]])
+
+
 class ProjectFlow(CliCase):
     """References, motions, imported frames, sprites and export of one project, in the order a user works."""
 

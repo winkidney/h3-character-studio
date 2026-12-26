@@ -111,8 +111,16 @@ export type LibraryVersion = {id:string; revision:number; name:Record<Preference
   summary?:Record<Preferences['locale'],string>|null; location:'builtin'|'online'; compatible:boolean; min_studio?:string;
   author?:string; license?:string; preview:boolean; authored:boolean; listed?:boolean; example:boolean;
   template_cached:boolean; example_cached:boolean; template_bytes?:number; example_bytes?:number};
+type Localized = Record<Preferences['locale'],string>;
+export type LibraryFacet = {id:string; name:Localized};
+/** The site's two rows of filters and where each entry sits; null when the list has none yet. */
+export type LibraryFacets = {theme:LibraryFacet[]; motion:LibraryFacet[]; placement:Record<string,{theme:string|null; motion:string[]}>};
+/** A case kept on this computer: saved from one of the user's projects, or imported from a share. */
+export type SavedCase = {id:string; origin:'project'|'import'; name:Localized; summary:Localized; author?:string; license?:string;
+  source?:{id:string;revision:number}; project?:string; created:number; updated:number; min_studio:string; compatible:boolean;
+  example:boolean; preview:boolean; template_bytes:number; example_bytes:number};
 export type LibraryState = {items:{id:string;versions:LibraryVersion[]}[]; status:'idle'|'refreshing'|'ready'|'offline';
-  progress?:SetupProgress|null};
+  progress?:SetupProgress|null; facets?:LibraryFacets|null; mine?:SavedCase[]};
 export type ActionTemplate = Preset & {direction:Direction;settings:Partial<MotionCommon>;prompt_layer:PromptLayer;loop:boolean};
 export type JobDetails = {prompt?:string; detail:string; direction_input?:Pick<Image,'path'|'sha256'>; spec:{
   seed:string; background?:string; settings:Partial<MotionDraft>;
@@ -189,7 +197,7 @@ declare global {
   interface Window {
     studio: {
       call: <T=State>(method: string, params?: Record<string,unknown>) => Promise<Reply<T>>;
-      choose: (kind: 'folder'|'png'|'frames'|'graph'|'runtime'|'bundle'|'matte'|'beatcel'|'video'|'weights') => Promise<string[]>;
+      choose: (kind: 'folder'|'png'|'frames'|'graph'|'runtime'|'bundle'|'matte'|'share'|'beatcel'|'video'|'weights') => Promise<string[]>;
       reveal: (path: string) => Promise<boolean>;
       openOfflineDownloads: () => Promise<boolean>;
       openSlassgear: (pathSuffix?: string) => Promise<boolean>;

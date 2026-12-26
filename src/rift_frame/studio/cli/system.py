@@ -15,10 +15,38 @@ KEY_VARIABLE = "RIFT_FRAME_API_KEY"
 
 # ---------------------------------------------------------------- library
 
+OTHER = "other"  # the shelf of entries the site has not placed, as in the app
+
+
+def matches(row, text):
+    text = text.casefold()
+    return any(text in (value or "").casefold() for field in ("name", "summary") for value in (row.get(field) or {}).values())
+
+
 def list_library(args, session):
     state = session.state
-    return {"projects": state["library"]["items"], "status": state["library"]["status"],
-            "samples": state["samples"], "presets": state["presets"]}
+    library = state["library"]
+    facets = library.get("facets") or {}
+    placement = facets.get("placement", {})
+    projects = library["items"]
+    theme, motion, search = getattr(args, "theme", None), getattr(args, "motion", None), getattr(args, "search", None)
+    if theme or motion:
+        if not facets:
+            raise Notice("library.noFilters", "The online list has no filters yet; run `library refresh` when online")
+        known = {"theme": [row["id"] for row in facets["theme"]] + [OTHER], "motion": [row["id"] for row in facets["motion"]]}
+        for kind, value in (("theme", theme), ("motion", motion)):
+            if value and value not in known[kind]:
+                raise Notice("cli.notFound", f"No {kind} {value}", {"wanted": value, "choices": known[kind]})
+    if theme:
+        projects = [row for row in projects if (placement.get(row["id"], {}).get("theme") or OTHER) == theme]
+    if motion:
+        projects = [row for row in projects if motion in placement.get(row["id"], {}).get("motion", [])]
+    mine = library.get("mine", [])
+    if search:
+        projects = [row for row in projects if any(matches(version, search) for version in row["versions"])]
+        mine = [row for row in mine if matches(row, search)]
+    return {"projects": projects, "status": library["status"], "filters": {kind: facets.get(kind, []) for kind in ("theme", "motion")},
+            "placement": placement, "mine": mine, "samples": state["samples"], "presets": state["presets"]}
 
 
 def refresh_library(args, session):
@@ -26,19 +54,30 @@ def refresh_library(args, session):
     return list_library(args, session)
 
 
+def mine(session, text):
+    rows = [{**row, "title": row["name"]["en"], "title_zh": row["name"]["zh-CN"]} for row in session.state["library"].get("mine", [])]
+    return session.find(rows, text, "saved case", names=("title", "title_zh"))
+
+
 def open_library(args, session):
+    mode = "example" if args.example else "template"
+    if (mode == "template") != bool(args.folder):
+        raise ValueError("Give an empty folder for the new project, or --example to open the finished example")
+    if args.mine:
+        row = mine(session, args.id)
+        if args.folder:
+            Path(args.folder).mkdir(parents=True, exist_ok=True)
+        session.library("library.open", id=row["id"], mine=True, mode=mode, path=args.folder, basic=args.motions == "basic")
+        return brief(session)
     entry = session.find(session.state["library"]["items"], args.id, "library project", names=())
     versions = entry["versions"]
     row = versions[0] if args.revision is None else next((v for v in versions if v["revision"] == args.revision), None)
     if not row:
         raise Notice("library.unavailable", f"{args.id} has no revision {args.revision}",
                      {"choices": [v["revision"] for v in versions]})
-    mode = "example" if args.example else "template"
-    if (mode == "template") != bool(args.folder):
-        raise ValueError("Give an empty folder for the new project, or --example to open the finished example")
     if args.folder:
         Path(args.folder).mkdir(parents=True, exist_ok=True)
-    basic = row["location"] == "builtin" and (args.motions == "basic" or (args.motions == "recommended" and not row["authored"]))
+    basic = args.motions == "basic" or (args.motions == "recommended" and not row["authored"])
     session.library("library.open", id=row["id"], revision=row["revision"], mode=mode, path=args.folder, basic=basic)
     return brief(session)
 
@@ -54,6 +93,42 @@ def share(args, session):
              "export_options": p["canvas_draft"].get("export_options") or ops.EXPORT_OPTIONS}
     Path(args.folder).mkdir(parents=True, exist_ok=True)
     return {"file": session.library("library.export", folder=args.folder, entry=entry)}
+
+
+def save_case(args, session):
+    from .. import workspace_ops as ops
+    p = session.project
+    case = {"name": args.name or p["name"], "summary": args.summary or "", "example": args.with_results is True,
+            "export_options": p["canvas_draft"].get("export_options") or ops.EXPORT_OPTIONS, "locale": session.locale}
+    if args.replace:
+        row = mine(session, args.replace)
+        if row.get("project") != p["id"]:
+            raise Notice("library.unavailable", "Only a case saved from this project can be replaced")
+        # What is not given stays as the case had it, in both languages.
+        case["replace"] = row["id"]
+        for field in ("name", "summary"):
+            if getattr(args, field) is None:
+                del case[field]
+    ident = session.library("library.save", project=p["id"], case=case)
+    return {"case": next(row for row in session.state["library"]["mine"] if row["id"] == ident)}
+
+
+def import_case(args, session):
+    ident = session.library("library.import", path=str(args.file))
+    return {"case": next(row for row in session.state["library"]["mine"] if row["id"] == ident)}
+
+
+def rename_case(args, session):
+    row = mine(session, args.case)
+    given = {field: getattr(args, field) for field in ("name", "summary") if getattr(args, field) is not None}
+    session.call("library.update", id=row["id"], **given)
+    return {"case": next(item for item in session.state["library"]["mine"] if item["id"] == row["id"])}
+
+
+def remove_case(args, session):
+    row = mine(session, args.case)
+    session.call("library.remove", id=row["id"])
+    return {"removed": True, "id": row["id"]}
 
 
 # ---------------------------------------------------------------- setup
@@ -225,17 +300,23 @@ def update(args, session):
 
 
 def add_commands(sub):
-    g = group(sub, "library", "Built-in and online example projects", "library list")
-    command(g, "list", list_library, "List samples, characters and library projects known here", "library list", project=False)
+    g = group(sub, "library", "Built-in and online example projects, and your own saved cases", "library list")
+    q = command(g, "list", list_library, "List samples, characters, library projects and your saved cases", "library list --theme wuxia",
+                project=False)
+    q.add_argument("--theme", help="Only this theme from `filters` (`other` for the ones without)")
+    q.add_argument("--motion", help="Only projects with this kind of motion from `filters`")
+    q.add_argument("--search", help="Only names or summaries containing this text; also filters your saved cases")
     command(g, "refresh", refresh_library, "Ask slassgear.com for the current list", "library refresh", project=False)
     q = command(g, "open", open_library, "Start a project from the library, or open its finished example",
                 "library open moon ./moon-project", project=False)
-    q.add_argument("id", help="Project id from `library list`")
+    q.add_argument("id", help="Project id from `library list`; with --mine the id or name of a saved case")
     q.add_argument("folder", nargs="?", type=path, help="Empty folder for the new project; created when missing")
+    q.add_argument("--mine", action="store_true", help="Use one of your saved cases")
     q.add_argument("--example", action="store_true", help="Open the finished example instead; it is kept in the data folder")
     q.add_argument("--revision", type=int, help="Revision (default: the newest)")
     q.add_argument("--motions", choices=("recommended", "basic", "original"), default="recommended",
-                   help="Motions of a built-in character, as for `project new`")
+                   help="`basic` swaps the template's motions for walk, run and a breathing idle; `recommended` does so only for "
+                        "built-in characters whose authors made no default")
     q = command(g, "export", share, "Pack the project as a shareable ZIP", "library export ./out --author Me --license CC-BY-4.0")
     q.add_argument("folder", type=path, help="Folder for the ZIP")
     q.add_argument("--author", required=True, help="Author shown in the library")
@@ -246,6 +327,21 @@ def add_commands(sub):
     q.add_argument("--revision", type=int, help="Revision (default: the next one)")
     switch(q, "example", "Include the finished versions (default: when there are any)")
     q.add_argument("--include-video", action="store_true", help="Include reference videos; only with the right to share them")
+    q = command(g, "save", save_case, "Keep the project as one of your cases, to start new projects from",
+                "library save --name \"Knight base\"")
+    q.add_argument("--name", help="Name of the case (default: the project's, or the replaced case's)")
+    q.add_argument("--summary", help="Up to 360 characters (default: none, or the replaced case's)")
+    switch(q, "with-results", "Keep the finished versions too, so the case also opens as an example (default: off, as in the app)")
+    q.add_argument("--replace", metavar="CASE", help="Update this case saved from the same project instead of adding one")
+    q = command(g, "import", import_case, "Add a .h3share.zip to your cases", "library import knight-r1.h3share.zip", project=False)
+    q.add_argument("file", type=path, help="Share package exported by Rift Frame")
+    q = command(g, "rename", rename_case, "Rename one of your cases", "library rename \"Knight base\" --name Knight", project=False)
+    q.add_argument("case", help="Id or name of the saved case")
+    q.add_argument("--name", required=True, help="New name")
+    q.add_argument("--summary", help="New summary (default: keep it)")
+    q = command(g, "remove", remove_case, "Delete one of your saved cases", "library remove Knight --yes", project=False,
+                confirm="this deletes the saved case; projects made from it stay")
+    q.add_argument("case", help="Id or name of the saved case")
 
     g = group(sub, "setup", "Prepare local generation: GPU runtime and model weights", "setup show")
     command(g, "show", show_setup, "Show what local generation has and lacks", "setup show", project=False)

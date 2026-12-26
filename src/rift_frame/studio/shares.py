@@ -20,6 +20,7 @@ from .messages import Notice
 SCHEMA = "h3studio.project-share"
 VERSION = 1
 MAX_ARCHIVE = 2 * 1024**3
+PARTS = {"definition": "zip", "results": "zip", "preview": "webp"}
 MAX_MEMBERS = 20_000
 MAX_MANIFEST = 16 * 1024**2
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
@@ -321,13 +322,57 @@ def write_part(dest, kind, payload, root, files, *, cancelled):
         raise ValueError("The compressed project share is too large")
 
 
-def export_share(store, folder, info, recipe_for, *, cancelled=lambda: False):
-    ident, rev = object_id(info["id"]), revision(info["revision"])
+def pack(store, stage, info, recipe_for, *, cancelled=lambda: False):
+    """Write definition.zip, results.zip when asked and preview.webp into `stage`; return the records of those written."""
     example = info.get("example") is True
     snapshot = store.snapshot()
     if "export_options" in info:
         snapshot["canvas_draft"] = {**snapshot["canvas_draft"], "export_options": canvas.export_options(info["export_options"])}
-    entry = {"id": ident, "revision": rev, "name": localized(info.get("name") or snapshot["name"], 120),
+    base = definition(snapshot, store, include_video=info.get("include_video") is True)
+    result = sample_result(store, snapshot, recipe_for) if example else None
+    stage = Path(stage)
+    records = {}
+    model = stage / "definition.zip"
+    base_files = definition_files(base)
+    write_part(model, "definition", base, store.root, base_files, cancelled=cancelled)
+    records["definition"] = descriptor(model)
+    cover = None
+    if result:
+        clips = stage / "results.zip"
+        result["definition_sha256"] = records["definition"]["sha256"]
+        files = result_files(store.root, result)
+        if any(files.get(name, sha) != sha for name, sha in base_files.items()):
+            raise ValueError("The example references different definition images")
+        write_part(clips, "results", result, store.root, {k: v for k, v in files.items() if k not in base_files},
+                   cancelled=cancelled)
+        records["results"] = descriptor(clips)
+        cover = next((render for direction in EXAMPLE_COVER_DIRECTIONS for render in result["renders"]
+                      if render["direction"] == direction), None)
+    preview = stage / "preview.webp"
+    if cover:
+        variant = cover["variants"][0]
+        path, _ = media(store.root, variant["preview"], files[variant["preview"]])
+        if path.stat().st_size > 8 * 1024**2:
+            with Image.open(path) as image:
+                image.convert("RGBA").save(preview, "WEBP", lossless=True)
+        else:
+            shutil.copyfile(path, preview)
+    else:
+        image_id = (snapshot["masters"].get("S") if example else
+                    snapshot["identity"] or next(iter(snapshot["masters"].values()), None))
+        if image_id:
+            row = store.artifact(image_id, "image")
+            with pixels.read_png(media(store.root, row["path"], row["sha256"])[0]) as image:
+                image.thumbnail((384, 384), Image.Resampling.NEAREST)
+                image.convert("RGBA").save(preview, "WEBP", lossless=True)
+    if preview.exists():
+        records["preview"] = descriptor(preview)
+    return records
+
+
+def export_share(store, folder, info, recipe_for, *, cancelled=lambda: False):
+    ident, rev = object_id(info["id"]), revision(info["revision"])
+    entry = {"id": ident, "revision": rev, "name": localized(info.get("name") or store.get("name"), 120),
              "summary": localized(info.get("summary", ""), 360, blank=True),
              "author": credit(info.get("author"), 120), "license": credit(info.get("license"), 120),
              "min_studio": install.RELEASE.lstrip("v")}
@@ -335,55 +380,17 @@ def export_share(store, folder, info, recipe_for, *, cancelled=lambda: False):
     dest = folder / f"{ident}-r{rev}.h3share.zip"
     if dest.exists():
         raise Notice("library.exists", "That share already exists. Choose a new revision or destination")
-    base = definition(snapshot, store, include_video=info.get("include_video") is True)
-    result = sample_result(store, snapshot, recipe_for) if example else None
     with tempfile.TemporaryDirectory(prefix=".studio-share-", dir=folder) as temp:
         stage = Path(temp)
-        model = stage / "definition.zip"
-        base_files = definition_files(base)
-        write_part(model, "definition", base, store.root, base_files, cancelled=cancelled)
-        entry["definition"] = descriptor(model)
-        paths = [model]
-        cover = None
-        if result:
-            clips = stage / "results.zip"
-            result["definition_sha256"] = entry["definition"]["sha256"]
-            files = result_files(store.root, result)
-            if any(files.get(name, sha) != sha for name, sha in base_files.items()):
-                raise ValueError("The example references different definition images")
-            write_part(clips, "results", result, store.root, {k: v for k, v in files.items() if k not in base_files},
-                       cancelled=cancelled)
-            entry["results"] = descriptor(clips)
-            paths.append(clips)
-            cover = next((render for direction in EXAMPLE_COVER_DIRECTIONS for render in result["renders"]
-                          if render["direction"] == direction), None)
-        preview = stage / "preview.webp"
-        if cover:
-            variant = cover["variants"][0]
-            path, _ = media(store.root, variant["preview"], files[variant["preview"]])
-            if path.stat().st_size > 8 * 1024**2:
-                with Image.open(path) as image:
-                    image.convert("RGBA").save(preview, "WEBP", lossless=True)
-            else:
-                shutil.copyfile(path, preview)
-        else:
-            image_id = (snapshot["masters"].get("S") if example else
-                        snapshot["identity"] or next(iter(snapshot["masters"].values()), None))
-            if image_id:
-                row = store.artifact(image_id, "image")
-                with pixels.read_png(media(store.root, row["path"], row["sha256"])[0]) as image:
-                    image.thumbnail((384, 384), Image.Resampling.NEAREST)
-                    image.convert("RGBA").save(preview, "WEBP", lossless=True)
-        if preview.exists():
-            entry["preview"] = descriptor(preview)
-            paths.append(preview)
+        entry.update(pack(store, stage, info, recipe_for, cancelled=cancelled))
         packed = stage / "share.zip"
         with zipfile.ZipFile(packed, "w", zipfile.ZIP_STORED) as archive:
             archive.writestr("share.json", json.dumps({"schema": SCHEMA, "version": VERSION, "entry": entry},
                                                      ensure_ascii=False, allow_nan=False))
-            for path in paths:
-                install.check_stop(cancelled)
-                archive.write(path, path.name)
+            for kind in PARTS:
+                if kind in entry:
+                    install.check_stop(cancelled)
+                    archive.write(stage / f"{kind}.{PARTS[kind]}", f"{kind}.{PARTS[kind]}")
         install.check_stop(cancelled)
         with dest.open("xb") as target:
             try:
@@ -420,8 +427,11 @@ def unpack_part(path, kind, dest, *, cancelled):
     return data
 
 
-def populate(store, definition_path, result_path=None, *, definition_sha=None, cancelled=lambda: False):
-    """Build a fresh project from media and validated records. Do not import jobs or execute workflows."""
+def populate(store, definition_path, result_path=None, *, definition_sha=None, own=None, cancelled=lambda: False):
+    """Build a fresh project from media and validated records. Do not import jobs or execute workflows.
+
+    `own` is for a case the user saved from their own project: its pictures are their character, not a template's,
+    except the `images` that project had taken from one, whose description `traits` still is."""
     base = unpack_part(definition_path, "definition", store.root, cancelled=cancelled)
     if base["files"] != definition_files(base):
         raise ValueError("The definition's images do not match its manifest")
@@ -431,7 +441,8 @@ def populate(store, definition_path, result_path=None, *, definition_sha=None, c
         with pixels.read_png(media(store.root, row["path"], row["sha256"])[0]) as read:
             if "size" in row and list(read.size) != row["size"]:
                 raise ValueError("Project image dimensions changed")
-        image["provenance"]["template"] = True  # not the user's own; never shared on, see IMAGE_ORIGIN
+        if own is None or row["id"] in own["images"]:
+            image["provenance"]["template"] = True  # not the user's own; never shared on, see IMAGE_ORIGIN
         store.put("image", image, project.assert_id(row["id"]))
     known_images = {row["id"] for row in base["images"]}
     for value in (settings["identity"], settings["selected"], *settings["masters"].values(), *settings["references"]):
@@ -479,7 +490,7 @@ def populate(store, definition_path, result_path=None, *, definition_sha=None, c
             store.set("cadence", cadence.shared(result["cadence"], groups=take_owners(result["sources"], {row["id"] for row in actions}),
                                                 renders=result["renders"]))
     store.save_workspace({"action_nodes": actions, "global_prompt": motion.prompt_layer(settings["global_prompt"]),
-                          "template_traits": settings["global_prompt"].get("retention_analysis"),
+                          "template_traits": settings["global_prompt"].get("retention_analysis") if own is None else own["traits"],
                           "canvas_draft": canvas.workspace(store, settings["canvas_draft"], actions),
                           "pixel_draft": settings["pixel_draft"]})
 

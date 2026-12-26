@@ -104,7 +104,7 @@
 1. **下载安装**：前往 [GitHub Releases](https://github.com/SlassGear/rift-frame/releases) 或 [slassgear.com 下载页](https://slassgear.com/downloads/#h3-character-studio) 获取对应平台安装包：
    - Windows x64：`Rift-Frame-<version>-win-x64.exe`
    - Linux x64：`Rift-Frame-<version>-linux-x64.AppImage`（或无 FUSE 环境使用 `.tar.gz`）
-2. **零 GPU 体验内置示例**：打开软件后可从首页项目库直接打开五套内置离线示例（阿澄、DeepSeek 大肥鱼、月饰少女、守门人 64×64、守门人原始头身），沿画布顶部引导条体验加工与导出。
+2. **零 GPU 体验内置示例**：打开软件后可从首页案例库直接打开五套内置离线示例（阿澄、DeepSeek 大肥鱼、月饰少女、守门人 64×64、守门人原始头身），沿画布顶部引导条体验加工与导出。
 3. **准备本地生成引擎（NVIDIA GPU）**：点击顶栏引擎状态灯（`ComfyUI / tela`）进入设置：
    - **离线包导入（推荐）**：选择离线包内的 `rift-frame-offline-*.json`，支持「复制到模型目录」或「原地使用」。
    - **联网补齐**：在设置内一键续传下载缺失的运行包与模型权重（模型依次尝试 ModelScope、`hf-mirror` 和 Hugging Face，运行包先走国内镜像再回到 GitHub，所有文件均做固定 SHA-256 校验）。

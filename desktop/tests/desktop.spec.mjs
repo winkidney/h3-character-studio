@@ -1334,8 +1334,10 @@ test('reference import names image problems and fixes a solid background only af
     app=await launch(path.join(root,'studio'));
     const page=await app.firstWindow();
     await pickFolder(app,target);
-    // A project for the user's own character is the library's first card, ahead of every sample.
-    await expect(page.locator('.preset-gallery > .preset-card').first()).toHaveClass(/new-project-card/);
+    // A project for the user's own character comes first, ahead of every case in the tabs.
+    const start=page.getByRole('button',{name:'New project (your own character)'});
+    expect(await start.evaluate(button=>!!(button.compareDocumentPosition(document.querySelector('[role=tablist]'))
+      &Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
     await page.getByRole('button',{name:'New project (your own character)'}).click();
     const design=card(page,'design');
     await expect(design).toBeVisible();
@@ -2257,15 +2259,15 @@ test('a built-in project has both library actions and can export a local templat
   try {
     app=await launch(profile);
     const page=await app.firstWindow();
-    const library=page.getByRole('region',{name:'Project library'});
+    const library=page.getByRole('region',{name:'Case library'});
     const card=library.locator('[data-library-id=gatekeeper-pixel64]');
     await expect(card).toHaveCount(1);
     await expect(card.getByRole('button',{name:/Open the .* sample/})).toBeVisible();
     await pickFolder(app,target);
     await card.getByRole('button',{name:'Use as template',exact:true}).click();
-    const share=page.getByRole('button',{name:'Share project',exact:true});
-    await share.click();
-    const dialog=page.getByRole('dialog',{name:'Share project',exact:true});
+    await page.getByRole('button',{name:'Share',exact:true}).click();
+    await page.getByRole('menuitem',{name:'Export share package…'}).click();
+    const dialog=page.getByRole('dialog',{name:'Export share package',exact:true});
     await dialog.getByLabel('Library ID',{exact:true}).fill('desktop-share-test');
     await dialog.getByLabel('Credit',{exact:true}).fill('Test studio');
     await dialog.getByLabel('Sharing terms',{exact:true}).fill('Test fixture');
@@ -2284,6 +2286,120 @@ test('a built-in project has both library actions and can export a local templat
   }
 });
 
+test('the case library filters by theme and motion, and keeps saved and imported cases apart',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-cases-'));
+  const profile=path.join(root,'profile'), first=path.join(root,'first'), second=path.join(root,'second'), output=path.join(root,'out');
+  await Promise.all([preset(profile),mkdir(first),mkdir(second),mkdir(output)]);
+  // The site's filters, as the last online check left them; built-in entries are placed by the same ids.
+  const name=(en)=>({en,'zh-CN':en});
+  await mkdir(path.join(profile,'workshop','project-library'),{recursive:true});
+  await writeFile(path.join(profile,'workshop','project-library','index.json'),JSON.stringify({checked:Date.now()/1000,index:{
+    schema:'h3studio.project-library',version:1,entries:[],
+    facets:{theme:[{id:'original',name:name('Original characters')},{id:'fantasy',name:name('Dungeon fantasy')}],
+      motion:[{id:'walk-run',name:name('Walk and run')},{id:'idle',name:name('Idle')}]},
+    placement:{acheng:{theme:'original',motion:['walk-run','idle']},moon:{theme:'original',motion:['walk-run','idle']},
+      'gatekeeper-original':{theme:'fantasy',motion:['walk-run']},'gatekeeper-pixel64':{theme:'fantasy',motion:['walk-run']}}}}));
+  let app;
+  try {
+    app=await launch(profile);
+    const page=await app.firstWindow();
+    const library=page.getByRole('region',{name:'Case library'});
+    const theme=library.getByRole('group',{name:'Theme'}), motion=library.getByRole('group',{name:'Motion'});
+    const cards=library.locator('[data-library-id]');
+    // Without a filter the cases stand on one shelf per theme; deepseek has no placement and goes to Other.
+    await expect(library.getByRole('region',{name:'Original characters'}).locator('[data-library-id]')).toHaveCount(2);
+    await expect(library.getByRole('region',{name:'Other'}).locator('[data-library-id=deepseek]')).toHaveCount(1);
+    await theme.getByRole('button',{name:/^Dungeon fantasy/}).click();
+    await expect(cards).toHaveCount(2);
+    await expect(motion.getByRole('button',{name:/^Idle/})).toBeDisabled();
+    await theme.getByRole('button',{name:/^All/}).focus();
+    await page.keyboard.press('Enter');
+    await expect(theme.getByRole('button',{name:/^All/})).toHaveAttribute('aria-pressed','true');
+    await motion.getByRole('button',{name:/^Idle/}).click();
+    await expect(cards).toHaveCount(2);
+    await library.getByRole('searchbox',{name:'Search names and summaries'}).fill('whale');
+    await expect(library.getByText('No cases match.')).toBeVisible();
+    await library.getByRole('button',{name:'Clear filters'}).click();
+    await expect(cards).toHaveCount(5);
+    await page.screenshot({path:testInfo.outputPath('case-library.png'),animations:'disabled'});
+
+    await pickFolder(app,first);
+    await library.locator('[data-library-id=gatekeeper-pixel64]').getByRole('button',{name:'Use as template',exact:true}).click();
+    await expect.poll(async()=>(await state(page)).project?.root).toBe(first);
+    await page.getByRole('button',{name:'Share',exact:true}).click();
+    await page.getByRole('menuitem',{name:'Save to My cases…'}).click();
+    let save=page.getByRole('dialog',{name:'Save to My cases'});
+    await expect(save.getByRole('checkbox',{name:'Include the finished versions'})).toBeDisabled();
+    await save.getByLabel('Name',{exact:true}).fill('Gatekeeper base');
+    await save.getByRole('button',{name:'Save to My cases'}).click();
+    await expect(save).toBeHidden();
+    await expect(page.getByText('Saved to My cases.')).toBeVisible();
+    // Saving again offers to update the case this project made.
+    await page.getByRole('button',{name:'Share',exact:true}).click();
+    await page.getByRole('menuitem',{name:'Save to My cases…'}).click();
+    save=page.getByRole('dialog',{name:'Save to My cases'});
+    await expect(save.getByLabel('Save as')).toHaveValue(/^r-/);
+    await expect(save.getByLabel('Name',{exact:true})).toHaveValue('Gatekeeper base');
+    await save.getByRole('button',{name:'Update case'}).click();
+    await expect(save).toBeHidden();
+    await expect.poll(async()=>(await state(page)).library.mine.length).toBe(1);
+
+    await page.getByRole('button',{name:'Share',exact:true}).click();
+    await page.getByRole('menuitem',{name:'Export share package…'}).click();
+    const share=page.getByRole('dialog',{name:'Export share package',exact:true});
+    await share.getByLabel('Library ID',{exact:true}).fill('cases-test');
+    await share.getByLabel('Credit',{exact:true}).fill('Test studio');
+    await share.getByLabel('Sharing terms',{exact:true}).fill('Test fixture');
+    await pickFolder(app,output);
+    await share.getByRole('button',{name:'Export share package',exact:true}).click();
+    await expect(share).toBeHidden();
+
+    await page.getByRole('button',{name:'New project',exact:true}).click();
+    const dialog=page.getByRole('dialog',{name:'New project'});
+    await dialog.getByRole('tab',{name:/My cases/}).click();
+    await picks(app,[path.join(output,'cases-test-r1.h3share.zip')]);
+    await dialog.getByRole('button',{name:'Import share…'}).click();
+    const mine=dialog.locator('[data-case-id]');
+    await expect(mine).toHaveCount(2);
+    await expect(dialog.getByText(/^Imported ·/)).toBeVisible();
+    await expect(dialog.getByText(/^From your project · saved/)).toBeVisible();
+    await page.screenshot({path:testInfo.outputPath('my-cases.png'),animations:'disabled'});
+
+    const imported=mine.filter({hasText:'Imported'});
+    await imported.getByRole('button',{name:/^More for/}).click();
+    await page.getByRole('menuitem',{name:'Rename'}).click();
+    const rename=page.getByRole('dialog',{name:'Rename case'});
+    await rename.getByLabel('Name',{exact:true}).fill('Shared gatekeeper');
+    await rename.getByRole('button',{name:'Save',exact:true}).click();
+    await expect(dialog.getByText('Shared gatekeeper')).toBeVisible();
+    page.once('dialog',prompt=>void prompt.accept());
+    await mine.filter({hasText:'Shared gatekeeper'}).getByRole('button',{name:/^More for/}).click();
+    await page.getByRole('menuitem',{name:'Delete'}).click();
+    await expect(mine).toHaveCount(1);
+    // Escape clears the search before it closes the dialog, and a menu closed with Escape gives focus back.
+    const search=dialog.getByRole('searchbox',{name:'Search names and summaries'});
+    await search.fill('gate');
+    await search.press('Escape');
+    await expect(search).toHaveValue('');
+    await expect(dialog).toBeVisible();
+    const more=mine.first().getByRole('button',{name:/^More for/});
+    await more.click();
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
+    await expect(dialog).toBeVisible();
+
+    await pickFolder(app,second);
+    await mine.first().getByRole('button',{name:/^Gatekeeper base Use as template/}).click();
+    await expect.poll(async()=>(await state(page)).project?.root).toBe(second);
+    const made=(await state(page)).project;
+    // The user's own case: its pictures are not marked as a template's.
+    expect(made.images.some(image=>image.provenance.template)).toBe(false);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
 test('changing a reference shows what still uses the old picture, and a template character can be dropped',async({},testInfo)=>{
   const root=await mkdtemp(path.join(tmpdir(),'h3-stale-references-'));
   const profile=path.join(root,'profile'), target=path.join(root,'project');
@@ -2295,7 +2411,7 @@ test('changing a reference shows what still uses the old picture, and a template
     app=await launch(profile);
     const page=await app.firstWindow();
     await pickFolder(app,target);
-    await page.getByRole('region',{name:'Project library'}).locator('[data-library-id=gatekeeper-original]')
+    await page.getByRole('region',{name:'Case library'}).locator('[data-library-id=gatekeeper-original]')
       .getByRole('button',{name:'Use as template',exact:true}).click();
     await expect.poll(async()=>(await state(page)).project?.preset).toBe('gatekeeper-original');
     const project=(await state(page)).project, node=project.action_nodes[0];
@@ -3330,8 +3446,9 @@ test('a reference video becomes a project card, drives a motion card and needs i
     await settings.getByRole('button',{name:'Close settings'}).click();
 
     // Shares leave the source video out unless asked.
-    await page.getByRole('button',{name:'Share project',exact:true}).click();
-    const share=page.getByRole('dialog',{name:'Share project',exact:true});
+    await page.getByRole('button',{name:'Share',exact:true}).click();
+    await page.getByRole('menuitem',{name:'Export share package…'}).click();
+    const share=page.getByRole('dialog',{name:'Export share package',exact:true});
     await expect(share.getByRole('checkbox',{name:'Include source videos'})).not.toBeChecked();
     await share.getByLabel('Library ID',{exact:true}).fill('reference-motion-share');
     await share.getByLabel('Credit',{exact:true}).fill('Test studio');
