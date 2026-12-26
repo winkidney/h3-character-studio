@@ -340,6 +340,61 @@ test('installed canvas applies version choices at once and exports what the card
   }
 });
 
+test('a batch of finishing shows progress and the time left on cards and in the task queue',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-eta-'));
+  const data=path.join(root,'studio data');
+  const clip=path.join(root,'clip');
+  await mkdir(clip);
+  await preset(data);
+  await seedLibrary(data);
+  // A long, large clip, so each finishing task runs for seconds: estimates count whole seconds, and a task shorter
+  // than one shows no share done.
+  const poses=Array.from({length:8},(_,i)=>png(768,768,(x,y)=>Math.abs(x-384-i)<100&&y>180&&y<630?[40,90,215,255]:[0,0,0,0],true));
+  const frames=[];
+  for(let i=0;i<112;i++){
+    const name=path.join(clip,`${String(i).padStart(3,'0')}.png`);
+    await writeFile(name,poses[i%8]);
+    frames.push(name);
+  }
+  let app;
+  try {
+    app=await launch(data);
+    const page=await app.firstWindow();
+    await openExample(page);
+    await expect.poll(async()=>(await state(page)).project?.renders.length).toBe(16);
+    const project=(await state(page)).project.id;
+    const imported=await page.evaluate(args=>window.studio.call('source.import',args),
+      {project,paths:frames,direction:'S',mode:'rgba',label:'Long take · S',fps:'24'});
+    expect(imported.ok).toBe(true);
+    await expect.poll(async()=>(await state(page)).project.sources.some(s=>s.label==='Long take · S')).toBe(true);
+    const source=(await state(page)).project.sources.find(s=>s.label==='Long take · S');
+    const enqueue=()=>page.evaluate(args=>window.studio.call('pixels.enqueue',args),
+      {project,source:source.id,options:{sizes:[64,128,256],loop:true}});
+    const pause=paused=>page.evaluate(args=>window.studio.call('queue.pause',args),{project,paused});
+    const finished=async()=>(await state(page)).project.jobs.filter(j=>j.kind==='pixels'&&j.state==='done').length;
+    // The first task has nothing to go by; once one is done, the others are timed from it, queue included.
+    expect((await enqueue()).ok).toBe(true);
+    await expect.poll(finished,{timeout:120_000}).toBe(1);
+    await pause(true);
+    for(let i=0;i<3;i++)expect((await enqueue()).ok).toBe(true);
+    await page.getByRole('button',{name:/^Task queue ·/}).click();
+    const tasks=page.getByRole('complementary',{name:'Task queue',exact:true});
+    await pause(false);
+    // Watched together: each shows only while some of the batch is left.
+    await Promise.all([
+      expect(tasks.getByTestId('task-eta').filter({hasText:/^Starts in |^Starting soon$/}).first()).toBeVisible({timeout:60_000}),
+      expect(tasks.getByTestId('task-progress').first()).toBeVisible({timeout:60_000}),
+      expect(page.getByTestId('card-eta').filter({hasText:/ left · done at |^Starts in |^Starting soon$/}).first()).toBeVisible({timeout:60_000}),
+      expect(page.locator('.card-running .job-bar[data-known=true]').first()).toBeVisible({timeout:60_000}),
+    ]);
+    // This is a full CPU batch on a cold Windows runner.
+    await expect.poll(finished,{timeout:240_000}).toBe(4);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true});
+  }
+});
+
 test('a library template, Mini rails, direction overrides and saved card layout',async({},testInfo)=>{
   const root=await mkdtemp(path.join(tmpdir(),'h3-canvas-template-'));
   const data=path.join(root,'studio');
