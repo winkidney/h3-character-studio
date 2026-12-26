@@ -26,7 +26,7 @@ const ops = new Set([
   'bundle.inspect', 'bundle.install', 'h3.prepare', 'engine.select', 'tela.install', 'api.key', 'api.tools', 'setup.cancel', 'setup.sources', 'source.matte_export', 'source.matte_import',
   'matting.update', 'cadence.update', 'update.check',
   'cadence.set', 'cadence.override', 'cadence.frames', 'cadence.export', 'cadence.import',
-  'library.refresh', 'library.open', 'library.export', 'library.cancel',
+  'library.refresh', 'library.open', 'library.export', 'library.cancel', 'library.save', 'library.import', 'library.update', 'library.remove',
   'motionRef.import', 'motionRef.update', 'motionRef.extract', 'motionRef.approve', 'motionRef.remove', 'motionRef.retryPreview',
   'models.groups', 'models.optionalDownload', 'models.optionalChoose',
   ...postprocess.ops,
@@ -193,7 +193,7 @@ async function call(method, params, controlTimeout = 0) {
   const request = wireRequest(id, method, params);
   if (Buffer.byteLength(request) > maxRequest) return Promise.reject(new StudioError('error.requestTooLarge'));
   const timeout = controlTimeout || (/^(models\.|pack\.|bundle\.install$|h3\.prepare$)/.test(method) ? 12 * 60 * 60 * 1000 :
-    ['sprites.export','library.open','library.export'].includes(method) ? 60 * 60 * 1000 :
+    ['sprites.export','library.open','library.export','library.save','library.import'].includes(method) ? 60 * 60 * 1000 :
     /^(source\.matte_|cadence\.(export|import)$)/.test(method) ? 10 * 60 * 1000 : 1000 * 150);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -332,7 +332,8 @@ function startApp() {
         url.host === 'project' ? await call('asset.path', {project:id, path:url.searchParams.get('path')}) :
         url.host === 'sample' ? await call('sample.asset', {id}) :
         url.host === 'intake' ? await call('intake.asset', {id, kind:url.searchParams.get('kind')}) :
-        url.host === 'library' ? await call('library.preview', {id, revision:Number(url.searchParams.get('revision'))}) :
+        url.host === 'library' ? await call('library.preview', url.searchParams.get('mine') === '1' ? {id, mine:true} :
+          {id, revision:Number(url.searchParams.get('revision'))}) :
         await call('preset.asset', {id, role:url.searchParams.get('role')}));
       if (file.endsWith('.webm')) return videoResponse(file, request);
       return await net.fetch(pathToFileURL(file).href);
@@ -481,6 +482,7 @@ function startApp() {
       bundle: {properties: ['openFile'], filters: [{name: prefs.text('picker.bundle'), extensions: ['json']}]},
       beatcel: {properties: ['openFile'], filters: [{name: 'Beat Cel', extensions: ['beatcel', 'zip']}]},
       matte: {properties: ['openFile'], filters: [{name: prefs.text('picker.matte'), extensions: ['zip']}]},
+      share: {properties: ['openFile'], filters: [{name: prefs.text('picker.share'), extensions: ['zip']}]},
       video: {properties: ['openFile'], filters: [{name: prefs.text('picker.video'), extensions: ['mp4', 'mov', 'webm', 'mkv', 'm4v']}]},
       weights: {properties: ['openFile'], filters: [{name: prefs.text('picker.weights'), extensions: ['safetensors']}]},
     }[kind];

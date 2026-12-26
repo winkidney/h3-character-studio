@@ -33,7 +33,7 @@ rift-frame export run ./out --zip
 | `generate` `source` `pixels` | 生成、原片、抠图与加工 |
 | `clip` `post` `export` | 拼图验收、统一色板、导出 |
 | `queue` `status` | 任务；谁在使用数据目录 |
-| `library` | 内置与在线示例、分享项目 |
+| `library` | 内置与在线示例、我的案例、分享项目 |
 | `setup` `engine` `native` `matting` `update` | 运行包与权重、生成引擎、ComfyUI、抠图工坊、检查新版 |
 | `skill` | 给 AI 代理用的 Skill |
 

@@ -106,9 +106,11 @@ Applied after the palette, to previews and exports only. Off by default.
 
 | Command | Desktop app | Notes |
 | --- | --- | --- |
-| `library list`, `library refresh` | Project library | `refresh` goes online |
-| `library open` | Start or open an example | May download |
+| `library list`, `library refresh` | Case library; `--theme`, `--motion`, `--search` filter it | `refresh` goes online |
+| `library open` | Start or open an example; `--mine` for a saved case | May download |
 | `library export` | Share project | Writes a ZIP; uploads nothing |
+| `library save`, `library import` | Keep the project, or a share ZIP, as one of your cases | Local only |
+| `library rename`, `library remove` | Manage your cases | `remove` needs `--yes` |
 
 ## Setup
 

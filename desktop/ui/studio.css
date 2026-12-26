@@ -6,6 +6,10 @@
 @custom-variant dark (&:where(.dark, .dark *));
 @custom-variant data-open (&[data-state='open']);
 @custom-variant data-closed (&[data-state='closed']);
+/* The tabs from shadcn's radix-nova style name Radix's states and orientation like this. */
+@custom-variant data-active (&[data-state='active']);
+@custom-variant data-horizontal (&[data-orientation='horizontal']);
+@custom-variant data-vertical (&[data-orientation='vertical']);
 
 @font-face {
   font-family:'Studio Han';
@@ -184,10 +188,43 @@ textarea {resize:vertical}
 .preset-gallery {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .preset-card {background:var(--panel);border:1px solid var(--border);border-radius:10px;overflow:hidden;text-align:start;min-width:0}
 .preset-card:hover {border-color:var(--accent-ink)}
-/* The library's first card starts a project without a sample, so it reads as an action, not a character. */
-.new-project-card {border-style:dashed;border-color:var(--accent-ink)}
-.preset-art.new-project-art {display:grid;place-items:center;color:var(--accent-ink);background:var(--selected)}
-.preset-art.new-project-art svg {width:42px;height:42px}
+/* Starting without a sample reads as an action, not a character, so it is a row above the cases, not a card among them. */
+.library-start {display:flex;align-items:stretch;gap:10px;flex-wrap:wrap;margin:12px 0 4px}
+.new-project-row {flex:1 1 420px;display:flex;align-items:center;gap:12px;text-align:start;padding:10px 14px;border:1px dashed var(--accent-ink);border-radius:10px;background:var(--panel)}
+.new-project-row:hover:not(:disabled) {background:var(--selected)}
+.new-project-row:focus-visible {outline:2px solid var(--accent-ink);outline-offset:2px}
+.new-project-row strong {font-weight:660}
+.new-project-row small {display:block;color:var(--muted-ink);font-size:.78rem;margin-top:2px}
+.new-project-row>svg {width:16px;flex:none;color:var(--accent-ink);margin-inline-start:auto}
+.new-project-icon {display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:8px;color:var(--accent-ink);background:var(--selected)}
+.new-project-icon svg {width:22px;height:22px}
+.library-start .project-template {align-self:center}
+.library-tools {display:flex;align-items:center;gap:8px;flex:none}
+.library-search {position:relative;width:min(240px,32vw)}
+.library-search svg {position:absolute;left:9px;top:50%;width:15px;height:15px;transform:translateY(-50%);color:var(--muted-ink);pointer-events:none}
+.library-search input {padding-inline-start:30px}
+.project-library {--library-surface:var(--background)}
+.preset-dialog .project-library {--library-surface:var(--popover)}
+.library-tabs {margin-top:14px}
+/* Tabs and filters stay in view while a long list scrolls under them. */
+.library-tabs [data-slot=tabs-list] {position:sticky;top:0;z-index:2;background:var(--library-surface);border-bottom:1px solid var(--border);width:100%;justify-content:flex-start;border-radius:0}
+.library-tabs [data-slot=tabs-trigger] {flex:none;padding-inline:10px}
+.facet-rows {position:sticky;top:32px;z-index:1;display:grid;gap:6px;margin:0 0 12px;padding:6px 0 8px;background:var(--library-surface)}
+.facet-row {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.facet-label {min-width:3.2em;color:var(--muted-ink);font-size:.8rem;font-weight:650}
+.facet-chip {display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--border);border-radius:999px;background:var(--panel);font-size:.82rem}
+.facet-chip:hover:not(:disabled) {border-color:var(--accent-ink)}
+.facet-chip[aria-pressed=true] {border-color:var(--accent-ink);background:var(--selected);color:var(--accent-ink);font-weight:650}
+.facet-chip:disabled {opacity:.45}
+.facet-chip:focus-visible {outline:2px solid var(--accent-ink);outline-offset:1px}
+.facet-count {color:var(--muted-ink);font-size:.74rem;font-weight:500;font-variant-numeric:tabular-nums;margin-inline-start:6px}
+.facet-chip .facet-count {margin:0}
+.library-shelf+.library-shelf {margin-top:18px}
+.library-shelf h3 {display:flex;align-items:baseline;margin:0 0 8px;font-size:.95rem;font-weight:680}
+.library-empty {display:grid;justify-items:start;gap:8px;padding:22px;border:1px dashed var(--border);border-radius:10px;color:var(--muted-ink)}
+.library-empty p {margin:0;font-size:.9rem}
+.mine-toolbar {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 12px}
+.mine-toolbar p {margin:0;font-size:.86rem}
 .preset-art {display:block;height:clamp(125px,26vh,248px);background:var(--quiet);padding:16px}
 .preset-art img {display:block;width:100%;height:100%;object-fit:contain;image-rendering:pixelated}
 .preset-footer {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:12px 14px}
@@ -479,7 +516,7 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
 .reference-thumbs button[aria-pressed=true] {border-color:var(--accent-ink);background:var(--selected);color:var(--accent-ink)}
 .reference-thumbs img {max-width:100%;max-height:100%;object-fit:contain;image-rendering:pixelated}
 @media (max-width:760px) {.reference-viewer-body {grid-template-columns:minmax(0,1fr)}}
-.preset-dialog {width:min(780px,90vw);max-width:none;max-height:90vh;overflow:auto}
+.preset-dialog {width:min(780px,90vw);max-width:none;height:90vh;max-height:90vh;overflow:auto;align-content:start}
 .preset-dialog .preset-art {height:clamp(90px,21vh,180px)}
 .recent-dialog {width:min(520px,85vw);max-width:none}
 .card-edit-actions {border-top:1px solid var(--border);padding-top:5px}

@@ -15,6 +15,7 @@ import threading
 import time
 import traceback
 import urllib.error
+import zipfile
 
 from .. import core, generation, reference, workflow
 from . import bundle, cadence, cadence_exchange, canvas, cli_parity, estimate, tela, edge_worker, h3_api, home_lock, install, intake, library, matte_exchange, motion, pixels, presets, project, reference_motion, references, runtime, samples, shares, takes, updates, web_tools
@@ -653,18 +654,31 @@ class Studio:
         return None
 
     def open_library(self, args):
-        ident = shares.object_id(args["id"])
-        revision, locale = args["revision"], args.get("locale", "en")
-        mode = args["mode"]
+        locale, mode, basic = args.get("locale", "en"), args["mode"], args.get("basic") is True
         if mode not in ("template", "example"):
             raise ValueError("Choose a template or an example")
+        if args.get("mine") is True:
+            row = self.library.mine.read(project.assert_id(args["id"]))
+            if mode == "example":
+                if "results" not in row:
+                    raise Notice("library.unavailable", "This project has no example results")
+                target = self.home / "examples" / "mine" / f"{row['id'][2:18]}-{row['results']['sha256'][:16]}"
+                if (target / "studio.sqlite").is_file():
+                    return self.open(target, locale=locale)
+            else:
+                target = Path(args["path"]).resolve(strict=True)
+            self.library.instantiate_mine(row["id"], target, locale=locale, example=mode == "example", basic=basic,
+                                          stop=self.stop.is_set)
+            return self.open(target, locale=locale)
+        ident = shares.object_id(args["id"])
+        revision = args["revision"]
         if type(revision) is int and revision == 0:
             row = self.library.builtin(ident)
             if not row or (mode == "example" and not row["sample_id"]):
                 raise Notice("library.unavailable", "This built-in project is unavailable")
             if mode == "example":
                 return self.open_sample(row["sample_id"], locale)
-            return self.new_preset(args["path"], ident, locale, basic=args.get("basic") is True)
+            return self.new_preset(args["path"], ident, locale, basic=basic)
         row = self.library.online(ident, revision)
         example = mode == "example"
         if example:
@@ -676,7 +690,7 @@ class Studio:
                 return self.open(target, locale=locale)
         else:
             target = Path(args["path"]).resolve(strict=True)
-        self.library.instantiate(row, target, locale=locale, example=example, stop=self.stop.is_set)
+        self.library.instantiate(row, target, locale=locale, example=example, basic=basic, stop=self.stop.is_set)
         return self.open(target, locale=locale)
 
     def start_job(self, p, kind, spec):
@@ -873,7 +887,7 @@ class Studio:
             self.library.refresh(force=args.get("force") is True)
             return self.library.state()
         if method == "library.preview":
-            return str(self.library.preview(args["id"], args["revision"]))
+            return str(self.library.preview(args["id"], args.get("revision"), mine=args.get("mine") is True))
         if method == "library.cancel":
             self.library.cancel.set()
             return True
@@ -887,6 +901,29 @@ class Studio:
                 raise ValueError("Open and save the project to share")
             with self.library.operation(self.stop.is_set, "library.packing") as cancelled:
                 return shares.export_share(store, args["folder"], args["entry"], self.share_recipe, cancelled=cancelled)
+        if method == "library.save":
+            with self.lock:
+                store = self.active
+            if not store or store.get("id") != args.get("project"):
+                raise ValueError("Open and save the project first")
+            info = args["case"]
+            if not isinstance(info, dict) or set(info) - {"name", "summary", "example", "replace", "export_options"}:
+                raise ValueError("Invalid case")
+            with self.library.operation(self.stop.is_set, "library.saving") as cancelled:
+                return self.library.mine.save(store, info, self.share_recipe, cancelled=cancelled)["id"]
+        if method == "library.import":
+            try:
+                with self.library.operation(self.stop.is_set, "library.importing") as cancelled:
+                    return self.library.mine.import_share(Path(args["path"]), cancelled=cancelled)["id"]
+            except Notice:
+                raise
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as error:
+                raise Notice("library.badShare", f"This file is not a valid Studio share: {error}") from error
+        if method == "library.update":
+            return self.library.mine.rename(project.assert_id(args["id"]), args["name"], args.get("summary", ""))["id"]
+        if method == "library.remove":
+            self.library.mine.remove(project.assert_id(args["id"]))
+            return True
         if method == "h3.check":
             status = self.h3_status
             if status and status["phase"] not in ("checking", "starting"):

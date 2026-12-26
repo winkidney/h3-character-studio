@@ -38,8 +38,8 @@ class StaticFiles:
         self.set_index([item])
         return item
 
-    def set_index(self, items):
-        self.files[library.INDEX] = json.dumps({"schema": library.SCHEMA, "version": 1, "entries": items}).encode()
+    def set_index(self, items, **extra):
+        self.files[library.INDEX] = json.dumps({"schema": library.SCHEMA, "version": 1, "entries": items, **extra}).encode()
 
 
 class ProjectLibraryTest(unittest.TestCase):
@@ -194,6 +194,154 @@ class ProjectLibraryTest(unittest.TestCase):
         cards = {row["id"]: row["versions"][0] for row in self.studio.library.state()["items"]}
         self.assertFalse(cards["deepseek"]["preview"])
         self.assertTrue(cards["acheng"]["preview"])
+
+    def test_filters_sit_beside_entries_and_regroup_without_a_new_revision(self):
+        item = self.put()
+        facets = {"theme": [{"id": "wuxia", "name": {"en": "Wuxia", "zh-CN": "东方武侠"}},
+                            {"id": "fantasy", "name": {"en": "Fantasy", "zh-CN": "奇幻"}}],
+                  "motion": [{"id": "walk-run", "name": {"en": "Walk and run", "zh-CN": "行走跑步"}},
+                             {"id": "idle", "name": {"en": "Idle", "zh-CN": "待机"}}]}
+        self.site.set_index([item], facets=facets, placement={"studio-test": {"theme": "wuxia", "motion": ["idle", "walk-run"]},
+                                                              "gone": {"theme": "wuxia"}})
+        state = self.studio.dispatch("library.refresh", {})
+        self.assertEqual(state["status"], "ready")
+        self.assertEqual([row["id"] for row in state["facets"]["theme"]], ["wuxia", "fantasy"])
+        # Motions come in the site's order; built-in entries are placed by id even when nothing is published for them.
+        self.assertEqual(state["facets"]["placement"], {"studio-test": {"theme": "wuxia", "motion": ["walk-run", "idle"]},
+                                                        "gone": {"theme": "wuxia", "motion": []}})
+
+        self.site.set_index([item], facets=facets, placement={"studio-test": {"theme": "fantasy", "motion": ["unknown"]}})
+        state = self.studio.dispatch("library.refresh", {"force": True})
+        self.assertEqual(state["status"], "ready")
+        self.assertEqual(state["facets"]["placement"], {})  # an unknown motion drops only that entry's grouping
+
+        self.site.set_index([item], facets=facets, placement={"studio-test": {"theme": "fantasy"}})
+        self.studio.dispatch("library.refresh", {"force": True})
+        self.studio.close()
+        offline = self.launch(online=False)
+        self.assertEqual(offline.library.state()["facets"]["placement"], {"studio-test": {"theme": "fantasy", "motion": []}})
+        offline.close()
+
+        app = self.launch()
+        self.site.set_index([item], facets={"theme": [{"id": "Bad id", "name": "x"}], "motion": []})
+        state = app.dispatch("library.refresh", {"force": True})
+        self.assertEqual((state["status"], state["facets"]), ("ready", None))
+        self.assertTrue(any(row["id"] == "studio-test" for row in state["items"]))
+
+    def save_case(self, app=None, **case):
+        app = app or self.studio
+        app.open(self.author.root)
+        return app.dispatch("library.save", {"project": self.author.get("id"), "case": {"name": "Knight base", **case}})
+
+    def open_mine(self, ident, mode="template", name="from-case", basic=False):
+        target = self.root / name
+        if mode == "template":
+            target.mkdir()
+        self.studio.dispatch("library.open", {"id": ident, "mine": True, "mode": mode, "path": str(target), "basic": basic})
+        return self.studio.active
+
+    def test_saved_case_starts_projects_as_the_users_own_character(self):
+        self.studio.dispatch("library.refresh", {})
+        ident = self.save_case(summary="Purple cape")
+        [row] = self.studio.library.state()["mine"]
+        self.assertEqual((row["id"], row["origin"], row["example"], row["name"]["zh-CN"], row["summary"]["en"]),
+                         (ident, "project", False, "Knight base", "Purple cape"))
+        self.assertTrue(row["preview"])
+        made = self.open_mine(ident)
+        self.assertEqual(made.get("action_nodes"), self.author.get("action_nodes"))
+        self.assertEqual(made.get("global_prompt"), self.author.get("global_prompt"))
+        self.assertEqual(made.items("source"), [])
+        # The user's own pictures: no "the template's character is still here" hint.
+        self.assertFalse(any(image["provenance"].get("template") for image in made.items("image")))
+        with self.assertRaises(Notice) as caught:
+            self.open_mine(ident, "example")
+        self.assertEqual(caught.exception.key, "library.unavailable")
+
+        again = self.save_case(name="Knight finished", example=True, replace=ident)
+        self.assertEqual(again, ident)
+        [row] = self.studio.library.state()["mine"]
+        self.assertEqual((row["name"]["en"], row["example"]), ("Knight finished", True))
+        sample = self.open_mine(ident, "example")
+        self.assertEqual(len(sample.items("render")), 1)
+        self.assertEqual(self.open_mine(ident, "example").root, sample.root)  # opened again, not copied again
+
+        self.studio.dispatch("library.update", {"id": ident, "name": "Renamed", "summary": ""})
+        self.assertEqual(self.studio.library.state()["mine"][0]["name"]["zh-CN"], "Renamed")
+        other = self.save_case(name="Second")
+        self.assertEqual(len(self.studio.library.state()["mine"]), 2)
+        self.studio.dispatch("library.remove", {"id": other})
+        self.assertEqual([row["id"] for row in self.studio.library.state()["mine"]], [ident])
+        self.assertFalse((self.home / "project-library/mine" / other).exists())
+
+        self.studio.dispatch("library.open", {"id": ident, "mine": True, "mode": "example", "path": None})
+        stranger = self.studio.active
+        with self.assertRaises(Notice):
+            self.studio.dispatch("library.save", {"project": stranger.get("id"), "case": {"name": "x", "replace": ident}})
+
+    def test_basic_motions_replace_any_templates_motions(self):
+        self.put()
+        self.studio.dispatch("library.refresh", {})
+        target = self.root / "basic"
+        target.mkdir()
+        self.studio.dispatch("library.open", {"id": "studio-test", "revision": 1, "mode": "template", "path": str(target),
+                                              "basic": True, "locale": "en"})
+        made = self.studio.active
+        self.assertEqual([row["name"] for row in made.get("action_nodes")], ["Walk", "Run", "Breathing idle"])
+        self.assertEqual(made.get("global_prompt")["retention_analysis"], "银色双马尾")
+        self.assertEqual(made.get("pixel_draft"), {})
+        mine = self.open_mine(self.save_case(), name="basic-mine", basic=True)
+        self.assertEqual(len(mine.get("action_nodes")), 3)
+
+    def share_file(self, example=True):
+        return Path(shares.export_share(self.author, self.root, {
+            "id": "studio-test", "revision": 1, "name": {"en": "Test knight", "zh-CN": "测试骑士"},
+            "author": "Studio tests", "license": "Test fixture", "example": example}, lambda store, row: None))
+
+    def rewrite(self, package, name, change):
+        target = package.with_name("changed-" + package.name)
+        with zipfile.ZipFile(package) as source, zipfile.ZipFile(target, "w") as output:
+            for member in source.namelist():
+                data = change(member, source.read(member))
+                if data is not None:
+                    output.writestr(member, data)
+        return target
+
+    def test_imported_share_becomes_a_case_and_keeps_where_it_came_from(self):
+        package = self.share_file()
+        ident = self.studio.dispatch("library.import", {"path": str(package)})
+        [row] = self.studio.library.state()["mine"]
+        self.assertEqual((row["origin"], row["source"], row["author"], row["example"]),
+                         ("import", {"id": "studio-test", "revision": 1}, "Studio tests", True))
+        with self.assertRaises(Notice) as caught:
+            self.studio.dispatch("library.import", {"path": str(package)})
+        self.assertEqual(caught.exception.key, "library.mineExists")
+        made = self.open_mine(ident)
+        self.assertTrue(all(image["provenance"].get("template") for image in made.items("image")))
+        self.assertEqual(made.get("library_origin")["id"], "studio-test")
+        self.assertEqual(len(self.open_mine(ident, "example").items("render")), 1)
+        self.assertTrue(Path(self.studio.dispatch("library.preview", {"id": ident, "mine": True})).is_file())
+
+    def test_import_refuses_shares_that_do_not_match_their_record(self):
+        package = self.share_file(example=False)
+        flip = lambda data: data[:-1] + bytes([data[-1] ^ 1])  # noqa: E731
+        cases = {
+            "extra file": (lambda name, data: data, "notes.txt"),
+            "changed part": (lambda name, data: flip(data) if name == "definition.zip" else data, None),
+            "other format": (lambda name, data: json.dumps({**json.loads(data), "version": 9}).encode()
+                             if name == "share.json" else data, None),
+            "missing part": (lambda name, data: None if name == "definition.zip" else data, None),
+        }
+        for label, (change, extra) in cases.items():
+            with self.subTest(label):
+                bad = self.rewrite(package, label, change)
+                if extra:
+                    with zipfile.ZipFile(bad, "a") as archive:
+                        archive.writestr(extra, "hello")
+                with self.assertRaises(Notice) as caught:
+                    self.studio.dispatch("library.import", {"path": str(bad)})
+                self.assertIn(caught.exception.key, ("library.badShare", "library.corrupt"))
+        self.assertEqual(self.studio.library.state()["mine"], [])
+        self.assertEqual([p.name for p in (self.home / "project-library/mine").iterdir()], [])
 
     def cover_project(self):
         root = self.root / "cover-project"

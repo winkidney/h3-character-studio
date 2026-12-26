@@ -1,9 +1,10 @@
-"""One project library over packaged examples and Slassgear's static publication."""
+"""One project library over packaged examples, Slassgear's static publication and the user's own saved cases."""
 from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
 import tempfile
 import threading
 import time
@@ -14,7 +15,7 @@ import zipfile
 from PIL import Image
 
 from .. import core
-from . import install, shares
+from . import cadence, install, presets, project, shares
 from .messages import Notice
 
 
@@ -24,7 +25,12 @@ SCHEMA = "h3studio.project-library"
 MAX_INDEX = 1024**2
 MAX_PREVIEW = 8 * 1024**2
 RECHECK = 6 * 3600
-PARTS = {"definition": "zip", "results": "zip", "preview": "webp"}
+PARTS = shares.PARTS
+FACETS = ("theme", "motion")
+MAX_FACETS = 64
+MAX_PLACED = 1024
+MAX_MINE = 500
+MAX_SHARE_JSON = 64 * 1024
 
 
 def version_key(value):
@@ -67,6 +73,243 @@ def parse_index(index):
     return rows
 
 
+def parse_facets(index):
+    """The site's filters sit beside the entries, so regrouping needs no new revision. A bad block only loses the grouping."""
+    try:
+        facets = {}
+        for kind in FACETS:
+            rows = index["facets"][kind]
+            if not isinstance(rows, list) or len(rows) > MAX_FACETS:
+                raise ValueError("Invalid project library filters")
+            facets[kind] = [{"id": shares.object_id(row["id"]), "name": shares.localized(row["name"], 60)} for row in rows]
+            # `other` is the app's own shelf for entries without a theme.
+            if len({row["id"] for row in facets[kind]} - {"other"}) != len(rows):
+                raise ValueError("Project library filters are not unique")
+        known = {kind: [row["id"] for row in facets[kind]] for kind in FACETS}
+        placement = {}
+        rows = index.get("placement", {})
+        if len(rows) > MAX_PLACED:
+            raise ValueError("Too many placed entries")
+        # Built-in entries are placed by the same ids, so a placement need not match a published entry.
+        for ident, row in rows.items():
+            theme, motions = row.get("theme"), row.get("motion", [])
+            # A placement the client cannot follow drops only that entry's grouping.
+            if not isinstance(ident, str) or shares.ID.fullmatch(ident) is None or (theme is not None and theme not in known["theme"]) or not isinstance(motions, list) \
+                    or any(value not in known["motion"] for value in motions):
+                continue
+            placement[ident] = {"theme": theme, "motion": [value for value in known["motion"] if value in motions]}
+        return {**facets, "placement": placement}
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+
+
+def use_basic_motions(store, locale):
+    """Swap a template's own motions for walk, run and a breathing idle, keeping its character words and finishing."""
+    draft = store.get("canvas_draft")
+    recipe = next(iter(draft.get("recipes", {}).values()), None)
+    work = presets.basic_motion_workspace(store, locale, global_prompt=store.get("global_prompt"), recipe=recipe)
+    groups = {row["id"] for row in work["action_nodes"]}
+    store.save_workspace({**work, "pixel_draft": {}})
+    store.set("cadence", cadence.shared(store.get("cadence"), groups=groups))
+
+
+def read_share(path):
+    """Check a .h3share.zip as the site does before publishing it; its parts are checked again when a project is made."""
+    with zipfile.ZipFile(path) as archive:
+        names = {row.filename: row for row in archive.infolist()}
+        if "share.json" not in names or names["share.json"].file_size > MAX_SHARE_JSON:
+            raise ValueError("Not a Studio share")
+        envelope = json.loads(archive.read("share.json"))
+        if (envelope.get("schema"), envelope.get("version")) != (shares.SCHEMA, shares.VERSION):
+            raise ValueError("Unsupported Studio share format")
+        raw = envelope["entry"]
+        entry = {"id": shares.object_id(raw["id"]), "revision": shares.revision(raw["revision"]),
+                 "name": shares.localized(raw["name"], 120), "summary": shares.localized(raw["summary"], 360, blank=True),
+                 "author": shares.credit(raw["author"], 120), "license": shares.credit(raw["license"], 120),
+                 "min_studio": raw["min_studio"]}
+        version_key(entry["min_studio"])
+        expected = {"share.json"}
+        for kind, suffix in PARTS.items():
+            if kind == "definition" or kind in raw:
+                item = raw[kind]
+                limit = MAX_PREVIEW if kind == "preview" else shares.MAX_ARCHIVE
+                if type(item.get("size")) is not int or not 0 < item["size"] <= limit:
+                    raise ValueError("Invalid share part size")
+                entry[kind] = {"size": item["size"], "sha256": shares.digest_value(item["sha256"])}
+                name = f"{kind}.{suffix}"
+                expected.add(name)
+                if name not in names or names[name].file_size != item["size"]:
+                    raise ValueError(f"{name} does not match the share")
+        if set(names) != expected:
+            raise ValueError("Unexpected files in the share")
+    return entry
+
+
+class Mine:
+    """Cases the user keeps on this computer: saved from their own projects or imported from a share."""
+
+    def __init__(self, root):
+        self.root = Path(root)
+        self.cache = None  # (folder stamp, rows): the state poll asks for these every second
+
+    def changed(self):
+        self.cache = None
+
+    def folder(self, ident):
+        return self.root / project.assert_id(ident)
+
+    def read(self, ident):
+        folder = self.folder(ident)
+        row = install.read_json(folder / "entry.json")
+        if row["id"] != ident:
+            raise ValueError("Invalid saved case")
+        return row
+
+    def rows(self):
+        try:
+            stamp = self.root.stat().st_mtime_ns
+        except OSError:
+            return []
+        if self.cache and self.cache[0] == stamp:
+            return self.cache[1]
+        result = []
+        try:
+            folders = sorted(self.root.iterdir())
+        except OSError:
+            return result
+        for folder in folders:
+            try:
+                row = self.read(folder.name)
+                if all((folder / f"{kind}.{PARTS[kind]}").stat().st_size == row[kind]["size"] for kind in PARTS if kind in row):
+                    result.append(row)
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                continue  # a half-written or foreign folder is not a case
+        result.sort(key=lambda row: row["updated"], reverse=True)
+        self.cache = stamp, result
+        return result
+
+    def part(self, row, kind):
+        if kind not in row:
+            raise Notice("library.unavailable", "This case has no such part")
+        return self.folder(row["id"]) / f"{kind}.{PARTS[kind]}"
+
+    @contextmanager
+    def staging(self, ident):
+        """A case appears whole or not at all; a replaced case is swapped in after the new copy is complete."""
+        self.root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".case-", dir=self.root, ignore_cleanup_errors=True) as temp:
+            stage = Path(temp) / "case"
+            stage.mkdir()
+            yield stage
+            target = self.folder(ident)
+            if target.exists():
+                old = Path(temp) / "old"
+                target.rename(old)
+            stage.rename(target)
+            self.changed()
+
+    def write(self, stage, row):
+        core.write_json(stage / "entry.json", row)
+
+    def check_room(self, replace):
+        if not replace and len(self.rows()) >= MAX_MINE:
+            raise Notice("library.mineFull", f"Keep at most {MAX_MINE} saved cases; delete some first")
+
+    def save(self, store, info, recipe_for, *, cancelled):
+        replace = info.get("replace")
+        previous = self.read(replace) if replace else None
+        if previous and previous.get("project") != store.get("id"):
+            raise Notice("library.unavailable", "Only a case saved from this project can be replaced")
+        self.check_room(replace)
+        ident = replace or project.uid()
+        now = time.time()
+        name = info.get("name") or store.get("name")
+        with self.staging(ident) as stage:
+            records = shares.pack(store, stage, {"example": info.get("example") is True, "include_video": True,
+                                                 **({"export_options": info["export_options"]} if "export_options" in info else {})},
+                                  recipe_for, cancelled=cancelled)
+            row = {"id": ident, "origin": "project", "project": store.get("id"), "name": shares.localized(name, 120),
+                   "summary": shares.localized(info.get("summary", ""), 360, blank=True),
+                   "min_studio": install.RELEASE.lstrip("v"), "created": previous["created"] if previous else now,
+                   "updated": now, **records}
+            self.write(stage, row)
+            install.check_stop(cancelled)
+        return row
+
+    def import_share(self, path, *, cancelled):
+        entry = read_share(path)
+        if version_key(install.RELEASE) < version_key(entry["min_studio"]):
+            raise Notice("library.incompatible", "This project needs a newer Studio")
+        for row in self.rows():
+            if row["origin"] == "import" and row.get("source") == {"id": entry["id"], "revision": entry["revision"]} \
+                    and row["definition"]["sha256"] == entry["definition"]["sha256"]:
+                raise Notice("library.mineExists", "This share is already in My cases", {"name": row["name"]["en"]})
+        self.check_room(None)
+        ident, now = project.uid(), time.time()
+        with self.staging(ident) as stage, zipfile.ZipFile(path) as archive:
+            for kind, suffix in PARTS.items():
+                if kind not in entry:
+                    continue
+                target, digest, size = stage / f"{kind}.{suffix}", hashlib.sha256(), 0
+                with archive.open(f"{kind}.{suffix}") as source, target.open("xb") as output:
+                    while block := source.read(1024 * 1024):
+                        install.check_stop(cancelled)
+                        size += len(block)
+                        if size > entry[kind]["size"]:
+                            raise ValueError("A share part is longer than declared")
+                        digest.update(block)
+                        output.write(block)
+                if size != entry[kind]["size"] or digest.hexdigest() != entry[kind]["sha256"]:
+                    raise Notice("library.corrupt", "The share does not match its checksums")
+                if kind == "preview":
+                    check_preview(target)
+            check_payload(stage, entry)
+            row = {"id": ident, "origin": "import", "source": {"id": entry["id"], "revision": entry["revision"]},
+                   "name": entry["name"], "summary": entry["summary"], "author": entry["author"], "license": entry["license"],
+                   "min_studio": entry["min_studio"], "created": now, "updated": now,
+                   **{kind: entry[kind] for kind in PARTS if kind in entry}}
+            self.write(stage, row)
+        return row
+
+    def rename(self, ident, name, summary):
+        row = self.read(ident)
+        row.update(name=shares.localized(name, 120), summary=shares.localized(summary or "", 360, blank=True),
+                   updated=time.time())
+        core.write_json(self.folder(ident) / "entry.json", row)
+        self.changed()
+        return row
+
+    def remove(self, ident):
+        folder = self.folder(ident)
+        self.read(ident)
+        # Move aside first, so a case is never left half-deleted under its own name.
+        with tempfile.TemporaryDirectory(prefix=".removed-", dir=self.root, ignore_cleanup_errors=True) as temp:
+            folder.rename(Path(temp) / "case")
+        self.changed()
+
+
+def check_preview(path):
+    with Image.open(path) as image:
+        if image.format != "WEBP" or max(image.size) > 1024:
+            raise ValueError("Invalid library preview")
+        image.verify()
+
+
+def check_payload(folder, entry):
+    for kind in ("definition", "results"):
+        if kind not in entry:
+            continue
+        with zipfile.ZipFile(folder / f"{kind}.zip") as payload:
+            info = payload.getinfo("manifest.json")
+            if info.file_size > shares.MAX_MANIFEST:
+                raise ValueError("A share manifest is too large")
+            manifest = json.loads(payload.read("manifest.json"))
+        if (manifest.get("schema"), manifest.get("version"), manifest.get("kind")) != (shares.SCHEMA, shares.VERSION, kind):
+            raise ValueError("Invalid Studio project payload")
+        if kind == "results" and manifest.get("definition_sha256") != entry["definition"]["sha256"]:
+            raise ValueError("Example results belong to another definition")
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     # The only production transport is the configured origin, including blobs.
     def redirect_request(self, *args, **kwargs):
@@ -82,6 +325,8 @@ class Library:
         self.catalog = self.root / "index.json"
         self.saved = self.root / "downloads.json"
         self.entries, self.downloads = {}, {}
+        self.facets = None
+        self.mine = Mine(self.root / "mine")
         self.last_check = 0
         self.status = "idle" if enabled else "offline"
         self.progress = None
@@ -92,6 +337,7 @@ class Library:
         try:
             cached = install.read_json(self.catalog)
             self.entries = {(row["id"], row["revision"]): row for row in parse_index(cached["index"])}
+            self.facets = parse_facets(cached["index"])
             self.last_check = float(cached["checked"])
             if enabled:
                 self.status = "ready"
@@ -115,7 +361,9 @@ class Library:
                 raw = response.read(MAX_INDEX + 1)
             if len(raw) > MAX_INDEX:
                 raise ValueError("The project library index is too large")
-            rows = parse_index(json.loads(raw))
+            published = json.loads(raw)
+            rows = parse_index(published)
+            facets = parse_facets(published)
             with self.lock:
                 for row in rows:
                     key = row["id"], row["revision"]
@@ -123,9 +371,12 @@ class Library:
                     if previous and previous != row:
                         raise ValueError("A published project revision changed in place")
                 index = {"schema": SCHEMA, "version": 1, "entries": rows}
+                if facets:
+                    index.update(facets={kind: facets[kind] for kind in FACETS}, placement=facets["placement"])
                 checked = time.time()
                 core.write_json(self.catalog, {"checked": checked, "index": index})
                 self.entries = {(row["id"], row["revision"]): row for row in rows}
+                self.facets = facets
                 self.last_check = checked
             self.status = "ready"
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -179,10 +430,7 @@ class Library:
             if received != blob["size"] or digest.hexdigest() != blob["sha256"]:
                 raise Notice("library.corrupt", "The project download does not match its published checksum")
             if kind == "preview":
-                with Image.open(part) as image:
-                    if image.format != "WEBP" or max(image.size) > 1024:
-                        raise ValueError("Invalid library preview")
-                    image.verify()
+                check_preview(part)
             install.check_stop(cancelled)
             part.replace(path)
         return path
@@ -216,8 +464,16 @@ class Library:
                     "template_bytes": row["definition"]["size"],
                     "example_bytes": row.get("results", {}).get("size", 0),
                 })
+            facets = self.facets
+        release = version_key(install.RELEASE)
+        mine = [{**shares.pick(row, ("id", "origin", "name", "summary", "author", "license", "source", "project", "created",
+                                     "updated", "min_studio")),
+                 "compatible": release >= version_key(row["min_studio"]), "example": "results" in row, "preview": "preview" in row,
+                 "template_bytes": row["definition"]["size"], "example_bytes": row.get("results", {}).get("size", 0)}
+                for row in self.mine.rows()]
         return {"items": [{"id": ident, "versions": sorted(rows, key=lambda r: r["revision"], reverse=True)}
-                          for ident, rows in cards.items()], "status": self.status, "progress": self.progress}
+                          for ident, rows in cards.items()], "status": self.status, "progress": self.progress,
+                "facets": facets, "mine": mine}
 
     def online(self, ident, revision):
         key = shares.object_id(ident), shares.revision(revision)
@@ -227,7 +483,9 @@ class Library:
             raise Notice("library.unavailable", "This project revision is not available")
         return row
 
-    def preview(self, ident, revision):
+    def preview(self, ident, revision, mine=False):
+        if mine:
+            return self.mine.part(self.mine.read(ident), "preview")
         if revision == 0:
             row = self.builtin(ident)
             if not row:
@@ -254,7 +512,41 @@ class Library:
             self.progress = None
             self.operation_lock.release()
 
-    def instantiate(self, row, target, *, locale, example, stop):
+    def build(self, row, target, definition, results, *, locale, example, basic, own, origin, cancelled):
+        self.progress = {"key": "library.preparing"}
+        name = row["name"].get(locale, row["name"]["en"])
+        with shares.staged_project(target, locale=locale, name=name) as store:
+            shares.populate(store, definition, results, definition_sha=row["definition"]["sha256"], own=own, cancelled=cancelled)
+            if basic and not example:
+                use_basic_motions(store, locale)
+            if origin:
+                store.set("library_origin", {**origin, "example": example, "definition_sha256": row["definition"]["sha256"],
+                                             "results_sha256": row.get("results", {}).get("sha256") if example else None})
+            install.check_stop(cancelled)
+
+    def instantiate_mine(self, ident, target, *, locale, example, basic=False, stop):
+        row = self.mine.read(ident)
+        if version_key(install.RELEASE) < version_key(row["min_studio"]):
+            raise Notice("library.incompatible", "This project needs a newer Studio")
+        if example and "results" not in row:
+            raise Notice("library.unavailable", "This project has no example results")
+        try:
+            with self.operation(stop, "library.preparing") as cancelled:
+                definition = self.mine.part(row, "definition")
+                results = self.mine.part(row, "results") if example else None
+                for path, kind in ((definition, "definition"), (results, "results")):
+                    if path and core.digest(path, cancelled=cancelled) != row[kind]["sha256"]:
+                        raise Notice("library.corrupt", "This saved case changed on disk")
+                # An imported share keeps where it came from, so exporting it again proposes the next revision.
+                origin = row["source"] if row["origin"] == "import" else None
+                self.build(row, target, definition, results, locale=locale, example=example, basic=basic,
+                           own=row["origin"] == "project", origin=origin, cancelled=cancelled)
+        except Notice:
+            raise
+        except (ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as error:
+            raise Notice("library.corrupt", f"Invalid saved case: {error}") from error
+
+    def instantiate(self, row, target, *, locale, example, basic=False, stop):
         if version_key(install.RELEASE) < version_key(row["min_studio"]):
             raise Notice("library.incompatible", "This project needs a newer Studio")
         if example and "results" not in row:
@@ -263,14 +555,8 @@ class Library:
             with self.operation(stop, "library.preparing") as cancelled:
                 definition = self.fetch("definition", row, cancelled=cancelled)
                 results = self.fetch("results", row, cancelled=cancelled) if example else None
-                self.progress = {"key": "library.preparing"}
-                name = row["name"].get(locale, row["name"]["en"])
-                with shares.staged_project(target, locale=locale, name=name) as store:
-                    shares.populate(store, definition, results, definition_sha=row["definition"]["sha256"], cancelled=cancelled)
-                    store.set("library_origin", {"id": row["id"], "revision": row["revision"], "example": example,
-                                                 "definition_sha256": row["definition"]["sha256"],
-                                                 "results_sha256": row.get("results", {}).get("sha256") if example else None})
-                    install.check_stop(cancelled)
+                self.build(row, target, definition, results, locale=locale, example=example, basic=basic, own=False,
+                           origin={"id": row["id"], "revision": row["revision"]}, cancelled=cancelled)
                 with self.lock:
                     key = row["id"], row["revision"]
                     current = self.downloads.get(key, (None, False))
