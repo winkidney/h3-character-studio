@@ -653,6 +653,18 @@ class Studio:
             return shares.freeze_recipe(job["spec"], prompt)
         return None
 
+    def mine_example(self, row):
+        return self.home / "examples" / "mine" / f"{row['id'][2:18]}-{row['results']['sha256'][:16]}"
+
+    def drop_examples(self, row):
+        """Finished copies opened from a case that is gone, or whose finished versions changed, are not opened again."""
+        keep = self.mine_example(row) if "results" in row else None
+        with self.lock:
+            active = self.active.root.resolve() if self.active else None
+        for folder in (self.home / "examples" / "mine").glob(f"{row['id'][2:18]}-*"):
+            if folder != keep and folder.resolve() != active:
+                web_tools.remove_tree(folder, attempts=1)
+
     def open_library(self, args):
         locale, mode, basic = args.get("locale", "en"), args["mode"], args.get("basic") is True
         if mode not in ("template", "example"):
@@ -662,7 +674,7 @@ class Studio:
             if mode == "example":
                 if "results" not in row:
                     raise Notice("library.unavailable", "This project has no example results")
-                target = self.home / "examples" / "mine" / f"{row['id'][2:18]}-{row['results']['sha256'][:16]}"
+                target = self.mine_example(row)
                 if (target / "studio.sqlite").is_file():
                     return self.open(target, locale=locale)
             else:
@@ -907,10 +919,13 @@ class Studio:
             if not store or store.get("id") != args.get("project"):
                 raise ValueError("Open and save the project first")
             info = args["case"]
-            if not isinstance(info, dict) or set(info) - {"name", "summary", "example", "replace", "export_options"}:
+            if not isinstance(info, dict) or set(info) - {"name", "summary", "example", "replace", "export_options", "locale"}:
                 raise ValueError("Invalid case")
             with self.library.operation(self.stop.is_set, "library.saving") as cancelled:
-                return self.library.mine.save(store, info, self.share_recipe, cancelled=cancelled)["id"]
+                row = self.library.mine.save(store, info, self.share_recipe, traits=self.template_traits(store),
+                                             cancelled=cancelled)
+            self.drop_examples(row)
+            return row["id"]
         if method == "library.import":
             try:
                 with self.library.operation(self.stop.is_set, "library.importing") as cancelled:
@@ -920,9 +935,14 @@ class Studio:
             except (OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as error:
                 raise Notice("library.badShare", f"This file is not a valid Studio share: {error}") from error
         if method == "library.update":
-            return self.library.mine.rename(project.assert_id(args["id"]), args["name"], args.get("summary", ""))["id"]
+            with self.library.operation(self.stop.is_set, "library.saving"):
+                return self.library.mine.rename(project.assert_id(args["id"]), args.get("name"), args.get("summary"),
+                                                locale=args.get("locale", "en"))["id"]
         if method == "library.remove":
-            self.library.mine.remove(project.assert_id(args["id"]))
+            ident = project.assert_id(args["id"])
+            with self.library.operation(self.stop.is_set, "library.removing"):
+                self.library.mine.remove(ident)
+            self.drop_examples({"id": ident})
             return True
         if method == "h3.check":
             status = self.h3_status

@@ -427,10 +427,11 @@ def unpack_part(path, kind, dest, *, cancelled):
     return data
 
 
-def populate(store, definition_path, result_path=None, *, definition_sha=None, own=False, cancelled=lambda: False):
+def populate(store, definition_path, result_path=None, *, definition_sha=None, own=None, cancelled=lambda: False):
     """Build a fresh project from media and validated records. Do not import jobs or execute workflows.
 
-    `own` is for a case the user saved from their own project: its pictures are their character, not a template's."""
+    `own` is for a case the user saved from their own project: its pictures are their character, not a template's,
+    except the `images` that project had taken from one, whose description `traits` still is."""
     base = unpack_part(definition_path, "definition", store.root, cancelled=cancelled)
     if base["files"] != definition_files(base):
         raise ValueError("The definition's images do not match its manifest")
@@ -440,7 +441,7 @@ def populate(store, definition_path, result_path=None, *, definition_sha=None, o
         with pixels.read_png(media(store.root, row["path"], row["sha256"])[0]) as read:
             if "size" in row and list(read.size) != row["size"]:
                 raise ValueError("Project image dimensions changed")
-        if not own:
+        if own is None or row["id"] in own["images"]:
             image["provenance"]["template"] = True  # not the user's own; never shared on, see IMAGE_ORIGIN
         store.put("image", image, project.assert_id(row["id"]))
     known_images = {row["id"] for row in base["images"]}
@@ -489,7 +490,7 @@ def populate(store, definition_path, result_path=None, *, definition_sha=None, o
             store.set("cadence", cadence.shared(result["cadence"], groups=take_owners(result["sources"], {row["id"] for row in actions}),
                                                 renders=result["renders"]))
     store.save_workspace({"action_nodes": actions, "global_prompt": motion.prompt_layer(settings["global_prompt"]),
-                          "template_traits": settings["global_prompt"].get("retention_analysis"),
+                          "template_traits": settings["global_prompt"].get("retention_analysis") if own is None else own["traits"],
                           "canvas_draft": canvas.workspace(store, settings["canvas_draft"], actions),
                           "pixel_draft": settings["pixel_draft"]})
 

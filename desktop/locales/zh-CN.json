@@ -1366,6 +1366,7 @@
   "library.updateCase": "更新案例",
   "library.saving": "正在保存到我的案例",
   "library.importing": "正在导入分享包",
+  "library.removing": "正在删除案例",
   "library.caseKept": "已保存到我的案例。",
   "library.caseAdded": "已导入到我的案例。",
   "library.mineExists": "这个分享包已经在我的案例里了。",

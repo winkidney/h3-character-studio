@@ -1,14 +1,18 @@
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
+import time
 import unittest
+from unittest import mock
+import warnings
 import zipfile
 
 from PIL import Image, ImageDraw
 
 from rift_frame import core
-from rift_frame.studio import library, motion, pixels, project, shares
+from rift_frame.studio import library, motion, pixels, project, references, shares
 from rift_frame.studio.messages import Notice
 from rift_frame.studio.worker import Studio
 
@@ -222,6 +226,15 @@ class ProjectLibraryTest(unittest.TestCase):
         self.assertEqual(offline.library.state()["facets"]["placement"], {"studio-test": {"theme": "fantasy", "motion": []}})
         offline.close()
 
+        # A later site may add languages and odd placements; this client keeps what it can follow.
+        wider = {kind: [{**row, "name": {**row["name"], "ja": "x"}} for row in rows] for kind, rows in facets.items()}
+        parsed = library.parse_facets({"facets": wider, "placement": {"studio-test": {"theme": "wuxia"}, "odd": "wuxia", "none": None}})
+        self.assertEqual(parsed["placement"], {"studio-test": {"theme": "wuxia", "motion": []}})
+        self.assertEqual(parsed["theme"][0]["name"], {"en": "Wuxia", "zh-CN": "东方武侠"})
+        for reserved in ("all", "other"):
+            clash = {**facets, "theme": [{"id": reserved, "name": {"en": "x", "zh-CN": "x"}}]}
+            self.assertIsNone(library.parse_facets({"facets": clash}))
+
         app = self.launch()
         self.site.set_index([item], facets={"theme": [{"id": "Bad id", "name": "x"}], "motion": []})
         state = app.dispatch("library.refresh", {"force": True})
@@ -251,8 +264,9 @@ class ProjectLibraryTest(unittest.TestCase):
         self.assertEqual(made.get("action_nodes"), self.author.get("action_nodes"))
         self.assertEqual(made.get("global_prompt"), self.author.get("global_prompt"))
         self.assertEqual(made.items("source"), [])
-        # The user's own pictures: no "the template's character is still here" hint.
+        # The user's own pictures and words: no "the template's character is still here" hint.
         self.assertFalse(any(image["provenance"].get("template") for image in made.items("image")))
+        self.assertIsNone(references.template_left(made.snapshot(), self.studio.template_traits(made)))
         with self.assertRaises(Notice) as caught:
             self.open_mine(ident, "example")
         self.assertEqual(caught.exception.key, "library.unavailable")
@@ -275,10 +289,57 @@ class ProjectLibraryTest(unittest.TestCase):
 
         self.studio.dispatch("library.open", {"id": ident, "mine": True, "mode": "example", "path": None})
         stranger = self.studio.active
+        self.assertEqual(len(list((self.home / "examples/mine").iterdir())), 1)
         with self.assertRaises(Notice):
             self.studio.dispatch("library.save", {"project": stranger.get("id"), "case": {"name": "x", "replace": ident}})
 
+    def test_saved_case_keeps_pictures_borrowed_from_a_template(self):
+        self.put()
+        self.studio.dispatch("library.refresh", {})
+        target = self.root / "from-online"
+        target.mkdir()
+        self.studio.dispatch("library.open", {"id": "studio-test", "revision": 1, "mode": "template", "path": str(target)})
+        borrowed = self.studio.active
+        ident = self.studio.dispatch("library.save", {"project": borrowed.get("id"), "case": {"name": "Borrowed"}})
+        made = self.open_mine(ident)
+        self.assertTrue(all(image["provenance"].get("template") for image in made.items("image")))
+        left = references.template_left(made.snapshot(), self.studio.template_traits(made))
+        self.assertEqual(left["traits"], "银色双马尾")
+
+    def test_failed_update_keeps_the_case_and_an_interrupted_one_comes_back(self):
+        ident = self.save_case()
+        mine = self.studio.library.mine
+        real, calls = mine.move, []
+
+        def refuse_second(source, target):
+            calls.append(target)
+            if len(calls) == 2:
+                raise PermissionError("held by another program")
+            real(source, target)
+
+        with mock.patch.object(mine, "move", refuse_second), self.assertRaises(PermissionError):
+            self.save_case(name="Lost?", replace=ident)
+        self.assertEqual([row["name"]["en"] for row in mine.rows()], ["Knight base"])
+
+        # Stopped between the two renames of an update: the old copy is put back at the next start.
+        folder = self.home / "project-library/mine"
+        aside = folder / ".case-stopped"
+        aside.mkdir()
+        (folder / ident).rename(aside / "old")
+        old = time.time() - 120
+        os.utime(aside, (old, old))
+        self.assertEqual(library.Mine(folder).rows()[0]["id"], ident)
+
+        # A case written by a later version this one cannot read is skipped, not fatal to the whole list.
+        entry = folder / ident / "entry.json"
+        entry.write_text(json.dumps({**json.loads(entry.read_text()), "min_studio": "dev"}))
+        mine.changed()
+        self.assertEqual(self.studio.library.state()["mine"], [])
+
     def test_basic_motions_replace_any_templates_motions(self):
+        draft = self.author.get("canvas_draft")
+        options = {"formats": ["atlas"], "zip": True, "metadata": True, "original": False}
+        self.author.save_workspace({"canvas_draft": {**draft, "export_sizes": [64, 128], "export_options": options}})
         self.put()
         self.studio.dispatch("library.refresh", {})
         target = self.root / "basic"
@@ -289,6 +350,8 @@ class ProjectLibraryTest(unittest.TestCase):
         self.assertEqual([row["name"] for row in made.get("action_nodes")], ["Walk", "Run", "Breathing idle"])
         self.assertEqual(made.get("global_prompt")["retention_analysis"], "银色双马尾")
         self.assertEqual(made.get("pixel_draft"), {})
+        # Export sizes and formats belong to the template's finishing and stay.
+        self.assertEqual((made.get("canvas_draft")["export_sizes"], made.get("canvas_draft")["export_options"]), ([64, 128], options))
         mine = self.open_mine(self.save_case(), name="basic-mine", basic=True)
         self.assertEqual(len(mine.get("action_nodes")), 3)
 
@@ -320,6 +383,9 @@ class ProjectLibraryTest(unittest.TestCase):
         self.assertEqual(made.get("library_origin")["id"], "studio-test")
         self.assertEqual(len(self.open_mine(ident, "example").items("render")), 1)
         self.assertTrue(Path(self.studio.dispatch("library.preview", {"id": ident, "mine": True})).is_file())
+        # Renamed in one language, the other keeps its own name.
+        self.studio.dispatch("library.update", {"id": ident, "name": "铁骑士", "locale": "zh-CN"})
+        self.assertEqual(self.studio.library.state()["mine"][0]["name"], {"en": "Test knight", "zh-CN": "铁骑士"})
 
     def test_import_refuses_shares_that_do_not_match_their_record(self):
         package = self.share_file(example=False)
@@ -330,12 +396,14 @@ class ProjectLibraryTest(unittest.TestCase):
             "other format": (lambda name, data: json.dumps({**json.loads(data), "version": 9}).encode()
                              if name == "share.json" else data, None),
             "missing part": (lambda name, data: None if name == "definition.zip" else data, None),
+            "repeated file": (lambda name, data: data, "share.json"),
         }
         for label, (change, extra) in cases.items():
             with self.subTest(label):
                 bad = self.rewrite(package, label, change)
                 if extra:
-                    with zipfile.ZipFile(bad, "a") as archive:
+                    with zipfile.ZipFile(bad, "a") as archive, warnings.catch_warnings():
+                        warnings.simplefilter("ignore")  # the repeated name is the point
                         archive.writestr(extra, "hello")
                 with self.assertRaises(Notice) as caught:
                     self.studio.dispatch("library.import", {"path": str(bad)})

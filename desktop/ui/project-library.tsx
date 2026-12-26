@@ -1,4 +1,4 @@
-import {useId, useMemo, useState, type FormEvent, type ReactNode} from 'react';
+import {useId, useMemo, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import {ArrowRightIcon, BoxesIcon, DownloadIcon, FileUpIcon, MoreHorizontalIcon, PencilIcon, PlayIcon, PlusIcon, RefreshCwIcon,
   SearchIcon, Trash2Icon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
@@ -177,6 +177,7 @@ function CaseCard({row,busy,onOpen,onRename,onRemove}:{row:SavedCase;busy:boolea
   const title=row.name[locale];
   const blocked=!row.compatible?t('library.needsVersion',{version:row.min_studio}):busy?t('library.busy'):undefined;
   const saved=new Date(row.updated*1000).toLocaleDateString(locale,{year:'numeric',month:'short',day:'numeric'});
+  const renaming=useRef(false);
   return <article className="preset-card library-card" data-case-id={row.id}>
     <button className="library-template" type="button" disabled={busy||!row.compatible} title={blocked}
       onClick={()=>onOpen(row,'template')}>
@@ -197,9 +198,9 @@ function CaseCard({row,busy,onOpen,onRename,onRemove}:{row:SavedCase;busy:boolea
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" disabled={busy}
             aria-label={t('library.caseActions',{name:title})}><MoreHorizontalIcon/></Button></DropdownMenuTrigger>
-          {/* Rename opens a dialog; giving focus back to the button would close it again. */}
-          <DropdownMenuContent align="start" onCloseAutoFocus={event=>event.preventDefault()}>
-            <DropdownMenuItem onSelect={()=>onRename(row)}><PencilIcon/>{t('library.rename')}</DropdownMenuItem>
+          {/* Rename opens a dialog; giving focus back to the button would close it again. Escape still returns it. */}
+          <DropdownMenuContent align="start" onCloseAutoFocus={event=>{if(renaming.current)event.preventDefault();renaming.current=false;}}>
+            <DropdownMenuItem onSelect={()=>{renaming.current=true;onRename(row);}}><PencilIcon/>{t('library.rename')}</DropdownMenuItem>
             <DropdownMenuItem variant="destructive" onSelect={()=>onRemove(row)}><Trash2Icon/>{t('library.remove')}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -208,10 +209,16 @@ function CaseCard({row,busy,onOpen,onRename,onRemove}:{row:SavedCase;busy:boolea
   </article>;
 }
 
-function RenameDialog({row,close,save}:{row:SavedCase;close:()=>void;save:(name:string,summary:string)=>Promise<boolean>}) {
+function RenameDialog({row,close,save}:{row:SavedCase;close:()=>void;save:(name:string,summary:string)=>Promise<void>}) {
   const {t,locale}=useI18n();
   const [name,setName]=useState(row.name[locale]), [summary,setSummary]=useState(row.summary[locale]);
-  const submit=async(event:FormEvent)=>{event.preventDefault();if(await save(name,summary))close();};
+  const [issue,setIssue]=useState<Issue>();
+  const submit=async(event:FormEvent)=>{
+    event.preventDefault();
+    setIssue(undefined);
+    // The gallery behind the dialog cannot show why it failed.
+    try {await save(name,summary);close();} catch(error){setIssue(error as Issue);}
+  };
   return <Dialog open onOpenChange={open=>{if(!open)close();}}>
     <DialogContent className="library-share">
       <DialogHeader><DialogTitle>{t('library.renameTitle')}</DialogTitle></DialogHeader>
@@ -220,6 +227,7 @@ function RenameDialog({row,close,save}:{row:SavedCase;close:()=>void;save:(name:
           onChange={event=>setName(event.target.value)}/></Field>
         <Field label={t('library.field.summary')} need="optional"><Input value={summary} maxLength={360}
           onChange={event=>setSummary(event.target.value)}/></Field>
+        {issue&&<p role="alert" className="notice">{translate(t,issue)}</p>}
         <Button type="submit">{t('library.renameSave')}</Button>
       </form>
     </DialogContent>
@@ -227,7 +235,7 @@ function RenameDialog({row,close,save}:{row:SavedCase;close:()=>void;save:(name:
 }
 
 function MyCases({cases,search,busy,onOpen,onImport,onRename,onRemove}:{cases:SavedCase[];search:string;busy:boolean;
-  onOpen:(row:SavedCase,mode:Mode)=>void;onImport:()=>void;onRename:(row:SavedCase,name:string,summary:string)=>Promise<boolean>;
+  onOpen:(row:SavedCase,mode:Mode)=>void;onImport:()=>void;onRename:(row:SavedCase,name:string,summary:string)=>Promise<void>;
   onRemove:(row:SavedCase)=>void}) {
   const {t}=useI18n();
   const [renaming,setRenaming]=useState<SavedCase>();
@@ -245,7 +253,8 @@ function MyCases({cases,search,busy,onOpen,onImport,onRename,onRemove}:{cases:Sa
 }
 
 export type CaseActions = {open:(row:SavedCase,mode:Mode)=>void; import:()=>Promise<boolean>;
-  rename:(row:SavedCase,name:string,summary:string)=>Promise<boolean>; remove:(row:SavedCase)=>void};
+  /** Throws the worker's issue, for the rename dialog to show. */
+  rename:(row:SavedCase,name:string,summary:string)=>Promise<void>; remove:(row:SavedCase)=>void};
 
 export function LibraryGallery({state,busy,refresh,onOpen,onNew,blank,templateMode,issue,cases}:{state?:State;busy:boolean;refresh:()=>void;
   onOpen:(version:LibraryVersion,mode:Mode)=>void;onNew:()=>void;blank:boolean;templateMode:ReactNode;issue?:Issue;cases:CaseActions}) {
@@ -260,7 +269,9 @@ export function LibraryGallery({state,busy,refresh,onOpen,onNew,blank,templateMo
       <div><h2>{t('library.title')}</h2><p className="muted">{t('library.intro')}</p></div>
       <div className="library-tools">
         <div className="library-search"><SearchIcon aria-hidden/><Label htmlFor={searchId} className="sr-only">{t('library.search')}</Label>
-          <Input id={searchId} type="search" value={search} placeholder={t('library.search')} onChange={event=>setSearch(event.target.value)}/></div>
+          {/* Escape clears the text first; the New project dialog closes only on an empty box. */}
+          <Input id={searchId} type="search" value={search} placeholder={t('library.search')} onChange={event=>setSearch(event.target.value)}
+            onKeyDown={event=>{if(event.key==='Escape'&&search){event.preventDefault();setSearch('');}}}/></div>
         <Button variant="outline" size="sm" onClick={refresh} disabled={library?.status==='refreshing'}>
           <RefreshCwIcon/>{t(library?.status==='refreshing'?'library.refreshing':'library.refresh')}
         </Button>

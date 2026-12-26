@@ -1366,6 +1366,7 @@
   "library.updateCase": "Update case",
   "library.saving": "Saving to My cases",
   "library.importing": "Importing the share package",
+  "library.removing": "Deleting the case",
   "library.caseKept": "Saved to My cases.",
   "library.caseAdded": "Added to My cases.",
   "library.mineExists": "This share is already in My cases.",

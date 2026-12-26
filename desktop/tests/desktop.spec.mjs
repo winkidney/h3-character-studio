@@ -2374,6 +2374,17 @@ test('the case library filters by theme and motion, and keeps saved and imported
     await mine.filter({hasText:'Shared gatekeeper'}).getByRole('button',{name:/^More for/}).click();
     await page.getByRole('menuitem',{name:'Delete'}).click();
     await expect(mine).toHaveCount(1);
+    // Escape clears the search before it closes the dialog, and a menu closed with Escape gives focus back.
+    const search=dialog.getByRole('searchbox',{name:'Search names and summaries'});
+    await search.fill('gate');
+    await search.press('Escape');
+    await expect(search).toHaveValue('');
+    await expect(dialog).toBeVisible();
+    const more=mine.first().getByRole('button',{name:/^More for/});
+    await more.click();
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
+    await expect(dialog).toBeVisible();
 
     await pickFolder(app,second);
     await mine.first().getByRole('button',{name:/^Gatekeeper base Use as template/}).click();

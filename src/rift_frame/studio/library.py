@@ -15,8 +15,9 @@ import zipfile
 from PIL import Image
 
 from .. import core
-from . import cadence, install, presets, project, shares
+from . import cadence, canvas, install, presets, project, shares
 from .messages import Notice
+from .web_tools import STALE_STAGING, remove_tree
 
 
 ORIGIN = "https://slassgear.com"
@@ -73,6 +74,13 @@ def parse_index(index):
     return rows
 
 
+def facet_name(value):
+    # A later site may name its filters in more languages; this client shows these two.
+    if not isinstance(value, dict):
+        raise ValueError("Invalid project library filter name")
+    return shares.localized({locale: value.get(locale) for locale in ("en", "zh-CN")}, 60)
+
+
 def parse_facets(index):
     """The site's filters sit beside the entries, so regrouping needs no new revision. A bad block only loses the grouping."""
     try:
@@ -81,9 +89,9 @@ def parse_facets(index):
             rows = index["facets"][kind]
             if not isinstance(rows, list) or len(rows) > MAX_FACETS:
                 raise ValueError("Invalid project library filters")
-            facets[kind] = [{"id": shares.object_id(row["id"]), "name": shares.localized(row["name"], 60)} for row in rows]
-            # `other` is the app's own shelf for entries without a theme.
-            if len({row["id"] for row in facets[kind]} - {"other"}) != len(rows):
+            facets[kind] = [{"id": shares.object_id(row["id"]), "name": facet_name(row["name"])} for row in rows]
+            # `all` and `other` are the app's own: no filter, and the shelf for entries without a theme.
+            if len({row["id"] for row in facets[kind]} - {"all", "other"}) != len(rows):
                 raise ValueError("Project library filters are not unique")
         known = {kind: [row["id"] for row in facets[kind]] for kind in FACETS}
         placement = {}
@@ -92,8 +100,10 @@ def parse_facets(index):
             raise ValueError("Too many placed entries")
         # Built-in entries are placed by the same ids, so a placement need not match a published entry.
         for ident, row in rows.items():
-            theme, motions = row.get("theme"), row.get("motion", [])
             # A placement the client cannot follow drops only that entry's grouping.
+            if not isinstance(row, dict):
+                continue
+            theme, motions = row.get("theme"), row.get("motion", [])
             if not isinstance(ident, str) or shares.ID.fullmatch(ident) is None or (theme is not None and theme not in known["theme"]) or not isinstance(motions, list) \
                     or any(value not in known["motion"] for value in motions):
                 continue
@@ -108,6 +118,9 @@ def use_basic_motions(store, locale):
     draft = store.get("canvas_draft")
     recipe = next(iter(draft.get("recipes", {}).values()), None)
     work = presets.basic_motion_workspace(store, locale, global_prompt=store.get("global_prompt"), recipe=recipe)
+    # The template's export sizes and formats are part of its finishing, not of its motions.
+    kept = {key: draft[key] for key in ("export_sizes", "export_options") if key in draft}
+    work["canvas_draft"] = canvas.workspace(store, {**work["canvas_draft"], **kept}, work["action_nodes"])
     groups = {row["id"] for row in work["action_nodes"]}
     store.save_workspace({**work, "pixel_draft": {}})
     store.set("cadence", cadence.shared(store.get("cadence"), groups=groups))
@@ -116,7 +129,10 @@ def use_basic_motions(store, locale):
 def read_share(path):
     """Check a .h3share.zip as the site does before publishing it; its parts are checked again when a project is made."""
     with zipfile.ZipFile(path) as archive:
-        names = {row.filename: row for row in archive.infolist()}
+        members = archive.infolist()
+        names = {row.filename: row for row in members}
+        if len(names) != len(members):
+            raise ValueError("Repeated files in the share")
         if "share.json" not in names or names["share.json"].file_size > MAX_SHARE_JSON:
             raise ValueError("Not a Studio share")
         envelope = json.loads(archive.read("share.json"))
@@ -145,15 +161,52 @@ def read_share(path):
     return entry
 
 
+def retitle(old, text, locale, limit, *, blank=False):
+    """Text typed in one language replaces that one; a case named the same in both keeps them the same."""
+    if text is None:
+        return old
+    if not old or old["en"] == old["zh-CN"] or locale not in old:
+        return shares.localized(text, limit, blank=blank)
+    return shares.localized({**old, locale: text}, limit, blank=blank)
+
+
 class Mine:
     """Cases the user keeps on this computer: saved from their own projects or imported from a share."""
 
     def __init__(self, root):
         self.root = Path(root)
-        self.cache = None  # (folder stamp, rows): the state poll asks for these every second
+        self.cache = None  # (folder stamp, generation, rows): the state poll asks for these every second
+        self.generation = 0
+        self.recover()
 
     def changed(self):
+        self.generation += 1
         self.cache = None
+
+    def recover(self):
+        """Put back a case whose update stopped between its two renames, then clear what saves and deletes left."""
+        # The app and the command line may share this folder, and the other may be saving now: its two renames come
+        # within moments of each other, and a save takes far less than STALE_STAGING.
+        now = time.time()
+        try:
+            leftovers = [(path, now - path.stat().st_mtime) for path in self.root.iterdir()
+                         if path.name.startswith((".case-", ".removed-"))]
+        except OSError:
+            return
+        for folder, age in leftovers:
+            old = folder / "old"
+            try:
+                ident = install.read_json(old / "entry.json")["id"]
+                if age > 60 and not self.folder(ident).exists():
+                    old.rename(self.folder(ident))
+            except (OSError, ValueError, TypeError, KeyError):
+                pass
+            if age > STALE_STAGING:
+                remove_tree(folder, attempts=1)
+
+    def move(self, source, target):
+        # Security software holds a freshly written file for a moment, mostly on Windows.
+        install.when_allowed(lambda: source.rename(target), self.root, self.root, lambda: False)
 
     def folder(self, ident):
         return self.root / project.assert_id(ident)
@@ -166,12 +219,13 @@ class Mine:
         return row
 
     def rows(self):
+        generation = self.generation
         try:
             stamp = self.root.stat().st_mtime_ns
         except OSError:
             return []
-        if self.cache and self.cache[0] == stamp:
-            return self.cache[1]
+        if self.cache and self.cache[:2] == (stamp, generation):
+            return self.cache[2]
         result = []
         try:
             folders = sorted(self.root.iterdir())
@@ -180,12 +234,17 @@ class Mine:
         for folder in folders:
             try:
                 row = self.read(folder.name)
+                version_key(row["min_studio"])
+                if not isinstance(row["updated"], (int, float)):
+                    raise ValueError("Invalid saved case")
                 if all((folder / f"{kind}.{PARTS[kind]}").stat().st_size == row[kind]["size"] for kind in PARTS if kind in row):
                     result.append(row)
             except (OSError, ValueError, TypeError, KeyError, AttributeError):
                 continue  # a half-written or foreign folder is not a case
         result.sort(key=lambda row: row["updated"], reverse=True)
-        self.cache = stamp, result
+        # A rename while this list was read leaves the root's stamp as it was; the generation tells.
+        if generation == self.generation:
+            self.cache = stamp, generation, result
         return result
 
     def part(self, row, kind):
@@ -197,16 +256,24 @@ class Mine:
     def staging(self, ident):
         """A case appears whole or not at all; a replaced case is swapped in after the new copy is complete."""
         self.root.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix=".case-", dir=self.root, ignore_cleanup_errors=True) as temp:
-            stage = Path(temp) / "case"
+        temp = Path(tempfile.mkdtemp(prefix=".case-", dir=self.root))
+        try:
+            stage = temp / "case"
             stage.mkdir()
             yield stage
-            target = self.folder(ident)
+            target, old = self.folder(ident), temp / "old"
             if target.exists():
-                old = Path(temp) / "old"
-                target.rename(old)
-            stage.rename(target)
+                self.move(target, old)
+            try:
+                self.move(stage, target)
+            except BaseException:
+                if old.exists() and not target.exists():
+                    old.rename(target)
+                raise
             self.changed()
+        finally:
+            # Left behind when it cannot be removed now; `recover` clears it at the next start.
+            remove_tree(temp)
 
     def write(self, stage, row):
         core.write_json(stage / "entry.json", row)
@@ -215,21 +282,24 @@ class Mine:
         if not replace and len(self.rows()) >= MAX_MINE:
             raise Notice("library.mineFull", f"Keep at most {MAX_MINE} saved cases; delete some first")
 
-    def save(self, store, info, recipe_for, *, cancelled):
+    def save(self, store, info, recipe_for, *, traits=None, cancelled):
         replace = info.get("replace")
         previous = self.read(replace) if replace else None
         if previous and previous.get("project") != store.get("id"):
             raise Notice("library.unavailable", "Only a case saved from this project can be replaced")
         self.check_room(replace)
         ident = replace or project.uid()
-        now = time.time()
-        name = info.get("name") or store.get("name")
+        now, locale = time.time(), info.get("locale", "en")
+        name = retitle(previous and previous["name"], info.get("name") or (None if previous else store.get("name")), locale, 120)
+        summary = retitle(previous and previous["summary"], info.get("summary", None if previous else ""), locale, 360, blank=True)
+        # Pictures that came from someone else's template stay marked as such in projects made from this case.
+        borrowed = sorted(row["id"] for row in store.items("image") if row.get("provenance", {}).get("template") is True)
         with self.staging(ident) as stage:
             records = shares.pack(store, stage, {"example": info.get("example") is True, "include_video": True,
                                                  **({"export_options": info["export_options"]} if "export_options" in info else {})},
                                   recipe_for, cancelled=cancelled)
-            row = {"id": ident, "origin": "project", "project": store.get("id"), "name": shares.localized(name, 120),
-                   "summary": shares.localized(info.get("summary", ""), 360, blank=True),
+            row = {"id": ident, "origin": "project", "project": store.get("id"), "name": name, "summary": summary,
+                   "template": {"images": borrowed, "traits": traits if isinstance(traits, str) else None},
                    "min_studio": install.RELEASE.lstrip("v"), "created": previous["created"] if previous else now,
                    "updated": now, **records}
             self.write(stage, row)
@@ -271,9 +341,9 @@ class Mine:
             self.write(stage, row)
         return row
 
-    def rename(self, ident, name, summary):
+    def rename(self, ident, name=None, summary=None, *, locale="en"):
         row = self.read(ident)
-        row.update(name=shares.localized(name, 120), summary=shares.localized(summary or "", 360, blank=True),
+        row.update(name=retitle(row["name"], name, locale, 120), summary=retitle(row["summary"], summary, locale, 360, blank=True),
                    updated=time.time())
         core.write_json(self.folder(ident) / "entry.json", row)
         self.changed()
@@ -283,9 +353,12 @@ class Mine:
         folder = self.folder(ident)
         self.read(ident)
         # Move aside first, so a case is never left half-deleted under its own name.
-        with tempfile.TemporaryDirectory(prefix=".removed-", dir=self.root, ignore_cleanup_errors=True) as temp:
-            folder.rename(Path(temp) / "case")
-        self.changed()
+        temp = Path(tempfile.mkdtemp(prefix=".removed-", dir=self.root))
+        try:
+            self.move(folder, temp / "case")
+            self.changed()
+        finally:
+            remove_tree(temp)
 
 
 def check_preview(path):
@@ -540,7 +613,8 @@ class Library:
                 # An imported share keeps where it came from, so exporting it again proposes the next revision.
                 origin = row["source"] if row["origin"] == "import" else None
                 self.build(row, target, definition, results, locale=locale, example=example, basic=basic,
-                           own=row["origin"] == "project", origin=origin, cancelled=cancelled)
+                           own=row.get("template", {"images": [], "traits": None}) if row["origin"] == "project" else None,
+                           origin=origin, cancelled=cancelled)
         except Notice:
             raise
         except (ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as error:
@@ -555,7 +629,7 @@ class Library:
             with self.operation(stop, "library.preparing") as cancelled:
                 definition = self.fetch("definition", row, cancelled=cancelled)
                 results = self.fetch("results", row, cancelled=cancelled) if example else None
-                self.build(row, target, definition, results, locale=locale, example=example, basic=basic, own=False,
+                self.build(row, target, definition, results, locale=locale, example=example, basic=basic, own=None,
                            origin={"id": row["id"], "revision": row["revision"]}, cancelled=cancelled)
                 with self.lock:
                     key = row["id"], row["revision"]

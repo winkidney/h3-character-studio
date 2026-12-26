@@ -98,16 +98,17 @@ def share(args, session):
 def save_case(args, session):
     from .. import workspace_ops as ops
     p = session.project
-    case = {"name": args.name or p["name"], "summary": args.summary or "",
-            "example": bool(p["renders"]) if args.with_results is None else args.with_results,
-            "export_options": p["canvas_draft"].get("export_options") or ops.EXPORT_OPTIONS}
+    case = {"name": args.name or p["name"], "summary": args.summary or "", "example": args.with_results is True,
+            "export_options": p["canvas_draft"].get("export_options") or ops.EXPORT_OPTIONS, "locale": session.locale}
     if args.replace:
         row = mine(session, args.replace)
         if row.get("project") != p["id"]:
             raise Notice("library.unavailable", "Only a case saved from this project can be replaced")
-        # What is not given stays as the case had it.
-        case.update(replace=row["id"], name=args.name or row["name"]["en"],
-                    summary=row["summary"]["en"] if args.summary is None else args.summary)
+        # What is not given stays as the case had it, in both languages.
+        case["replace"] = row["id"]
+        for field in ("name", "summary"):
+            if getattr(args, field) is None:
+                del case[field]
     ident = session.library("library.save", project=p["id"], case=case)
     return {"case": next(row for row in session.state["library"]["mine"] if row["id"] == ident)}
 
@@ -119,8 +120,8 @@ def import_case(args, session):
 
 def rename_case(args, session):
     row = mine(session, args.case)
-    summary = row["summary"]["en"] if args.summary is None else args.summary
-    session.call("library.update", id=row["id"], name=args.name, summary=summary)
+    given = {field: getattr(args, field) for field in ("name", "summary") if getattr(args, field) is not None}
+    session.call("library.update", id=row["id"], **given)
     return {"case": next(item for item in session.state["library"]["mine"] if item["id"] == row["id"])}
 
 
@@ -330,7 +331,7 @@ def add_commands(sub):
                 "library save --name \"Knight base\"")
     q.add_argument("--name", help="Name of the case (default: the project's, or the replaced case's)")
     q.add_argument("--summary", help="Up to 360 characters (default: none, or the replaced case's)")
-    switch(q, "with-results", "Keep the finished versions too, so the case also opens as an example (default: when there are any)")
+    switch(q, "with-results", "Keep the finished versions too, so the case also opens as an example (default: off, as in the app)")
     q.add_argument("--replace", metavar="CASE", help="Update this case saved from the same project instead of adding one")
     q = command(g, "import", import_case, "Add a .h3share.zip to your cases", "library import knight-r1.h3share.zip", project=False)
     q.add_argument("file", type=path, help="Share package exported by Rift Frame")
