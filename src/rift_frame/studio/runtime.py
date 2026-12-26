@@ -705,11 +705,15 @@ def h3_tela(pack, choice, models, root, attempt, spec, *, cancelled, progress, c
         if short:
             # Memory ran out before tela could start; say so in words and name the one setting that helps.
             limited = request.get("host_ram_mb") == tela.SMALL_RAM_BUDGET_MB
-            fix = "" if limited else ", or set the memory limit to 8 GB (`rift-frame engine set --ram 8gb`)"
+            # Under a memory limit tela may count the limit as the machine's total; say what the computer has.
+            physical = tela.total_ram_mib()
+            total = f"{physical / 1024:.2f}" if physical else short.group(2)
+            fix = (", or use a shorter clip or a lower resolution" if limited
+                   else ", or set the memory limit to 8 GB (`rift-frame engine set --ram 8gb`)")
             raise Notice("h3.telaMemoryLimited" if limited else "h3.telaMemory",
-                         f"Not enough free memory for tela ({short.group(1)} of {short.group(2)} GiB free). Close "
-                         f"programs that use a lot of memory{fix}, then try again. tela said: {detail}",
-                         {"available": short.group(1), "total": short.group(2)})
+                         f"tela ran out of free memory ({short.group(1)} of {total} GiB free). Close programs that "
+                         f"use a lot of memory{fix}, then try again. tela said: {detail}",
+                         {"available": short.group(1), "total": total})
         if pack.beta is True:
             raise Notice("h3.telaBeta", "tela could not render H3 on this RTX 20-series card: " + detail, {"detail": detail})
         raise ValueError("tela could not render H3: " + detail)
