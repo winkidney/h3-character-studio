@@ -378,16 +378,12 @@ class Installations(unittest.TestCase):
             (root / "app/source").mkdir(parents=True)
             (root / "app/runtime-pin.txt").write_text("x")
             found = resources.locate(root / "app/source")
-            self.assertEqual((found.kind, found.sample), ("desktop", root / "app/sample"))
-            shared = root / "venv/share/rift-frame/examples"
-            (shared / "desktop").mkdir(parents=True)
+            self.assertEqual((found.kind, found.skills), ("desktop", root / "app/skills"))
             found = resources.locate(root / "venv/lib/site-packages", root / "venv")
-            self.assertEqual((found.kind, found.presets), ("wheel", shared / "presets"))
+            self.assertEqual((found.kind, found.skills), ("wheel", root / "venv/share/rift-frame/skills"))
             args = client.arguments(found, root / "home", "x")
             self.assertEqual(args[args.index("--dev-root") + 1], str(root / "home"))
             self.assertNotIn("--strict-params", args)
-            with self.assertRaises(Notice):
-                resources.locate(root / "lib", root / "nothing")
         self.assertEqual(resources.locate(REPO / "src").kind, "checkout")
 
 

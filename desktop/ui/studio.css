@@ -188,7 +188,7 @@ textarea {resize:vertical}
 .preset-gallery {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .preset-card {background:var(--panel);border:1px solid var(--border);border-radius:10px;overflow:hidden;text-align:start;min-width:0}
 .preset-card:hover {border-color:var(--accent-ink)}
-/* Starting without a sample reads as an action, not a character, so it is a row above the cases, not a card among them. */
+/* A project for your own character is an action, not a case, so it is a row above the cases, not a card among them. */
 .library-start {display:flex;align-items:stretch;gap:10px;flex-wrap:wrap;margin:12px 0 4px}
 .new-project-row {flex:1 1 420px;display:flex;align-items:center;gap:12px;text-align:start;padding:10px 14px;border:1px dashed var(--accent-ink);border-radius:10px;background:var(--panel)}
 .new-project-row:hover:not(:disabled) {background:var(--selected)}
@@ -733,14 +733,6 @@ summary {color:var(--foreground); font-size:.84rem; font-weight:580}
   padding:14px; background:var(--panel); color:var(--foreground); cursor:pointer; min-width:0}
 .start-card:hover:not(:disabled) {border-color:var(--accent-ink)}
 .start-card:disabled {opacity:.6; cursor:default}
-.start-card.sample {cursor:default}
-.start-samples {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px}
-.start-sample {display:flex; flex-direction:column; align-items:flex-start; gap:4px; text-align:start; padding:8px; border-radius:8px;
-  border:1px solid var(--border); background:var(--background); color:inherit; cursor:pointer; min-width:0}
-.start-sample:hover:not(:disabled) {border-color:var(--accent-ink)}
-.start-sample:disabled {opacity:.6; cursor:default}
-.start-sample strong {font-size:.95rem}
-.start-sample small {font-size:.76rem}
 .start-art img {width:96px; height:96px; object-fit:contain; image-rendering:pixelated; border-radius:8px; background:var(--quiet)}
 .start-card strong {display:block; font-size:1.05rem; font-weight:680; margin:2px 0}
 .start-card small {display:block; color:var(--muted-ink); font-size:.82rem; line-height:1.4}

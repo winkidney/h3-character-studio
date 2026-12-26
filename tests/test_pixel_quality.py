@@ -19,7 +19,7 @@ class PixelQualityTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix="h3-pixel-quality-")
         self.addCleanup(temp.cleanup)
         self.base = Path(temp.name)
-        self.studio = worker.Studio(self.base / "profile", self.base / "sample")
+        self.studio = worker.Studio(self.base / "profile")
         self.addCleanup(self.studio.close)
         root = self.base / "project"
         root.mkdir()

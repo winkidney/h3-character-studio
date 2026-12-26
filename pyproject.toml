@@ -19,6 +19,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 rift_frame = ["data/*"]
+"rift_frame.studio" = ["motion_templates.json"]
 
 [tool.setuptools.data-files]
 "share/rift-frame" = ["LICENSE", "README.md", "SOURCE.json", "THIRD_PARTY.md", "delivery.jade-traveler.yaml"]
@@ -42,13 +43,5 @@ rift_frame = ["data/*"]
 "share/rift-frame/examples/video/lighting-control" = ["examples/video/lighting-control/*.py", "examples/video/lighting-control/*.gd", "examples/video/lighting-control/*.html", "examples/video/lighting-control/*.md"]
 
 # What the Studio commands need beside the code (studio/resources.py).
-"share/rift-frame/examples/desktop/samples" = ["examples/desktop/samples/*"]
-"share/rift-frame/examples/presets" = ["examples/presets/*.json"]
-"share/rift-frame/examples/presets/gatekeeper-pixel64" = ["examples/presets/gatekeeper-pixel64/*.png", "examples/presets/gatekeeper-pixel64/*.webp"]
-"share/rift-frame/examples/presets/gatekeeper-pixel64/native" = ["examples/presets/gatekeeper-pixel64/native/*.png"]
-"share/rift-frame/examples/presets/moon" = ["examples/presets/moon/*.png", "examples/presets/moon/*.webp"]
-"share/rift-frame/examples/presets/acheng" = ["examples/presets/acheng/*.png", "examples/presets/acheng/*.webp"]
-"share/rift-frame/examples/presets/gatekeeper-original" = ["examples/presets/gatekeeper-original/*.png", "examples/presets/gatekeeper-original/*.webp"]
-"share/rift-frame/examples/presets/deepseek" = ["examples/presets/deepseek/*.png"]
 "share/rift-frame/skills/rift-frame" = ["skills/rift-frame/*.md"]
 "share/rift-frame/skills/rift-frame/references" = ["skills/rift-frame/references/*.md"]

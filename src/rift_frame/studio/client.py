@@ -37,8 +37,7 @@ def environment(source):
 def arguments(found, home, command, *, project=None, queue="none", h3=False):
     # -P: `-m` would otherwise import from the data folder, which is the working directory.
     args = [sys.executable, "-s", "-B", "-u", "-P", "-m", "rift_frame.studio.worker", "--owned-process-tree",
-            "--home", str(home), "--sample", str(found.sample), "--presets", str(found.presets), "--cli-command", command,
-            "--queue", queue]
+            "--home", str(home), "--cli-command", command, "--queue", queue]
     # The same overrides the desktop app reads, for tests and development.
     for kind in ("matting", "cadence"):
         tool = os.environ.get(f"RIFT_FRAME_{kind.upper()}_TOOL") or found.tools and found.tools / kind

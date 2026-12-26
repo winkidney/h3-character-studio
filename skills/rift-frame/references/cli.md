@@ -7,9 +7,8 @@ Every command beside what it does in the desktop app. Options: `rift-frame <comm
 | Command | Desktop app | Notes |
 | --- | --- | --- |
 | `project list` | Recent projects | |
-| `project new` | New project | `--preset` starts from a built-in character; `--motions original` starts with the fewest motions |
+| `project new` | New project (your own character) | `--motions original` starts with the fewest motions; `library open` starts from a case |
 | `project open` | Open | Becomes the default project |
-| `project sample` | Samples on the home page | Finished clips, no GPU. `--reset` needs `--yes` |
 | `project show` | The canvas | Start here in an unknown project; `--full` for raw data |
 | `project rename` | Project name | |
 | `project character` | Character description | Text all motions share |
@@ -107,7 +106,7 @@ Applied after the palette, to previews and exports only. Off by default.
 | Command | Desktop app | Notes |
 | --- | --- | --- |
 | `library list`, `library refresh` | Case library; `--theme`, `--motion`, `--search` filter it | `refresh` goes online |
-| `library open` | Start or open an example; `--mine` for a saved case | May download |
+| `library open` | Start or open an example; `--mine` for a saved case | May download. `--example` opens finished clips that need no GPU |
 | `library export` | Share project | Writes a ZIP; uploads nothing |
 | `library save`, `library import` | Keep the project, or a share ZIP, as one of your cases | Local only |
 | `library rename`, `library remove` | Manage your cases | `remove` needs `--yes` |

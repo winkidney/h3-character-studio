@@ -1,4 +1,4 @@
-"""One project library over packaged examples, Slassgear's static publication and the user's own saved cases."""
+"""One project library over Slassgear's static publication and the user's own saved cases."""
 from contextlib import contextmanager
 import hashlib
 import json
@@ -98,7 +98,7 @@ def parse_facets(index):
         rows = index.get("placement", {})
         if len(rows) > MAX_PLACED:
             raise ValueError("Too many placed entries")
-        # Built-in entries are placed by the same ids, so a placement need not match a published entry.
+        # A placement need not match a published entry: the site may place one before it publishes it.
         for ident, row in rows.items():
             # A placement the client cannot follow drops only that entry's grouping.
             if not isinstance(row, dict):
@@ -390,9 +390,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Library:
-    def __init__(self, home, presets, samples, *, opener=None, enabled=True):
+    def __init__(self, home, *, opener=None, enabled=True):
         self.root = Path(home) / "project-library"
-        self.presets, self.samples = presets, samples
         self.opener = opener or urllib.request.build_opener(NoRedirect()).open
         self.enabled = enabled
         self.catalog = self.root / "index.json"
@@ -508,19 +507,8 @@ class Library:
             part.replace(path)
         return path
 
-    def builtin(self, ident):
-        preset = self.presets.entries.get(ident)
-        sample = next((row for row in self.samples.entries.values() if row["preset"] == ident), None)
-        if not preset:
-            return None
-        return {"id": ident, "revision": 0, "name": preset["name"], "summary": sample["summary"] if sample else None,
-                "location": "builtin", "compatible": True, "preview": bool(preset.get("preview")),
-                "authored": preset.get("authored_default", False),
-                "template_cached": True, "example_cached": bool(sample), "example": bool(sample),
-                "sample_id": sample["id"] if sample else None}
-
     def state(self):
-        cards = {ident: [self.builtin(ident)] for ident in self.presets.entries}
+        cards = {}
         with self.lock:
             entries = {**{k: saved[0] for k, saved in self.downloads.items()}, **self.entries}
             for key, row in entries.items():
@@ -531,8 +519,8 @@ class Library:
                     continue
                 cards.setdefault(row["id"], []).append({
                     **shares.pick(row, ("id", "revision", "name", "summary", "min_studio", "author", "license")),
-                    "location": "online", "compatible": version_key(install.RELEASE) >= version_key(row["min_studio"]),
-                    "authored": True, "example": "results" in row, "listed": key in self.entries,
+                    "compatible": version_key(install.RELEASE) >= version_key(row["min_studio"]),
+                    "example": "results" in row, "listed": key in self.entries,
                     "preview": "preview" in row, "template_cached": local, "example_cached": local and result,
                     "template_bytes": row["definition"]["size"],
                     "example_bytes": row.get("results", {}).get("size", 0),
@@ -559,13 +547,6 @@ class Library:
     def preview(self, ident, revision, mine=False):
         if mine:
             return self.mine.part(self.mine.read(ident), "preview")
-        if revision == 0:
-            row = self.builtin(ident)
-            if not row:
-                raise ValueError("Unknown built-in project")
-            if row["sample_id"]:
-                return self.samples.preview(row["sample_id"])
-            return self.presets.asset(ident, "preview")[0]
         row = self.online(ident, revision)
         if "preview" not in row:
             raise ValueError("No project preview")

@@ -24,7 +24,7 @@ rift-frame clip sheet <version-id> --out sheet.png  # Build a frame contact shee
 rift-frame export run ./out --zip
 ```
 
-Without a GPU, open a built-in sample with `rift-frame project sample` and process it via `rift-frame queue run`. To process frames drawn in another tool, import them with `rift-frame source import`.
+Without a GPU, list the online cases with `rift-frame library list` and open one's example with `rift-frame library open ID --example`: its clips are already finished, so no GPU is needed. To process frames drawn in another tool, import them with `rift-frame source import`.
 
 | Command Group | Purpose |
 | --- | --- |
@@ -33,7 +33,7 @@ Without a GPU, open a built-in sample with `rift-frame project sample` and proce
 | `generate` `source` `pixels` | Generation, raw clips, matting, and pixel processing |
 | `clip` `post` `export` | Contact sheets, unified palette post-processing, export |
 | `queue` `status` | Job queue; check what is currently holding the data directory |
-| `library` | Built-in and online samples, your saved cases, sharing packages |
+| `library` | The online case library, your saved cases, sharing packages |
 | `setup` `engine` `native` `matting` `update` | Runtime packs & weights, generation engine, ComfyUI, Null Matte, update check |
 | `skill` | Agent Skill installation for AI coding agents |
 

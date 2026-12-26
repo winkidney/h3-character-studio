@@ -41,7 +41,7 @@ class BoxFinishingTests(unittest.TestCase):
     def test_new_opaque_jobs_default_to_box_without_upgrading_a_retry(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
-            studio = worker.Studio(base / "profile", base / "sample")
+            studio = worker.Studio(base / "profile")
             try:
                 root = base / "project"
                 root.mkdir()

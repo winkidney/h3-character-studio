@@ -69,7 +69,7 @@ Studio Han 是 [Noto Sans CJK SC](https://github.com/notofonts/noto-cjk) 2.004 �
 - ToonOut 固定于 `joelseytre/toonout`，模型页标注 [MIT](https://huggingface.co/joelseytre/toonout)。ModelScope 上的 [winkidney/toonout](https://modelscope.cn/models/winkidney/toonout) 是本项目的原样转存，附 MIT 许可全文。文件路径、版本、大小与 SHA-256 随包保存。
 - 几何向量、光流传播与法线编码函数来自用户本地 hd-2d-godot 角色制作工具。游戏场景、原角色图片和 SpriteLamp 移植 shader 未打包。新工具使用外部形体 YAML，未复制银饰少女专用的坐标和衣色分类。
 
-模型页与许可链接于 2026-10-13 核对，MiniMax H3、tela 和 GPU 运行包组件的许可于 2026-12-24 核对。安装包不包含模型、ComfyUI 源码、私有游戏或本机绝对路径配置；这些依赖在使用者机器上单独准备，离线包附带的模型权重见上文各条。三套随包角色参考已获作者的再分发授权。原图摘要、裁切关系及配方见 [角色清单](examples/presets/catalog.json)。补做方向图使用外部内置 ImageGen，Studio 桌面包不包含生图客户端。
+模型页与许可链接于 2026-10-13 核对，MiniMax H3、tela 和 GPU 运行包组件的许可于 2026-12-24 核对。安装包不包含模型、ComfyUI 源码、私有游戏或本机绝对路径配置；这些依赖在使用者机器上单独准备，离线包附带的模型权重见上文各条。安装包不含角色素材，案例库的角色随各自的分享包发布。
 
 ## Z Labs Pixel 12px 字体
 

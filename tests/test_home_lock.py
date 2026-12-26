@@ -26,7 +26,7 @@ class HomeLockTests(unittest.TestCase):
     def worker(self, *extra):
         process = subprocess.Popen(
             [sys.executable, "-u", "-m", "rift_frame.studio.worker", "--home", str(self.home),
-             "--sample", str(REPO / "examples/desktop"), "--no-online-library", *extra],
+             "--no-online-library", *extra],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
             env=dict(os.environ, PYTHONPATH=str(REPO / "src")))
 

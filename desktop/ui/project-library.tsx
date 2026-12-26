@@ -12,7 +12,7 @@ import {Field} from './field';
 import {NativeSelect} from '@/components/ui/native-select';
 import {translate, useI18n, type Issue} from './i18n';
 import {formatBytes, ProgressLine} from './setup-guide';
-import {presetAsset, type LibraryFacet, type LibraryFacets, type LibraryVersion, type Project, type SavedCase,
+import {type LibraryFacet, type LibraryFacets, type LibraryState, type LibraryVersion, type Project, type SavedCase,
   type State} from './types';
 
 type Mode = 'template'|'example';
@@ -32,18 +32,7 @@ export function matches(row:{name?:Record<string,string>|null;summary?:Record<st
   return !wanted||[row.name,row.summary].some(field=>Object.values(field??{}).some(value=>value.toLocaleLowerCase().includes(wanted)));
 }
 
-function BuiltinCover({id,animated}:{id:string;animated:boolean}) {
-  const [failed,setFailed]=useState(false);
-  const animation=presetAsset(id,'preview');
-  return <picture className="preset-art">
-    {animated&&!failed&&<source media="(prefers-reduced-motion: no-preference)" srcSet={animation}/>}
-    <img src={presetAsset(id,'S')} alt="" onError={event=>{
-      if(event.currentTarget.currentSrc===animation)setFailed(true);
-    }}/>
-  </picture>;
-}
-
-/** Above both tabs: a new project for the user's own character, without a sample, and the motions new projects get. */
+/** Above both tabs: a new project for the user's own character, and the motions new projects get. */
 function NewProjectCard({blank,busy,onNew,templateMode}:{blank:boolean;busy:boolean;onNew:()=>void;templateMode:ReactNode}) {
   const {t}=useI18n();
   const body=useId();  // the gallery can show twice (home page and the New project dialog)
@@ -65,21 +54,18 @@ function LibraryCard({entry,state,busy,chosen,choose,onOpen}:{entry:Entry;state?
   const row=versions.find(v=>v.revision===chosen)??
     versions.find(v=>v.compatible&&v.example_cached)??versions.find(v=>v.compatible&&v.template_cached)??
     versions.find(v=>v.compatible)??versions[0];
-  const builtin=row.location==='builtin', title=row.name[locale];
-  const templateHint=builtin?t('welcome.presetSummary'):t('library.useTemplate');
-  const canUse=row.compatible&&(builtin||row.listed||row.template_cached);
-  const canExample=row.compatible&&row.example&&(builtin||row.listed||row.example_cached);
+  const title=row.name[locale];
+  const canUse=row.compatible&&(row.listed||row.template_cached);
+  const canExample=row.compatible&&row.example&&(row.listed||row.example_cached);
   // Say why a card cannot be used: an older Studio, a project not downloaded while offline, or a library task running.
   const why=(ok:boolean)=>ok?(busy?t('library.busy'):undefined):
     !row.compatible?t('library.needsVersion',{version:row.min_studio??''}):t('library.needsOnline');
-  const label=(version:LibraryVersion)=>version.location==='builtin'?t('library.builtin'):
-    t(version.template_cached?'library.cachedRev':'library.onlineRev',{revision:version.revision});
+  const label=(version:LibraryVersion)=>t(version.template_cached?'library.cachedRev':'library.onlineRev',{revision:version.revision});
   return <article className="preset-card library-card" data-library-id={id}>
     <button className="library-template" type="button" disabled={busy||!canUse} title={why(!!canUse)} onClick={()=>onOpen(row,'template')}>
-      {builtin?<BuiltinCover id={id} animated={row.preview}/>:
-        row.preview?<div className="preset-art"><img loading="lazy" src={preview(id,row.revision)} alt=""/></div>:
+      {row.preview?<div className="preset-art"><img loading="lazy" src={preview(id,row.revision)} alt=""/></div>:
         <div className="preset-art library-no-art"><BoxesIcon aria-hidden/></div>}
-      <span className="preset-footer"><span><strong>{title}</strong><small>{templateHint}</small>
+      <span className="preset-footer"><span><strong>{title}</strong><small>{t('library.useTemplate')}</small>
         {state?.h3?.phase!=='ready'&&<small className="needs-h3">{t('start.needsH3')}</small>}</span>
         {!row.template_cached?<DownloadIcon/>:<ArrowRightIcon/>}</span>
     </button>
@@ -91,21 +77,18 @@ function LibraryCard({entry,state,busy,chosen,choose,onOpen}:{entry:Entry;state?
       </NativeSelect>:<small className="muted">{label(row)}</small>}
       {!row.compatible&&<small className="notice">{t('library.needsVersion',{version:row.min_studio??''})}</small>}
       {row.compatible&&!canUse&&<small className="notice">{t('library.needsOnline')}</small>}
-      {!builtin&&row.author&&<small className="muted">{row.author} · {row.license}</small>}
+      {row.author&&<small className="muted">{row.author} · {row.license}</small>}
       <div className="inline wrap">
-        {builtin&&<Button variant="outline" size="sm" disabled={busy} title={why(true)} onClick={()=>onOpen(row,'template')}>
-          {t('library.useTemplate')}
-        </Button>}
         {row.example&&<Button variant="outline" size="sm" disabled={busy||!canExample} title={why(!!canExample)}
           aria-label={t('welcome.openSample',{name:title})} onClick={()=>onOpen(row,'example')}>
           {row.example_cached?<PlayIcon/>:<DownloadIcon/>}
-          {t(builtin?'welcome.sample':row.example_cached?'library.openExample':'library.downloadExample')}
+          {t(row.example_cached?'library.openExample':'library.downloadExample')}
         </Button>}
       </div>
-      {!builtin&&<small className="muted">{t('library.sizes',{
+      <small className="muted">{t('library.sizes',{
         template:row.template_cached?t('library.cached'):formatBytes(row.template_bytes??0),
         example:!row.example?'—':row.example_cached?t('library.cached'):formatBytes((row.template_cached?0:row.template_bytes??0)+(row.example_bytes??0))
-      })}</small>}
+      })}</small>
     </div>
   </article>;
 }
@@ -127,8 +110,9 @@ function placementOf(facets:LibraryFacets|null|undefined, id:string) {
   return facets?.placement[id]??{theme:null,motion:[]};
 }
 
-function OfficialCases({entries,facets,search,state,busy,onOpen,clearSearch}:{entries:Entry[];facets?:LibraryFacets|null;
-  search:string;state?:State;busy:boolean;onOpen:(version:LibraryVersion,mode:Mode)=>void;clearSearch:()=>void}) {
+function OfficialCases({entries,facets,status,search,state,busy,onOpen,clearSearch}:{entries:Entry[];facets?:LibraryFacets|null;
+  status?:LibraryState['status'];search:string;state?:State;busy:boolean;onOpen:(version:LibraryVersion,mode:Mode)=>void;
+  clearSearch:()=>void}) {
   const {t,locale}=useI18n();
   const [theme,setTheme]=useState('all'), [motion,setMotion]=useState('all');
   const [chosen,setChosen]=useState<Record<string,number>>({});
@@ -151,7 +135,11 @@ function OfficialCases({entries,facets,search,state,busy,onOpen,clearSearch}:{en
   const card=(entry:Entry)=><LibraryCard key={entry.id} entry={entry} state={state} busy={busy} chosen={chosen[entry.id]}
     choose={revision=>setChosen({...chosen,[entry.id]:revision})} onOpen={onOpen}/>;
   const filtered=theme!=='all'||motion!=='all'||!!search.trim();
+  const offline=status==='offline'&&<p role="status" className="muted">{t('library.offlineStatus')}</p>;
+  // Nothing has been downloaded yet: there is nothing to filter, only the reason the list is empty.
+  if(!entries.length)return offline||<div className="library-empty" role="status"><p>{t('library.onlineEmpty')}</p></div>;
   return <>
+    {offline}
     {facets&&<div className="facet-rows">
       <FacetRow label={t('library.theme')} facets={themes} value={theme} onChange={setTheme} total={found.filter(byMotion).length}
         counts={count(found.filter(byMotion),entry=>[themeOf(entry.id)])}/>
@@ -277,7 +265,6 @@ export function LibraryGallery({state,busy,refresh,onOpen,onNew,blank,templateMo
         </Button>
       </div>
     </div>
-    {library?.status==='offline'&&<p role="status" className="muted">{t('library.offlineStatus')}</p>}
     {issue&&<p role="alert" className="notice">{translate(t,issue)}</p>}
     {library?.progress&&<ProgressLine progress={library.progress} onCancel={()=>void window.studio.call('library.cancel')}/>}
     <NewProjectCard blank={blank} busy={busy} onNew={onNew} templateMode={templateMode}/>
@@ -287,7 +274,7 @@ export function LibraryGallery({state,busy,refresh,onOpen,onNew,blank,templateMo
         <TabsTrigger value="mine">{t('library.mine')}<span className="facet-count">{mine.length}</span></TabsTrigger>
       </TabsList>
       <TabsContent value="official">
-        <OfficialCases entries={library?.items??[]} facets={library?.facets} search={search} state={state} busy={busy}
+        <OfficialCases entries={library?.items??[]} facets={library?.facets} status={library?.status} search={search} state={state} busy={busy}
           onOpen={onOpen} clearSearch={()=>setSearch('')}/>
       </TabsContent>
       <TabsContent value="mine">

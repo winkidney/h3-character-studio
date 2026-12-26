@@ -19,7 +19,7 @@ const nativeThemeSource = theme => theme === 'slassgear' ? 'dark' : theme;
 const windowBackground = theme => theme === 'slassgear' ? '#14171d' : nativeTheme.shouldUseDarkColors ? '#09090b' : '#fafafa';
 
 const ops = new Set([
-  'state', 'project.open', 'project.new', 'project.sample', 'project.save', 'project.position',
+  'state', 'project.open', 'project.new', 'project.save', 'project.position',
   'image.check', 'image.import', 'image.identity', 'image.master', 'image.clearMaster', 'image.fit', 'image.ownCharacter', 'h3.enqueueNodes', 'h3.recipe', 'h3.details', 'h3.previewPrompt', 'h3.check', 'source.import',
   'pixels.enqueue', 'pixels.edge_failure', 'sprites.export', 'queue.pause', 'queue.cancel', 'queue.retry', 'queue.restart', 'queue.history', 'queue.archive', 'project.hide', 'take.delete',
   'native.open', 'native.resume', 'models.select', 'models.download', 'pack.install', 'runtime.select', 'runtime.auto',
@@ -87,9 +87,7 @@ function launchWorker() {
     void startupFailed({key: 'startup.homeUnusable', values: {path: home, reason: error.message}});
     return;
   }
-  const args = ['-s', '-B', '-u', '-m', 'rift_frame.studio.worker', '--owned-process-tree', '--home', home,
-    '--sample', app.isPackaged ? path.join(bundle, 'sample') : path.join(repo, 'examples', 'desktop'),
-    '--presets', app.isPackaged ? path.join(bundle, 'presets') : path.join(repo, 'examples', 'presets')];
+  const args = ['-s', '-B', '-u', '-m', 'rift_frame.studio.worker', '--owned-process-tree', '--home', home];
   // Tests (also of the installed binary) supply their own workshop copy and keep the update check local.
   // Either way the workshop is only used after its SHA-256 matches its manifest.
   for (const name of ['matting', 'cadence']) {
@@ -326,15 +324,13 @@ function startApp() {
   protocol.handle('studio-asset', async request => {
     try {
       const url = new URL(request.url);
-      if (request.method !== 'GET' || url.pathname !== '/preview' || !['project','preset','sample','library','intake', ...postprocess.hosts].includes(url.host)) return new Response(null, {status: 403});
+      if (request.method !== 'GET' || url.pathname !== '/preview' || !['project','library','intake', ...postprocess.hosts].includes(url.host)) return new Response(null, {status: 403});
       const id = url.searchParams.get('id');
       const file = await postprocess.asset(url, call) ?? (
         url.host === 'project' ? await call('asset.path', {project:id, path:url.searchParams.get('path')}) :
-        url.host === 'sample' ? await call('sample.asset', {id}) :
         url.host === 'intake' ? await call('intake.asset', {id, kind:url.searchParams.get('kind')}) :
-        url.host === 'library' ? await call('library.preview', url.searchParams.get('mine') === '1' ? {id, mine:true} :
-          {id, revision:Number(url.searchParams.get('revision'))}) :
-        await call('preset.asset', {id, role:url.searchParams.get('role')}));
+        await call('library.preview', url.searchParams.get('mine') === '1' ? {id, mine:true} :
+          {id, revision:Number(url.searchParams.get('revision'))}));
       if (file.endsWith('.webm')) return videoResponse(file, request);
       return await net.fetch(pathToFileURL(file).href);
     } catch {

@@ -192,7 +192,7 @@ class H3ApiTests(unittest.TestCase):
             self.keys.set("minimax", "two words")
 
     def test_studio_is_ready_without_local_weights_once_the_service_is_set_up(self):
-        studio = Studio(self.root / "home", Path(__file__).parents[1] / "examples/desktop/samples", online_library=False)
+        studio = Studio(self.root / "home", online_library=False)
         self.addCleanup(studio.close)
         studio.h3_status = {"phase": "checking"}
         self.enterContext(mock.patch.object(h3_api, "tools", return_value=["ffprobe", "ffmpeg"]))

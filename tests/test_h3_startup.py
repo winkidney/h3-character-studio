@@ -61,7 +61,7 @@ class H3StartupTest(unittest.TestCase):
     def launch(self, *, development=True, runtime_available=True, dev_runtime=None):
         if development and runtime_available:
             self.write_runtime(self.checkout / ".runtime")
-        studio = worker.Studio(self.profile, REPO / "examples/desktop", prepare_h3=True,
+        studio = worker.Studio(self.profile, prepare_h3=True,
                                checkout=self.checkout if development else None, dev_runtime=dev_runtime,
                                manifest_sha256=None if development else "0" * 64)
         self.addCleanup(studio.close)

@@ -166,7 +166,7 @@ class Choice(ReferenceCase):
 
 class Template(ReferenceCase):
     def test_a_templates_pictures_can_be_fitted_too(self):
-        self.create("gatekeeper-pixel64")
+        self.from_template()
         project = self.studio.current()["project"]
         self.assertEqual(set(project["masters"]), set("N NE E SE S SW W NW".split()))
         self.assertEqual(len(project["figure_sizes"]), 8)

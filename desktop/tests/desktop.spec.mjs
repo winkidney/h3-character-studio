@@ -49,6 +49,54 @@ async function picks(app, files) {
 }
 const pickFolder=(app,folder)=>picks(app,[folder]);
 
+const repo=path.resolve(import.meta.dirname,'../..');
+// Release builds test the installed app beside a plain Python instead of a checkout's virtual environment.
+const venv=path.join(repo,'.venv',process.platform==='win32'?'Scripts/python.exe':'bin/python');
+const python=process.env.RIFT_FRAME_PYTHON||(existsSync(venv)?venv:'python');
+function characterFixture(...args) {
+  const out=execFileSync(python,[path.join(repo,'tests','character_fixture.py'),...args],
+    {env:{...process.env,PYTHONPATH:path.join(repo,'src')},encoding:'utf8'});
+  return out.trim()?JSON.parse(out):undefined;
+}
+// A drawn character (tests/character_fixture.py) stands in for the cases of the online library: share packages of it,
+// one with finished walks and runs, and its pictures. Built once for each test worker.
+let drawn;
+const drawnCharacter=()=>drawn??=mkdtemp(path.join(tmpdir(),'rift-frame-character-')).then(folder=>
+  ({folder,...characterFixture('build',path.join(folder,'cases'))}));
+test.afterAll(async()=>{if(drawn)await rm((await drawn).folder,{recursive:true,force:true,maxRetries:3});});
+const drawnPicture=async direction=>path.join((await drawnCharacter()).pictures,direction+'.png');
+// The case library as the last online check left it, with the cases already fetched, so they open offline.
+async function seedLibrary(data,ids=['test-hero'],index) {
+  const {shares}=await drawnCharacter();
+  characterFixture('seed',path.join(data,'workshop'),...ids.map(id=>shares[id]),...(index?['--index',JSON.stringify(index)]:[]));
+}
+// Starts a project from the drawn character's case, in the folder the next folder dialog returns.
+const useTemplate=page=>page.locator('[data-library-id=test-hero] .library-template').filter({visible:true}).click();
+const openExample=page=>page.getByRole('button',{name:'Open the Test Hero sample',exact:true}).click();
+// Opaque frames of a figure on a magenta key, and the same figure cut out, as a matting tool would return it.
+async function opaqueFrames(folder,count=8) {
+  const raw=path.join(folder,'raw'), matted=path.join(folder,'matted');
+  await Promise.all([mkdir(raw,{recursive:true}),mkdir(matted,{recursive:true})]);
+  const frames=[];
+  for(let i=0;i<count;i++){
+    const inside=(x,y)=>x>=96&&x<160&&y>=40+i%3&&y<230+i%3;
+    const name=String(i).padStart(3,'0')+'.png';
+    await writeFile(path.join(raw,name),png(256,256,(x,y)=>inside(x,y)?[40,90,215]:[255,0,255]));
+    await writeFile(path.join(matted,name),png(256,256,(x,y)=>inside(x,y)?[40,90,215,255]:[0,0,0,0],true));
+    frames.push(path.join(raw,name));
+  }
+  return {frames,matted:await readdir(matted).then(names=>names.sort().map(name=>path.join(matted,name)))};
+}
+// An opaque clip for the south direction that waits for its matting, as an H3 take does.
+async function importOpaque(page,frames) {
+  const project=(await state(page)).project.id;
+  const result=await page.evaluate(args=>window.studio.call('source.import',args),
+    {project,paths:frames,direction:'S',mode:'toonout',label:'Raw H3 · Walk · S',fps:'24'});
+  expect(result.ok).toBe(true);
+  await expect.poll(async()=>(await state(page)).project.sources.some(s=>s.mode==='toonout')).toBe(true);
+  return (await state(page)).project.sources.find(s=>s.mode==='toonout');
+}
+
 // Minimal PNG writer for generated test images: pixel(x,y) returns [r,g,b] or [r,g,b,a].
 function png(width,height,pixel,alpha=false) {
   const channels=alpha?4:3, rows=[];
@@ -73,13 +121,6 @@ function png(width,height,pixel,alpha=false) {
     chunk('IDAT',deflateSync(Buffer.concat(rows))),chunk('IEND',Buffer.alloc(0))]);
 }
 
-// The ToonOut foreground of the sample's opaque walk-S take, as unpacked on first open.
-async function sampleForeground(data,id='deepseek-v1',clip='walk-S') {
-  const base=path.join(data,'workshop','sample-cache',id);
-  const [digest]=await readdir(base);
-  const folder=path.join(base,digest,'frames',clip);
-  return (await readdir(folder)).sort().map(name=>path.join(folder,name));
-}
 const state=page=>page.evaluate(async()=>(await window.studio.call('state')).result);
 // Only a lost GPU service makes a task's outcome unknown; tests set that state in the project database directly.
 function setJobState(root,id,state,detail='') {
@@ -139,11 +180,12 @@ async function cleanupDesktop(app) {
 }
 
 test('installed canvas applies version choices at once and exports what the cards show', async ({}, testInfo) => {
-  const root=await mkdtemp(path.join(tmpdir(),'h3-canvas-sample-'));
+  const root=await mkdtemp(path.join(tmpdir(),'h3-canvas-example-'));
   const data=path.join(root,'studio data');
   const folder=path.join(root,'匯出 folder');
   await mkdir(folder);
   await preset(data);
+  await seedLibrary(data);
   let app;
   try {
     app=await launch(data);
@@ -153,30 +195,12 @@ test('installed canvas applies version choices at once and exports what the card
     // The welcome label names the running release, the same one the installer carries.
     const release=await app.evaluate(({app})=>app.getVersion());
     await expect(page.locator('.welcome-heading .eyebrow')).toHaveText('OFFLINE WORKSHOP · '+release);
-    await page.getByRole('button',{name:'Open the DeepSeek Whale Girl sample',exact:true}).click();
+    await openExample(page);
     await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
-    const before=await test.step('Finish all 19 bundled clips', async()=>{
-      let sample;
-      // The first task has nothing to go by; once one is done, the others are timed from it, queue included. The
-      // task centre stays open beside the canvas, as the batch is quick on a fast machine.
-      await page.getByRole('button',{name:/^Task queue ·/}).click();
-      const tasks=page.getByRole('complementary',{name:'Task queue',exact:true});
-      const eta=page.getByTestId('card-eta');
-      await expect(eta.first()).toBeVisible({timeout:60_000});
-      await expect(tasks.getByTestId('task-progress').first()).toBeVisible();
-      await expect(tasks.getByTestId('task-eta').filter({hasText:/^Starts in |^Starting soon$/}).first()).toBeVisible({timeout:120_000});
-      await tasks.screenshot({path:testInfo.outputPath('task-eta.png'),animations:'disabled'});
-      await expect(eta.filter({hasText:/ left · done at |^Starts in |^Starting soon$/}).first()).toBeVisible({timeout:120_000});
-      await expect(page.locator('.card-running .job-bar[data-known=true]').first()).toBeVisible({timeout:60_000});
-      await page.getByRole('button',{name:/^Task queue ·/}).click();
-      // This is a full CPU batch on a cold Windows runner.
-      await expect.poll(async()=>{
-        sample=(await state(page)).project;
-        return {renders:sample.renders.length,
-          unfinished:sample.jobs.filter(j=>j.state!=='done').map(({label,state,detail})=>({label,state,detail}))};
-      },{timeout:240_000}).toEqual({renders:19,unfinished:[]});
-      return sample;
-    });
+    // The example comes with its finished versions; nothing waits to be processed.
+    await expect.poll(async()=>(await state(page)).project?.renders.length).toBe(16);
+    const before=(await state(page)).project;
+    expect(before.jobs).toEqual([]);
     const walk=before.action_nodes.find(a=>a.common.action==='walk');
     for(const action of ['walk','run'])expect(before.sources.filter(s=>s.provenance.action===action)).toHaveLength(8);
     const south=before.sources.find(s=>s.provenance.action==='walk'&&s.direction==='S');
@@ -316,46 +340,33 @@ test('installed canvas applies version choices at once and exports what the card
   }
 });
 
-test('bundled presets, Mini rails, direction overrides and saved card layout',async({},testInfo)=>{
-  const root=await mkdtemp(path.join(tmpdir(),'h3-canvas-presets-'));
+test('a library template, Mini rails, direction overrides and saved card layout',async({},testInfo)=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-canvas-template-'));
   const data=path.join(root,'studio');
   await preset(data);
+  await seedLibrary(data);
   let app;
   try {
     app=await launch(data);
     let page=await app.firstWindow();
-    const presets=page.getByRole('button',{name:/8 views/});
-    await expect(presets).toHaveCount(5);
-    const previewImages=['A-Cheng','Moon Charm Girl'].map(title=>presets.filter({hasText:title}).locator('img'));
-    const expectArtAboveTitle=async()=>{
-      for(const button of await presets.all()){
-        const image=await button.locator('img').boundingBox();
-        const title=await button.locator('.preset-footer').boundingBox();
-        expect(image.y+image.height).toBeLessThanOrEqual(title.y+1);
-      }
-    };
-    await page.emulateMedia({reducedMotion:'no-preference'});
-    for(const image of previewImages) await expect.poll(()=>image.evaluate(e=>e.naturalWidth)).toBe(128);
-    await expectArtAboveTitle();
-    await page.emulateMedia({reducedMotion:'reduce'});
-    for(const image of previewImages) await expect.poll(()=>image.evaluate(e=>e.naturalWidth)).toBeGreaterThan(300);
-    await expectArtAboveTitle();
-    for(const [id,title] of [['acheng','A-Cheng'],['moon','Moon Charm Girl'],['deepseek','DeepSeek Whale Girl']]){
-      const dest=path.join(root,id);
-      await mkdir(dest);
-      await pickFolder(app,dest);
-      if(id!=='acheng') await page.getByRole('button',{name:'New project',exact:true}).click();
-      await page.getByLabel('Motion template',{exact:true}).selectOption('original');
-      await page.getByRole('button',{name:new RegExp(title+' .*8 views')}).click();
-      await expect.poll(async()=>(await state(page)).project?.preset).toBe(id);
-      const snapshot=(await state(page)).project;
-      expect(Object.keys(snapshot.masters)).toHaveLength(8);
-      expect(snapshot.identity).toBeTruthy();
-      // Cards use the recommended seed of each direction; Moon's run NE is the one catalogued exception.
-      expect(snapshot.action_nodes.slice(0,2).map(n=>[n.common.action,n.directions.length,n.common.seed,n.overrides]))
-        .toEqual([['walk',8,'',{}],['run',8,'',id==='moon'?{NE:{seed:'44'}}:{}]]);
-      expect(snapshot.action_nodes[2].directions).toEqual([id==='moon'?'SW':'S']);
-    }
+    const template=page.locator('[data-library-id=test-hero] .library-template');
+    await expect.poll(()=>template.locator('img').evaluate(e=>e.naturalWidth)).toBeGreaterThan(0);
+    const image=await template.locator('img').boundingBox();
+    const title=await template.locator('.preset-footer').boundingBox();
+    expect(image.y+image.height).toBeLessThanOrEqual(title.y+1);
+    const dest=path.join(root,'hero');
+    await mkdir(dest);
+    await pickFolder(app,dest);
+    await page.getByLabel('Motion template',{exact:true}).selectOption('original');
+    await useTemplate(page);
+    await expect.poll(async()=>(await state(page)).project?.library_origin?.id).toBe('test-hero');
+    const snapshot=(await state(page)).project;
+    expect(Object.keys(snapshot.masters)).toHaveLength(8);
+    expect(snapshot.identity).toBeTruthy();
+    // Walk and run leave the seed empty, so each direction uses its recommended one.
+    expect(snapshot.action_nodes.slice(0,2).map(n=>[n.common.action,n.directions.length,n.common.seed,n.overrides]))
+      .toEqual([['walk',8,'',{}],['run',8,'',{}]]);
+    expect(snapshot.action_nodes[2].directions).toEqual(['S']);
     await page.locator('.flow-tools').getByRole('button',{name:'Add motion',exact:true}).click();
     await page.getByRole('dialog').getByRole('button',{name:'Run',exact:true}).click();
     await page.keyboard.press('Control+s');
@@ -372,7 +383,7 @@ test('bundled presets, Mini rails, direction overrides and saved card layout',as
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.locator('.canvas-rail[data-expanded=false]')).toHaveCount(2);
-    await expect(page.getByLabel('Jump to card').locator('option').filter({hasText:/^(Eat white rice|Wear a steel basin) · /})).toHaveCount(2);
+    await expect(page.getByLabel('Jump to card').locator('option').filter({hasText:/^Welcome wave · /})).toHaveCount(1);
     // Windows runners clamp the window to their 1024 px screen; the rails must still resize there.
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1040,740));
     await expect.poll(()=>page.evaluate(()=>innerWidth)).toBeLessThanOrEqual(1040);
@@ -451,13 +462,14 @@ test('prompt layers stay synchronized without moving the canvas or leaking into 
   const target=path.join(root,'project');
   await mkdir(target);
   await preset(data);
+  await seedLibrary(data);
   let app;
   try {
     app=await launch(data);
     let page=await app.firstWindow();
     await page.emulateMedia({reducedMotion:'reduce'});
     await pickFolder(app,target);
-    await page.getByRole('button',{name:/A-Cheng .*8 views/}).click();
+    await useTemplate(page);
     const design=card(page,'design');
     // The character layer has one entry point: the traits on the reference card.
     await expect(design.getByRole('button',{name:'Global prompt',exact:true})).toHaveCount(0);
@@ -806,7 +818,7 @@ test('one direction unlocks the same card, and external PNGs can start independe
 
     await jump(page,'design');
     const mount=await motion.elementHandle();
-    await pickFolder(app,fileURLToPath(new URL('../../examples/presets/acheng/N.png',import.meta.url)));
+    await pickFolder(app,await drawnPicture('N'));
     await importDirection(page,'N','North');
     await expect(viewer(page).getByRole('img',{name:'N · North'})).toBeVisible();
     await page.keyboard.press('Escape');
@@ -1038,7 +1050,7 @@ test('removed versions, clips, images and task records leave the lists and can c
 
     await test.step('Imported reference images can be removed once nothing uses them',async()=>{
       await jump(page,'design');
-      await pickFolder(app,fileURLToPath(new URL('../../examples/presets/acheng/N.png',import.meta.url)));
+      await pickFolder(app,await drawnPicture('N'));
       await importDirection(page,'N','North');
       const view=viewer(page);
       await expect(view.getByRole('img',{name:'N · North'})).toBeVisible();
@@ -1049,7 +1061,7 @@ test('removed versions, clips, images and task records leave the lists and can c
       await expect(view.locator('.imported-images li')).toHaveCount(1);
       await expect(view.locator('.imported-images li')).toContainText('In use by the design, a direction or a motion');
       await expect(view.locator('.imported-images li').getByRole('button',{name:/^Remove image/})).toHaveCount(0);
-      await pickFolder(app,fileURLToPath(new URL('../../examples/presets/acheng/S.png',import.meta.url)));
+      await pickFolder(app,await drawnPicture('S'));
       await view.getByRole('button',{name:'Replace N reference…'}).click();
       await expect(view.locator('.imported-images li')).toHaveCount(2);
       const unused=view.locator('.imported-images li').filter({has:page.getByRole('button',{name:/^Remove image/})});
@@ -1139,13 +1151,14 @@ test('one Settings dialog changes theme and language without losing a draft',asy
   const target=path.join(root,'test');
   await mkdir(target);
   await preset(data);
+  await seedLibrary(data);
   let app;
   try {
     app=await launch(data);
     let page=await app.firstWindow();
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1040,720));
     await pickFolder(app,target);
-    await page.getByRole('button',{name:/A-Cheng .*8 views/}).click();
+    await useTemplate(page);
     // Centre the card: in a small window the left rail can cover its Parameters button.
     await jump(page,'design');
     const reference=await parameters(page,card(page,'design'));
@@ -1194,6 +1207,7 @@ test('preview background is one remembered choice shared by every preview and Se
   await mkdir(target);
   await mkdir(data,{recursive:true});
   await writeFile(path.join(data,'studio-preferences.json'),JSON.stringify({locale:'en',theme:'light',previewBackground:'purple'}));
+  await seedLibrary(data);
   let app;
   try {
     app=await launch(data);
@@ -1201,7 +1215,7 @@ test('preview background is one remembered choice shared by every preview and Se
     const html=page.locator('html');
     await expect(html).toHaveAttribute('data-preview-bg','checker');
     await pickFolder(app,target);
-    await page.getByRole('button',{name:/A-Cheng .*8 views/}).click();
+    await useTemplate(page);
     await card(page,'design').getByRole('button',{name:'South',exact:true}).click();
     const stage=viewer(page).locator('.reference-stage');
     expect(await stage.evaluate(node=>getComputedStyle(node).backgroundImage)).toContain('conic-gradient');
@@ -1334,7 +1348,9 @@ test('reference import names image problems and fixes a solid background only af
     app=await launch(path.join(root,'studio'));
     const page=await app.firstWindow();
     await pickFolder(app,target);
-    // A project for the user's own character comes first, ahead of every case in the tabs.
+    // Offline on first start there is no case yet; a project for the user's own character starts anyway.
+    await expect(page.getByRole('region',{name:'Case library'}).getByText('The online case library is unavailable.',{exact:false})).toBeVisible();
+    // A project for the user's own character comes first, ahead of the case tabs.
     const start=page.getByRole('button',{name:'New project (your own character)'});
     expect(await start.evaluate(button=>!!(button.compareDocumentPosition(document.querySelector('[role=tablist]'))
       &Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
@@ -1455,7 +1471,7 @@ test('basic template starts with the first available view and supports a batch a
     const nodes=(await state(page)).project.action_nodes;
     expect(nodes.map(n=>n.common.action)).toEqual(['walk','run','idle-breathe']);
     const motion=card(page,nodes[0].id);
-    await pickFolder(app,fileURLToPath(new URL('../../examples/presets/acheng/S.png',import.meta.url)));
+    await pickFolder(app,await drawnPicture('S'));
     await importDirection(page,'S','South');
     await expect(viewer(page).getByRole('img',{name:'S · South'})).toBeVisible();
     await page.keyboard.press('Escape');
@@ -1547,6 +1563,7 @@ test('H3 setup shows the selected model directory and links a configured Walk to
     await mkdir(category,{recursive:true});
     await writeFile(path.join(category,weight.filename??path.posix.basename(weight.file)),'existing local file');
   }
+  await seedLibrary(profile);
   let app;
   try {
     await preset(profile);
@@ -1575,7 +1592,7 @@ test('H3 setup shows the selected model directory and links a configured Walk to
     await settings.getByRole('button',{name:'Close settings'}).click();
 
     await pickFolder(app,target);
-    await page.getByRole('button',{name:/A-Cheng .*8 views/}).click();
+    await useTemplate(page);
     await expect(card(page,'design')).toBeVisible();
     const project=(await state(page)).project;
     const walk=project.action_nodes.find(node=>node.common.action==='walk');
@@ -1643,13 +1660,14 @@ test('native ComfyUI needs the local weights even when a hosted H3 API is ready'
   let app;
   try {
     await preset(profile);
+    await seedLibrary(profile);
     const search=Object.keys(process.env).find(name=>name.toUpperCase()==='PATH')??'PATH';
     app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:local,RIFT_FRAME_TELA_ENGINE:'',
       [search]:tools+path.delimiter+process.env[search]});
     const page=await app.firstWindow();
     await expect(page.locator('.h3-status')).toHaveAttribute('data-phase','ready');
     await pickFolder(app,target);
-    await page.getByRole('button',{name:/A-Cheng .*8 views/}).click();
+    await useTemplate(page);
     await expect(card(page,'design')).toBeVisible();
     const project=(await state(page)).project;
     const walk=project.action_nodes.find(node=>node.common.action==='walk');
@@ -2208,63 +2226,21 @@ test('a newer release on slassgear.com shows a notice that only opens the downlo
   }
 });
 
-test('built-in project covers show the still when animation is missing or cannot load',async()=>{
-  const root=await mkdtemp(path.join(tmpdir(),'h3-library-cover-'));
-  let app;
-  try {
-    await preset(root);
-    app=await launch(root);
-    const page=await app.firstWindow();
-    const cdp=await page.context().newCDPSession(page);
-    await cdp.send('Network.enable');
-    await cdp.send('Network.setCacheDisabled',{cacheDisabled:true});
-    const cover=id=>page.locator('[data-library-id="'+id+'"] .preset-art img');
-    const loaded=async(id,role)=>{
-      await expect.poll(()=>cover(id).evaluate(img=>[
-        new URL(img.currentSrc||img.src).searchParams.get('role'),img.complete&&img.naturalWidth>0,
-      ]),{timeout:5000}).toEqual([role,true]);
-    };
-    await page.emulateMedia({reducedMotion:'no-preference'});
-    await loaded('deepseek','S');
-    await loaded('acheng','preview');
-    await expect(page.locator('[data-library-id=deepseek] picture source')).toHaveCount(0);
-    await page.emulateMedia({reducedMotion:'reduce'});
-    await loaded('deepseek','S');
-    await loaded('acheng','S');
-
-    // Return a network failure for the configured WebP and a real PNG for its still fallback.
-    await app.evaluate(({protocol,net},png)=>{
-      protocol.unhandle('studio-asset');
-      protocol.handle('studio-asset',request=>{
-        const url=new URL(request.url);
-        return url.searchParams.get('id')==='acheng'&&url.searchParams.get('role')==='S'?
-          net.fetch(png):new Response(null,{status:404});
-      });
-    },new URL('./fixtures/walk-S/000.png',import.meta.url).href);
-    await page.emulateMedia({reducedMotion:'no-preference'});
-    await page.reload();
-    await loaded('acheng','S');
-    await expect(page.locator('[data-library-id=acheng] picture source')).toHaveCount(0);
-  } finally {
-    await cleanupDesktop(app);
-    await rm(root,{recursive:true,force:true,maxRetries:3});
-  }
-});
-
-test('a built-in project has both library actions and can export a local template share',async()=>{
+test('a library case has both library actions and can export a local template share',async()=>{
   const root=await mkdtemp(path.join(tmpdir(),'h3-project-share-'));
   const profile=path.join(root,'profile'), target=path.join(root,'project'), output=path.join(root,'exports');
   await Promise.all([preset(profile),mkdir(target),mkdir(output)]);
+  await seedLibrary(profile);
   let app;
   try {
     app=await launch(profile);
     const page=await app.firstWindow();
     const library=page.getByRole('region',{name:'Case library'});
-    const card=library.locator('[data-library-id=gatekeeper-pixel64]');
+    const card=library.locator('[data-library-id=test-hero]');
     await expect(card).toHaveCount(1);
-    await expect(card.getByRole('button',{name:/Open the .* sample/})).toBeVisible();
+    await expect(card.getByRole('button',{name:'Open the Test Hero sample',exact:true})).toBeVisible();
     await pickFolder(app,target);
-    await card.getByRole('button',{name:'Use as template',exact:true}).click();
+    await card.locator('.library-template').click();
     await page.getByRole('button',{name:'Share',exact:true}).click();
     await page.getByRole('menuitem',{name:'Export share package…'}).click();
     const dialog=page.getByRole('dialog',{name:'Export share package',exact:true});
@@ -2272,10 +2248,12 @@ test('a built-in project has both library actions and can export a local templat
     await dialog.getByLabel('Credit',{exact:true}).fill('Test studio');
     await dialog.getByLabel('Sharing terms',{exact:true}).fill('Test fixture');
     await expect(dialog.getByLabel('Contents')).toHaveValue('template');
+    // A share of a library case proposes the revision after the one it started from.
+    await expect(dialog.getByLabel('Revision',{exact:true})).toHaveValue('2');
     await pickFolder(app,output);
     await dialog.getByRole('button',{name:'Export share package',exact:true}).click();
     await expect(dialog).toBeHidden();
-    const packageBytes=await readFile(path.join(output,'desktop-share-test-r1.h3share.zip'));
+    const packageBytes=await readFile(path.join(output,'desktop-share-test-r2.h3share.zip'));
     expect(packageBytes.subarray(0, 4)).toEqual(Buffer.from([0x50,0x4b,0x03,0x04]));
     expect(packageBytes.includes(Buffer.from('definition.zip'))).toBe(true);
     expect(packageBytes.includes(Buffer.from('results.zip'))).toBe(false);
@@ -2290,15 +2268,13 @@ test('the case library filters by theme and motion, and keeps saved and imported
   const root=await mkdtemp(path.join(tmpdir(),'h3-cases-'));
   const profile=path.join(root,'profile'), first=path.join(root,'first'), second=path.join(root,'second'), output=path.join(root,'out');
   await Promise.all([preset(profile),mkdir(first),mkdir(second),mkdir(output)]);
-  // The site's filters, as the last online check left them; built-in entries are placed by the same ids.
+  // The site's filters, as the last online check left them.
   const name=(en)=>({en,'zh-CN':en});
-  await mkdir(path.join(profile,'workshop','project-library'),{recursive:true});
-  await writeFile(path.join(profile,'workshop','project-library','index.json'),JSON.stringify({checked:Date.now()/1000,index:{
-    schema:'h3studio.project-library',version:1,entries:[],
+  await seedLibrary(profile,['test-hero','test-knight','test-ranger','test-guard','test-whale'],{
     facets:{theme:[{id:'original',name:name('Original characters')},{id:'fantasy',name:name('Dungeon fantasy')}],
       motion:[{id:'walk-run',name:name('Walk and run')},{id:'idle',name:name('Idle')}]},
-    placement:{acheng:{theme:'original',motion:['walk-run','idle']},moon:{theme:'original',motion:['walk-run','idle']},
-      'gatekeeper-original':{theme:'fantasy',motion:['walk-run']},'gatekeeper-pixel64':{theme:'fantasy',motion:['walk-run']}}}}));
+    placement:{'test-hero':{theme:'original',motion:['walk-run','idle']},'test-knight':{theme:'original',motion:['walk-run','idle']},
+      'test-ranger':{theme:'fantasy',motion:['walk-run']},'test-guard':{theme:'fantasy',motion:['walk-run']}}});
   let app;
   try {
     app=await launch(profile);
@@ -2306,9 +2282,9 @@ test('the case library filters by theme and motion, and keeps saved and imported
     const library=page.getByRole('region',{name:'Case library'});
     const theme=library.getByRole('group',{name:'Theme'}), motion=library.getByRole('group',{name:'Motion'});
     const cards=library.locator('[data-library-id]');
-    // Without a filter the cases stand on one shelf per theme; deepseek has no placement and goes to Other.
+    // Without a filter the cases stand on one shelf per theme; test-whale has no placement and goes to Other.
     await expect(library.getByRole('region',{name:'Original characters'}).locator('[data-library-id]')).toHaveCount(2);
-    await expect(library.getByRole('region',{name:'Other'}).locator('[data-library-id=deepseek]')).toHaveCount(1);
+    await expect(library.getByRole('region',{name:'Other'}).locator('[data-library-id=test-whale]')).toHaveCount(1);
     await theme.getByRole('button',{name:/^Dungeon fantasy/}).click();
     await expect(cards).toHaveCount(2);
     await expect(motion.getByRole('button',{name:/^Idle/})).toBeDisabled();
@@ -2324,13 +2300,16 @@ test('the case library filters by theme and motion, and keeps saved and imported
     await page.screenshot({path:testInfo.outputPath('case-library.png'),animations:'disabled'});
 
     await pickFolder(app,first);
-    await library.locator('[data-library-id=gatekeeper-pixel64]').getByRole('button',{name:'Use as template',exact:true}).click();
+    await library.locator('[data-library-id=test-guard] .library-template').click();
     await expect.poll(async()=>(await state(page)).project?.root).toBe(first);
+    const templatePictures=project=>project.images.filter(image=>image.provenance.template).map(image=>image.sha256).sort();
+    const based=templatePictures((await state(page)).project);
+    expect(based.length).toBeGreaterThan(0);
     await page.getByRole('button',{name:'Share',exact:true}).click();
     await page.getByRole('menuitem',{name:'Save to My cases…'}).click();
     let save=page.getByRole('dialog',{name:'Save to My cases'});
     await expect(save.getByRole('checkbox',{name:'Include the finished versions'})).toBeDisabled();
-    await save.getByLabel('Name',{exact:true}).fill('Gatekeeper base');
+    await save.getByLabel('Name',{exact:true}).fill('Guard base');
     await save.getByRole('button',{name:'Save to My cases'}).click();
     await expect(save).toBeHidden();
     await expect(page.getByText('Saved to My cases.')).toBeVisible();
@@ -2339,7 +2318,7 @@ test('the case library filters by theme and motion, and keeps saved and imported
     await page.getByRole('menuitem',{name:'Save to My cases…'}).click();
     save=page.getByRole('dialog',{name:'Save to My cases'});
     await expect(save.getByLabel('Save as')).toHaveValue(/^r-/);
-    await expect(save.getByLabel('Name',{exact:true})).toHaveValue('Gatekeeper base');
+    await expect(save.getByLabel('Name',{exact:true})).toHaveValue('Guard base');
     await save.getByRole('button',{name:'Update case'}).click();
     await expect(save).toBeHidden();
     await expect.poll(async()=>(await state(page)).library.mine.length).toBe(1);
@@ -2357,7 +2336,7 @@ test('the case library filters by theme and motion, and keeps saved and imported
     await page.getByRole('button',{name:'New project',exact:true}).click();
     const dialog=page.getByRole('dialog',{name:'New project'});
     await dialog.getByRole('tab',{name:/My cases/}).click();
-    await picks(app,[path.join(output,'cases-test-r1.h3share.zip')]);
+    await picks(app,[path.join(output,'cases-test-r2.h3share.zip')]);
     await dialog.getByRole('button',{name:'Import share…'}).click();
     const mine=dialog.locator('[data-case-id]');
     await expect(mine).toHaveCount(2);
@@ -2369,16 +2348,16 @@ test('the case library filters by theme and motion, and keeps saved and imported
     await imported.getByRole('button',{name:/^More for/}).click();
     await page.getByRole('menuitem',{name:'Rename'}).click();
     const rename=page.getByRole('dialog',{name:'Rename case'});
-    await rename.getByLabel('Name',{exact:true}).fill('Shared gatekeeper');
+    await rename.getByLabel('Name',{exact:true}).fill('Shared guard');
     await rename.getByRole('button',{name:'Save',exact:true}).click();
-    await expect(dialog.getByText('Shared gatekeeper')).toBeVisible();
+    await expect(dialog.getByText('Shared guard')).toBeVisible();
     page.once('dialog',prompt=>void prompt.accept());
-    await mine.filter({hasText:'Shared gatekeeper'}).getByRole('button',{name:/^More for/}).click();
+    await mine.filter({hasText:'Shared guard'}).getByRole('button',{name:/^More for/}).click();
     await page.getByRole('menuitem',{name:'Delete'}).click();
     await expect(mine).toHaveCount(1);
     // Escape clears the search before it closes the dialog, and a menu closed with Escape gives focus back.
     const search=dialog.getByRole('searchbox',{name:'Search names and summaries'});
-    await search.fill('gate');
+    await search.fill('guard');
     await search.press('Escape');
     await expect(search).toHaveValue('');
     await expect(dialog).toBeVisible();
@@ -2389,11 +2368,11 @@ test('the case library filters by theme and motion, and keeps saved and imported
     await expect(dialog).toBeVisible();
 
     await pickFolder(app,second);
-    await mine.first().getByRole('button',{name:/^Gatekeeper base Use as template/}).click();
+    await mine.first().getByRole('button',{name:/^Guard base Use as template/}).click();
     await expect.poll(async()=>(await state(page)).project?.root).toBe(second);
     const made=(await state(page)).project;
-    // The user's own case: its pictures are not marked as a template's.
-    expect(made.images.some(image=>image.provenance.template)).toBe(false);
+    // The user's own case marks as a template's only the pictures that were the template's in their project.
+    expect(templatePictures(made)).toEqual(based);
   } finally {
     await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});
@@ -2404,6 +2383,7 @@ test('changing a reference shows what still uses the old picture, and a template
   const root=await mkdtemp(path.join(tmpdir(),'h3-stale-references-'));
   const profile=path.join(root,'profile'), target=path.join(root,'project');
   await Promise.all([preset(profile),mkdir(target)]);
+  await seedLibrary(profile);
   const figure=path.join(root,'mine.png');
   await writeFile(figure,png(420,860,(x,y)=>x>=30&&x<390&&y>=30&&y<830?[190,40,60,255]:[0,0,0,0],true));
   let app;
@@ -2411,9 +2391,8 @@ test('changing a reference shows what still uses the old picture, and a template
     app=await launch(profile);
     const page=await app.firstWindow();
     await pickFolder(app,target);
-    await page.getByRole('region',{name:'Case library'}).locator('[data-library-id=gatekeeper-original]')
-      .getByRole('button',{name:'Use as template',exact:true}).click();
-    await expect.poll(async()=>(await state(page)).project?.preset).toBe('gatekeeper-original');
+    await useTemplate(page);
+    await expect.poll(async()=>(await state(page)).project?.library_origin?.id).toBe('test-hero');
     const project=(await state(page)).project, node=project.action_nodes[0];
     const design=card(page,'design'), motion=card(page,node.id);
     const left=design.getByTestId('template-left'), sent=motion.getByTestId('sent-references');
@@ -2568,93 +2547,83 @@ test('a small direction picture asks for its size in the first frame and can be 
   }
 });
 
-test('recommended Gatekeeper templates keep their own eight directions and default sizes',async()=>{
-  const root=await mkdtemp(path.join(tmpdir(),'h3-gatekeeper-templates-'));
-  const profile=path.join(root,'profile');
-  await preset(profile,'zh-CN');
+test('a recommended library template keeps the case\'s own motions, directions and sizes',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-library-template-'));
+  const profile=path.join(root,'profile'), target=path.join(root,'project');
+  await Promise.all([preset(profile,'zh-CN'),mkdir(target)]);
+  await seedLibrary(profile);
   let app;
   try {
     app=await launch(profile);
     const page=await app.firstWindow();
-    for(const [i,[id,name,sizes]] of [
-      ['gatekeeper-pixel64','守门人 · 64*64 真像素生成',[64]],
-      ['gatekeeper-original','守门人 · 原始头身',[128,256]]
-    ].entries()){
-      const dest=path.join(root,id);
-      await mkdir(dest);
-      await pickFolder(app,dest);
-      if(i)await page.getByRole('button',{name:'新建项目',exact:true}).click();
-      await expect(page.getByLabel('动作模板',{exact:true})).toHaveValue('recommended');
-      await page.getByRole('button',{name:/完整人设/}).filter({hasText:name}).click();
-      await expect.poll(async()=>(await state(page)).project?.preset).toBe(id);
-      const snapshot=(await state(page)).project;
-      expect(snapshot.name).toBe(name);
-      expect(Object.keys(snapshot.masters)).toHaveLength(8);
-      expect(snapshot.identity).toBeTruthy();
-      expect(snapshot.action_nodes.map(n=>[n.name,n.directions.length,n.common.steps])).toEqual([['01 探路 · 果断快步',8,40]]);
-      expect(snapshot.canvas_draft.export_sizes).toEqual(sizes);
-    }
+    await pickFolder(app,target);
+    await expect(page.getByLabel('动作模板',{exact:true})).toHaveValue('recommended');
+    await useTemplate(page);
+    await expect.poll(async()=>(await state(page)).project?.library_origin?.id).toBe('test-hero');
+    const snapshot=(await state(page)).project;
+    expect(snapshot.name).toBe('Test Hero');
+    expect(Object.keys(snapshot.masters)).toHaveLength(8);
+    expect(snapshot.identity).toBeTruthy();
+    expect(snapshot.action_nodes.map(n=>[n.name,n.directions.length])).toEqual(
+      [['Walk',8],['Run',8],['Breathing idle',1],['Welcome wave',1]]);
+    expect(snapshot.canvas_draft.export_sizes).toEqual([128,256]);
   } finally {
     await cleanupDesktop(app);
     await rm(root,{recursive:true,force:true,maxRetries:3});
   }
 });
 
-for(const [id,title,sizes] of [
-  ['gatekeeper-pixel64-v1','Dungeon Gatekeeper · 64×64 True Pixel Generation',[64]],
-  ['gatekeeper-original-v1','Dungeon Gatekeeper · Original Proportions',[128,256]]
-]){
-  test(`offline Gatekeeper sample opens and exports eight walk loops · ${id}`,async()=>{
-    test.setTimeout(180_000);
-    const root=await mkdtemp(path.join(tmpdir(),'h3-gatekeeper-offline-'));
-    const profile=path.join(root,'profile');
-    let app;
-    try {
-      await preset(profile);
-      app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:''});
-      const page=await app.firstWindow();
-      await page.getByRole('button',{name:`Open the ${title} sample`,exact:true}).click();
-      await expect.poll(async()=>{
-        const s=await state(page);
-        return {id:s.project?.sample,renders:s.project?.renders.length};
-      },{timeout:100_000}).toEqual({id,renders:8});
+test('an offline library example opens finished and exports every direction',async()=>{
+  const root=await mkdtemp(path.join(tmpdir(),'h3-library-offline-'));
+  const profile=path.join(root,'profile');
+  let app;
+  try {
+    await preset(profile);
+    await seedLibrary(profile);
+    app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:''});
+    const page=await app.firstWindow();
+    await openExample(page);
+    await expect.poll(async()=>{
       const s=await state(page);
-      expect(s.h3?.phase).not.toBe('ready');
-      expect(s.project.canvas_draft.export_sizes).toEqual(sizes);
-      expect(s.project.jobs.map(j=>[j.kind,j.state])).toEqual(Array.from({length:8},()=>['pixels','done']));
-      expect(s.project.renders.map(r=>r.variants.map(v=>v.size))).toEqual(Array.from({length:8},()=>sizes));
-      const guide=page.getByRole('complementary',{name:'Next step'});
-      await guide.getByRole('button',{name:'Show',exact:true}).click();
-      const dest=path.join(root,'export');
-      await mkdir(dest);
-      await pickFolder(app,dest);
-      await card(page,'export').getByRole('button',{name:'Export finished versions · 8',exact:true}).click();
-      await expect(page.getByRole('status').filter({hasText:'Saved to'})).toBeVisible();
-      const [folder]=await readdir(dest);
-      const manifest=JSON.parse(await readFile(path.join(dest,folder,'character.json'),'utf8'));
-      expect(manifest.clips.map(c=>c.direction).sort()).toEqual(['E','N','NE','NW','S','SE','SW','W']);
-      for(const c of manifest.clips)expect(c.variants.map(v=>v.size)).toEqual(sizes);
-    } finally {
-      await cleanupDesktop(app);
-      await rm(root,{recursive:true,force:true,maxRetries:3});
-    }
-  });
-}
+      return {id:s.project?.library_origin?.id,example:s.project?.library_origin?.example,renders:s.project?.renders.length};
+    },{timeout:60_000}).toEqual({id:'test-hero',example:true,renders:16});
+    const s=await state(page);
+    expect(s.h3?.phase).not.toBe('ready');
+    expect(s.project.canvas_draft.export_sizes).toEqual([128,256]);
+    expect(s.project.jobs).toEqual([]);
+    expect(s.project.renders.map(r=>r.variants.map(v=>v.size))).toEqual(Array.from({length:16},()=>[128,256]));
+    const guide=page.getByRole('complementary',{name:'Next step'});
+    await guide.getByRole('button',{name:'Show',exact:true}).click();
+    const dest=path.join(root,'export');
+    await mkdir(dest);
+    await pickFolder(app,dest);
+    await card(page,'export').getByRole('button',{name:'Export finished versions · 16',exact:true}).click();
+    await expect(page.getByRole('status').filter({hasText:'Saved to'})).toBeVisible();
+    const [folder]=await readdir(dest);
+    const manifest=JSON.parse(await readFile(path.join(dest,folder,'character.json'),'utf8'));
+    const directions=['E','N','NE','NW','S','SE','SW','W'];
+    expect(manifest.clips.map(c=>c.direction).sort()).toEqual(directions.flatMap(d=>[d,d]));
+    for(const c of manifest.clips)expect(c.variants.map(v=>v.size)).toEqual([128,256]);
+  } finally {
+    await cleanupDesktop(app);
+    await rm(root,{recursive:true,force:true,maxRetries:3});
+  }
+});
 
-test('start cards lead into the sample, the guide follows its progress and reset keeps a backup', async () => {
+test('start cards lead into a library example and the guide follows its progress', async () => {
   const root=await mkdtemp(path.join(tmpdir(),'h3-onboarding-'));
   const profile=path.join(root,'profile');
   let app;
   try {
     await preset(profile);
+    await seedLibrary(profile);
     app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:''});
     const page=await app.firstWindow();
     await expect(page.getByRole('button',{name:'Get H3 ready',exact:true})).toBeVisible();
-    await expect(page.getByText('Generating needs H3',{exact:true})).toHaveCount(5);
-    await page.getByRole('button',{name:'Open the DeepSeek Whale Girl sample',exact:true}).click();
+    await expect(page.getByText('Generating needs H3',{exact:true})).toHaveCount(1);
+    await openExample(page);
     const guide=page.getByRole('complementary',{name:'Next step'});
     await expect(guide).toBeVisible();
-    await expect(guide.getByRole('button',{name:'Reset sample'})).toBeVisible();
     await expect(guide.getByText('Finished versions are ready. Export them all from the export card.')).toBeVisible({timeout:90_000});
     await guide.getByRole('button',{name:'Show',exact:true}).click();
     await expect(card(page,'export')).toHaveAttribute('data-selected','true');
@@ -2663,7 +2632,7 @@ test('start cards lead into the sample, the guide follows its progress and reset
 
     const output=card(page,'export');
     const exportAll=output.getByRole('button',{name:/^Export finished versions · \d+$/});
-    await expect(exportAll).toHaveText(/· 19$/);
+    await expect(exportAll).toHaveText(/· 16$/);
     const folder=path.join(root,'exports');
     await mkdir(folder);
     await pickFolder(app,folder);
@@ -2673,11 +2642,11 @@ test('start cards lead into the sample, the guide follows its progress and reset
     await expect(saved).toBeVisible();
     const [bundle]=await readdir(folder);
     const manifest=JSON.parse(await readFile(path.join(folder,bundle,'character.json'),'utf8'));
-    expect(manifest.clips).toHaveLength(19);
+    expect(manifest.clips).toHaveLength(16);
     expect(manifest.formats).toEqual(['frames','atlas','webp']);
     const meta=JSON.parse(await readFile(path.join(folder,bundle,manifest.clips[0].metadata),'utf8'));
     expect(meta.schema).toBe('h3-studio-clip-metadata');
-    expect(meta.source.sample).toBe(true);
+    expect(meta.source.provider).toBe('test-fixture');
     await readFile(path.join(folder,bundle,'SHA256SUMS.txt'),'utf8');
     await page.getByRole('button',{name:'Show in folder'}).click();
     // Exports report the canonical path (Windows temp may be an 8.3 short name).
@@ -2685,11 +2654,6 @@ test('start cards lead into the sample, the guide follows its progress and reset
     expect(await page.evaluate(()=>window.studio.reveal('/etc/passwd'))).toBe(false);
     await page.getByRole('button',{name:'Dismiss notice'}).click();
 
-    await expect.poll(async()=>(await state(page)).project.jobs.some(job=>['queued','running'].includes(job.state))).toBe(false);
-    await page.evaluate(()=>{window.confirm=()=>true;});
-    await guide.getByRole('button',{name:'Reset sample'}).click();
-    await expect.poll(async()=>(await readdir(path.join(profile,'workshop','examples'))).filter(name=>name.includes('-backup-')).length).toBe(1);
-    await expect(page.getByRole('complementary',{name:'Next step'})).toBeVisible();
     await page.getByRole('complementary',{name:'Next step'}).getByRole('button',{name:'Hide guide'}).click();
     await expect(page.getByRole('complementary',{name:'Next step'})).toHaveCount(0);
   } finally {
@@ -2698,17 +2662,20 @@ test('start cards lead into the sample, the guide follows its progress and reset
   }
 });
 
-test('opaque sample clip explains both matting paths and round-trips through an external tool', async ({},testInfo) => {
+test('an opaque clip explains both matting paths and round-trips through an external tool', async ({},testInfo) => {
   const root=await mkdtemp(path.join(tmpdir(),'h3-matte-'));
-  const profile=path.join(root,'profile');
+  const profile=path.join(root,'profile'), target=path.join(root,'project');
   let app;
   try {
-    await preset(profile);
+    await Promise.all([preset(profile),mkdir(target)]);
+    await seedLibrary(profile);
+    const clip=await opaqueFrames(root);
     app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:''});
     const page=await app.firstWindow();
-    await page.getByRole('button',{name:'Open the DeepSeek Whale Girl sample',exact:true}).click();
+    await pickFolder(app,target);
+    await useTemplate(page);
     await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
-    const raw=(await state(page)).project.sources.find(s=>s.mode==='toonout');
+    const raw=await importOpaque(page,clip.frames);
     expect(raw.label).toBe('Raw H3 · Walk · S');
     const id='pixel-'+raw.id;
     await jump(page,id);
@@ -2730,14 +2697,9 @@ test('opaque sample clip explains both matting paths and round-trips through an 
     await expect.poll(()=>app.evaluate(()=>globalThis.revealed)).toEqual([path.join(await realpath(exports),zip)]);
     await page.getByRole('button',{name:'Dismiss notice'}).click();
 
-    // The sample's ToonOut foreground of the same take stands in for the tool's transparent result.
-    const matted=path.join(root,'matted');
-    await mkdir(matted);
-    const foreground=await sampleForeground(profile);
-    expect(foreground).toHaveLength(raw.frames.length);
-    for(let i=0;i<raw.frames.length;i++)
-      await writeFile(path.join(matted,String(i).padStart(3,'0')+'.png'),await readFile(foreground[i]));
-    await pickFolder(app,matted);
+    // The same figure cut out stands in for the tool's transparent result.
+    expect(clip.matted).toHaveLength(raw.frames.length);
+    await pickFolder(app,path.dirname(clip.matted[0]));
     await panel.getByRole('button',{name:'Import result folder'}).click();
     await expect(page.getByRole('status').filter({hasText:'Imported the matting result'})).toBeVisible();
     const derived=(await state(page)).project.sources.find(s=>s.provenance.derived_from===raw.id);
@@ -2804,12 +2766,13 @@ window.h3studioHost.send({protocol:P,type:'hello',tool:{name:'fake',version:'9.9
 
 test('the embedded matting workshop gets the raw frames and its result becomes a new version', async () => {
   const root=await mkdtemp(path.join(tmpdir(),'h3-workshop-'));
-  const profile=path.join(root,'profile');
+  const profile=path.join(root,'profile'), target=path.join(root,'project');
   const tool=path.join(root,'tool');
   let app;
   try {
-    await preset(profile);
-    await mkdir(tool);
+    await Promise.all([preset(profile),mkdir(target),mkdir(tool)]);
+    await seedLibrary(profile);
+    const clip=await opaqueFrames(root);
     const zip=storedZip({'index.html':fakeWorkshop});
     await writeFile(path.join(tool,'matting-web-9.9.9.zip'),zip);
     await writeFile(path.join(tool,'studio-manifest.json'),JSON.stringify({schema:'h3studio.matting-tool',schema_version:1,
@@ -2819,15 +2782,13 @@ test('the embedded matting workshop gets the raw frames and its result becomes a
     app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:'',RIFT_FRAME_MATTING_TOOL:tool,
       RIFT_FRAME_MATTING_URL:'https://127.0.0.1:9/studio-manifest.json'});
     const page=await app.firstWindow();
-    await page.getByRole('button',{name:'Open the DeepSeek Whale Girl sample',exact:true}).click();
+    await pickFolder(app,target);
+    await useTemplate(page);
     await expect(page.getByRole('heading',{name:'Character references'})).toBeVisible();
-    // Slow CPU runners: let the sample's pixel batch finish so the import is not starved.
-    await expect.poll(async()=>(await state(page)).project.jobs.some(job=>['queued','running'].includes(job.state)),
-      {timeout:120_000}).toBe(false);
     // Import errors open a dialog on the workshop window; record them instead of blocking.
     await app.evaluate(({dialog})=>{globalThis.mattingErrors=[];
       dialog.showMessageBox=async(_,options)=>{globalThis.mattingErrors.push(`${options.message} ${options.detail??''}`);return {response:0};};});
-    const raw=(await state(page)).project.sources.find(s=>s.mode==='toonout');
+    const raw=await importOpaque(page,clip.frames);
     const id='pixel-'+raw.id;
     await jump(page,id);
     const panel=card(page,id);
@@ -2842,10 +2803,9 @@ test('the embedded matting workshop gets the raw frames and its result becomes a
 
     const frames={};
     const rows=[];
-    const foreground=await sampleForeground(profile);
     for(let i=0;i<raw.frames.length;i++){
       const name='frames/'+String(i).padStart(5,'0')+'.png';
-      frames[name]=await readFile(foreground[i]);
+      frames[name]=await readFile(clip.matted[i]);
       rows.push({path:name,duration_ms:42});
     }
     frames['animation.json']=JSON.stringify({version:1,size:raw.size,loop:true,frames:rows});
@@ -3344,12 +3304,13 @@ test('a reference video becomes a project card, drives a motion card and needs i
   // Import only copies the clip; its preview waits for the runtime, which this profile does not have.
   const clip=path.join(root,'sword flourish.mp4');
   await Promise.all([preset(profile),mkdir(target),mkdir(output),writeFile(clip,randomBytes(4096))]);
+  await seedLibrary(profile);
   let app;
   try {
     app=await launch(profile,{...process.env,RIFT_FRAME_DEV_RUNTIME:''});
     const page=await app.firstWindow();
     await pickFolder(app,target);
-    await page.getByRole('button',{name:/A-Cheng .*8 views/}).click();
+    await useTemplate(page);
     await expect(card(page,'design')).toBeVisible();
     // Projects without reference motion keep their usual canvas.
     await expect(card(page,'motion-refs')).toHaveCount(0);
@@ -3456,7 +3417,7 @@ test('a reference video becomes a project card, drives a motion card and needs i
     await pickFolder(app,output);
     await share.getByRole('button',{name:'Export share package',exact:true}).click();
     await expect(share).toBeHidden();
-    const bytes=await readFile(path.join(output,'reference-motion-share-r1.h3share.zip'));
+    const bytes=await readFile(path.join(output,'reference-motion-share-r2.h3share.zip'));
     expect(bytes.includes(await readFile(clip))).toBe(false);
   } finally {
     await cleanupDesktop(app);
@@ -3544,8 +3505,10 @@ test('the move waits while a ComfyUI started by H3 Character Studio still runs a
 
 test('SG-01 VI header lockup, About nameplate, Plan A loading, SG-02 badge, and optional SlassGear theme', async ({}, testInfo) => {
   const root=await mkdtemp(path.join(tmpdir(),'riftframe-vi-'));
-  const data=path.join(root,'studio');
-  await preset(data,'zh-CN','light');
+  const data=path.join(root,'studio'), target=path.join(root,'project');
+  await Promise.all([preset(data,'zh-CN','light'),mkdir(target)]);
+  await seedLibrary(data);
+  const clip=await opaqueFrames(root);
   let app;
   try {
     app=await launch(data,{...process.env,RIFT_FRAME_DEV_RUNTIME:''});
@@ -3597,10 +3560,11 @@ test('SG-01 VI header lockup, About nameplate, Plan A loading, SG-02 badge, and 
     await page.keyboard.press('Escape');
     await expect(about).toBeHidden();
 
-    // Open DeepSeek sample to verify SG-02 optical-cyan badge on finishing card
-    await page.getByRole('button',{name:/DeepSeek.*示例/}).click();
+    // An opaque clip shows the SG-02 optical-cyan badge on its finishing card
+    await pickFolder(app,target);
+    await useTemplate(page);
     await expect(card(page,'design')).toBeVisible();
-    const raw=(await state(page)).project.sources.find(s=>s.mode==='toonout');
+    const raw=await importOpaque(page,clip.frames);
     const panel=card(page,'pixel-'+raw.id);
     await page.getByLabel('定位卡片').selectOption('pixel-'+raw.id);
     await expect(panel).toHaveAttribute('data-selected','true');
@@ -3635,12 +3599,8 @@ test('a start blocked by the command line says which command it is, and Retry op
   await preset(data,'zh-CN');
   await mkdir(workshop,{recursive:true});
   await writeFile(path.join(workshop,'models.json'),JSON.stringify({root:path.join(workshop,'test-models')}));
-  const repo=path.resolve(import.meta.dirname,'../..');
-  // Release builds test the installed app beside a plain Python instead of a checkout's virtual environment.
-  const venv=path.join(repo,'.venv',process.platform==='win32'?'Scripts/python.exe':'bin/python');
-  const python=process.env.RIFT_FRAME_PYTHON||(existsSync(venv)?venv:'python');
-  const command=spawn(python,['-u','-m','rift_frame.studio.worker','--home',workshop,'--sample',path.join(repo,'examples/desktop'),
-    '--no-online-library','--cli-command','rift-frame generate'],{env:{...process.env,PYTHONPATH:path.join(repo,'src')},stdio:['pipe','pipe','ignore']});
+  const command=spawn(python,['-u','-m','rift_frame.studio.worker','--home',workshop,'--no-online-library',
+    '--cli-command','rift-frame generate'],{env:{...process.env,PYTHONPATH:path.join(repo,'src')},stdio:['pipe','pipe','ignore']});
   let app;
   try {
     expect(JSON.parse(String((await once(command.stdout,'data'))[0]))).toEqual({event:'ready'});

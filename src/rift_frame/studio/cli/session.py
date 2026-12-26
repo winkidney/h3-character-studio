@@ -52,7 +52,7 @@ class Session:
         found = self.state["project"]
         if not found:
             raise Notice("error.projectRequired", "No project is open. Pass --project DIR, or create one with "
-                         "`rift-frame project new DIR` or `rift-frame project sample`")
+                         "`rift-frame project new DIR` or `rift-frame library open ID DIR`")
         return found
 
     def call(self, method, watch=None, cancel=None, **params):

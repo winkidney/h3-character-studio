@@ -43,9 +43,9 @@ work in the app afterwards, and you can continue theirs.
 ## Workflow
 
 1. **Look around.** `rift-frame status`, then `rift-frame setup show` and `rift-frame engine show` if you will generate.
-   Done when nothing else uses the data folder and you know whether H3 is available. Without it, work with the sample or
+   Done when nothing else uses the data folder and you know whether H3 is available. Without it, work with a case's finished example or
    with frames made elsewhere ([recipes](references/recipes.md)).
-2. **Open a project.** `project new DIR --name NAME`, `project open DIR`, or `project sample`.
+2. **Open a project.** `project new DIR --name NAME`, `project open DIR`, or `library open ID DIR` for a case.
    Done when `project show` describes the right project.
 3. **Add references.** One transparent full-body PNG per direction:
    `image import front.png --role direction --direction S --fix`; the character design with `--role design`.

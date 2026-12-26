@@ -106,7 +106,7 @@ class ProjectCase(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.temp = Path(temp.name)
-        self.studio = Studio(self.temp / "home", self.temp / "missing-sample")
+        self.studio = Studio(self.temp / "home")
         self.addCleanup(self.studio.close)
         self.p = self.new_project("project")
         self.files = []

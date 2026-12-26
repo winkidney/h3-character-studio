@@ -21,7 +21,7 @@ class DeletionTests(unittest.TestCase):
         self.addCleanup(t.cleanup)
         self.temp = Path(t.name).resolve()
         self.home = self.temp / "home"
-        self.studio = Studio(self.home, self.temp / "missing-sample")
+        self.studio = Studio(self.home)
         self.addCleanup(self.studio.close)
         self.root = self.temp / "project"
         self.root.mkdir()

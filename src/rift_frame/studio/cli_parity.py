@@ -26,14 +26,13 @@ class GuiOnly:
 
 
 COMMON = ("project", "locale")  # sent with every request
-PATHS = GuiOnly("Resolves a preview file for the window; commands print absolute paths", ("id", "path", "role", "revision", "mine"))
+PATHS = GuiOnly("Resolves a preview file for the window; commands print absolute paths", ("id", "path", "revision", "mine"))
 UNUSED = "Kept for projects and tools of earlier versions; the app no longer calls it"
 
 WORKER = {
     "state": CliCommand("project show"),
-    "project.new": CliCommand("project new", {"path": "folder", "preset": "preset", "template": "motions", "name": "name"}),
+    "project.new": CliCommand("project new", {"path": "folder", "template": "motions", "name": "name"}),
     "project.open": CliCommand("project open", {"path": "folder"}),
-    "project.sample": CliCommand("project sample", {"id": "sample", "reset": "reset"}),
     "project.save": CliCommand(("project rename", "project character", "action add", "action copy", "action set", "action remove",
                                 "action from-recipe", "pixels set", "source pin", "source unpin", "export pin", "export skip",
                                 "export set"),
@@ -135,8 +134,6 @@ WORKER = {
     "cadence.path": CliCommand("cadence tool"),
     "cadence.update": CliCommand("cadence tool-update", {"quiet": "=a command always reports", "max_age": "=always asks again"}),
     "asset.path": PATHS,
-    "preset.asset": PATHS,
-    "sample.asset": PATHS,
     "library.preview": PATHS,
     "shutdown.prepare": GuiOnly("Asks before the window closes on running work; a command ends its own worker"),
     "shutdown.renew": GuiOnly("Keeps that question open"),
@@ -147,7 +144,6 @@ WORKER = {
     "project.saveTemplate": GuiOnly(UNUSED, ("title",)),
     "project.branch": GuiOnly(UNUSED + ". Its parameters are the fields of a motion draft", ("*",)),
     "image.select": GuiOnly(UNUSED, ("id",)),
-    "sample.regenerate": GuiOnly(UNUSED + "; `action from-recipe` and `generate` do the same", ("source",)),
     "h3.enqueue": GuiOnly(UNUSED + "; `generate` replaces it", ("*",)),
 }
 

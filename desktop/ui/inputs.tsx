@@ -58,7 +58,7 @@ export function ReferenceCard({project,direction,select,name,onName,run,onPreset
         <EditorDialog title={t('board.referenceOptions')} description={t('editor.referenceHelp')}>
           <div className="editor-settings">
             <Field label={t('design.projectName')} need="required" error={name.trim()?undefined:t('field.empty')}><Input value={name} maxLength={120} onChange={e=>onName(e.target.value)}/></Field>
-            <DialogClose asChild><Button size="sm" variant="outline" onClick={onPreset}><ShapesIcon/>{t('board.fromPreset')}</Button></DialogClose>
+            <DialogClose asChild><Button size="sm" variant="outline" onClick={onPreset}><ShapesIcon/>{t('board.fromLibrary')}</Button></DialogClose>
           </div>
         </EditorDialog>
       </Dialog>

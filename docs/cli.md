@@ -24,7 +24,7 @@ rift-frame clip sheet <版本 id> --out sheet.png  # 逐帧拼图，用来验收
 rift-frame export run ./out --zip
 ```
 
-没有显卡时，用 `rift-frame project sample` 打开内置示例，再执行 `rift-frame queue run` 加工。用其他工具画好的帧从 `rift-frame source import` 进来。
+没有显卡时，用 `rift-frame library list` 看在线案例，`rift-frame library open ID --example` 打开它的示例：成片已经做好，不需要 GPU。用其他工具画好的帧从 `rift-frame source import` 进来。
 
 | 命令组 | 用途 |
 | --- | --- |
@@ -33,7 +33,7 @@ rift-frame export run ./out --zip
 | `generate` `source` `pixels` | 生成、原片、抠图与加工 |
 | `clip` `post` `export` | 拼图验收、统一色板、导出 |
 | `queue` `status` | 任务；谁在使用数据目录 |
-| `library` | 内置与在线示例、我的案例、分享项目 |
+| `library` | 在线案例库、我的案例、分享项目 |
 | `setup` `engine` `native` `matting` `update` | 运行包与权重、生成引擎、ComfyUI、抠图工坊、检查新版 |
 | `skill` | 给 AI 代理用的 Skill |
 
