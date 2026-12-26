@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -224,11 +225,15 @@ class TelaEngineTests(unittest.TestCase):
         self.assertEqual(tela.auto_host_ram(15.69 * 1024), 8192)
         self.assertIsNone(tela.auto_host_ram(32 * 1024))
         self.assertIsNone(tela.auto_host_ram(None))
+        if sys.platform == "win32":
+            self.assertGreater(tela.total_ram_mib(), 1024)  # the real GlobalMemoryStatusEx call
+        # `os.sysconf` does not exist on Windows, hence create=True.
         with mock.patch.object(tela.sys, "platform", "linux"), \
-                mock.patch.object(tela.os, "sysconf", side_effect=lambda name: {"SC_PAGE_SIZE": 4096,
-                                                                                "SC_PHYS_PAGES": 4112896}[name]):
+                mock.patch.object(tela.os, "sysconf", create=True,
+                                  side_effect=lambda name: {"SC_PAGE_SIZE": 4096, "SC_PHYS_PAGES": 4112896}[name]):
             self.assertEqual(tela.total_ram_mib(), 16066)
-        with mock.patch.object(tela.os, "sysconf", side_effect=ValueError):
+        with mock.patch.object(tela.sys, "platform", "linux"), \
+                mock.patch.object(tela.os, "sysconf", create=True, side_effect=ValueError):
             self.assertIsNone(tela.total_ram_mib())
         spec = self.spec()
         attempt = self.root / "take"
