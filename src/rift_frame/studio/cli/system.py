@@ -285,7 +285,8 @@ def add_commands(sub):
     q.add_argument("--engine", choices=install.ENGINES, help="comfyui and tela run on this computer; api is a hosted service that "
                    "may charge for every clip")
     q.add_argument("--vram", choices=install.VRAM_BUDGETS, help="tela: GPU memory limit")
-    q.add_argument("--ram", choices=tuple(install.RAM_BUDGETS), help="tela: memory limit")
+    q.add_argument("--ram", choices=tuple(install.RAM_BUDGETS),
+                   help="tela: memory limit; auto uses 8gb on computers with less than 20 GB of memory")
     switch(q, "spark", "tela: faster sparse attention, less close to ComfyUI")
     q.add_argument("--provider", choices=tuple(h3_api.PROVIDERS), help="api: which service")
     switch(q, "publish-pictures", "api: agree that this service's uploads are publicly readable; ask the user first")

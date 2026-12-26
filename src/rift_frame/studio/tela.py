@@ -218,6 +218,39 @@ def auto_vram_budget(free_mib):
     return f"{max(free_mib - AUTO_HEADROOM_MIB, 2048)}mb"
 
 
+# A "16 GB" computer reports a little under 16 GiB. tela's automatic host-memory plan sizes its weight heap from
+# physical RAM and leaves too little for the clip on such a machine, so automatic uses the 8 GB plan there.
+SMALL_RAM_MIB = 20 * 1024
+SMALL_RAM_BUDGET_MB = 8192
+
+
+def total_ram_mib():
+    """Physical memory of this computer in MiB, or None when it cannot be read."""
+    try:
+        if sys.platform == "win32":
+            class Status(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32), ("total", ctypes.c_uint64),
+                            ("available", ctypes.c_uint64), ("page_total", ctypes.c_uint64),
+                            ("page_available", ctypes.c_uint64), ("virtual_total", ctypes.c_uint64),
+                            ("virtual_available", ctypes.c_uint64), ("extended", ctypes.c_uint64)]
+            status = Status(length=ctypes.sizeof(Status))
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return None
+            return status.total // 2**20
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 2**20
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def auto_host_ram(total_mib):
+    """The host-memory limit in MB for the automatic choice, or None to let tela size it."""
+    return SMALL_RAM_BUDGET_MB if total_mib is not None and total_mib < SMALL_RAM_MIB else None
+
+
+# tela refuses to read a picture when free memory minus its reserve is too small.
+HOST_RAM_SHORT = re.compile(r"host RAM.*?available=([\d.]+) GiB.*?total=([\d.]+) GiB", re.S)
+
+
 def simple_knots(steps, shift=SHIFT):
     """ComfyUI's BasicScheduler 'simple' over the discrete flow sigmas, so both engines walk the same schedule."""
     if type(steps) is not int or not 1 <= steps <= 100:
